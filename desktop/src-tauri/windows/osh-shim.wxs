@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenShellOrg CLI Shims (SH-n) for the per-machine MSI.
+     Registers `rundock` in %ProgramData%\osh\bin (machine scope) and never
+     appends INSTALLDIR to PATH. Spec: openshellorg/docs standard-cli-shims.adoc -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="RegisterRundockShim"
+                  Directory="INSTALLDIR"
+                  Execute="immediate"
+                  Impersonate="no"
+                  Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]register-osh-shim.ps1&quot; -Action Register -TargetExe &quot;[INSTALLDIR]engine\rundock.exe&quot; -StubExe &quot;[INSTALLDIR]engine\osh-shim.exe&quot; -Scope Machine" />
+    <CustomAction Id="UnregisterRundockShim"
+                  Directory="INSTALLDIR"
+                  Execute="immediate"
+                  Impersonate="no"
+                  Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]register-osh-shim.ps1&quot; -Action Unregister -Scope Machine" />
+    <InstallExecuteSequence>
+      <Custom Action="RegisterRundockShim" After="InstallFiles">NOT REMOVE</Custom>
+      <Custom Action="UnregisterRundockShim" Before="RemoveFiles">REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

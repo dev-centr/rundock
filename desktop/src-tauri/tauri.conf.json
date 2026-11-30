@@ -43,14 +43,18 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "engine/rundock.exe": "engine/rundock.exe"
+      "engine/rundock.exe": "engine/rundock.exe",
+      "engine/osh-shim.exe": "engine/osh-shim.exe",
+      "windows/register-osh-shim.ps1": "register-osh-shim.ps1"
     },
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       },
       "wix": {
-        "language": "en-US"
+        "language": "en-US",
+        "fragmentPaths": ["windows/osh-shim.wxs"]
       }
     }
   }

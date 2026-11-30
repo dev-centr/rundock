@@ -3,6 +3,11 @@
 
 == Unreleased
 
+=== CLI shim registration
+
+* The Windows installers register the `rundock` command in the OpenShellOrg canonical shim directory instead of appending the private install folder to `PATH`: `%USERPROFILE%\.local\bin` for the per-user NSIS installer, and `%ProgramData%\osh\bin` for the per-machine MSI.
+* Registration writes a `rundock.shim.kdl` manifest and deploys the immutable `osh-shim.exe` dispatcher (from `dev-centr/ibex-install-builder`) as `rundock.exe` in that folder. Uninstall removes the shim and manifest when this installer still owns them.
+
 === Output colors (shell-colorizer)
 
 * `card.output` (`GET /v1/cards/{card}/output`) adds `colorized` lines: visible text plus role spans (`timestamp`, `path`, `url`, `level-error`, `http-status-5xx`, `ansi`, and more) with UTF-8 and UTF-16 offsets and light and dark colors. `lines` and `text` are unchanged.
