@@ -1,0 +1,92 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/dev-centr/rundock/schema/card.schema.json",
+	"title": "Rundock card (rundock/1)",
+	"type": "object",
+	"required": ["schema", "id", "key", "project", "name", "kind", "status", "section", "subscribers", "push"],
+	"properties": {
+		"schema": {"const": "rundock/1"},
+		"id": {"type": "string", "pattern": "^(server|app|run) [0-9]+$"},
+		"num": {"type": "integer"},
+		"idSpace": {"enum": ["server", "app", "run"]},
+		"key": {"type": "string"},
+		"project": {"type": "string"},
+		"variant": {"type": "string"},
+		"name": {"type": "string"},
+		"kind": {"enum": ["server", "folder-server", "gui", "cli-run"]},
+		"groupId": {"type": "string"},
+		"worktree": {
+			"type": "object",
+			"properties": {
+				"path": {"type": "string"},
+				"label": {"type": "string"},
+				"branch": {"type": "string"},
+				"head": {"type": "string"},
+				"dirtyHash": {"type": "string"},
+				"repoCommonDir": {"type": "string"},
+				"linked": {"type": "boolean"}
+			}
+		},
+		"icon": {"type": "string"},
+		"url": {"type": "string"},
+		"port": {"type": "integer", "minimum": 0, "maximum": 65535},
+		"portAuto": {"type": "boolean"},
+		"command": {"type": "array", "items": {"type": "string"}},
+		"cwd": {"type": "string"},
+		"env": {"type": "object", "additionalProperties": {"type": "string"}},
+		"serveDir": {"type": "string"},
+		"liveReload": {"type": "boolean"},
+		"initiator": {
+			"type": "object",
+			"properties": {
+				"harness": {"type": "string"},
+				"chatId": {"type": "string"},
+				"terminal": {"type": "string"},
+				"via": {"type": "string"},
+				"at": {"type": "string"}
+			}
+		},
+		"subscribers": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": ["harness", "chatId", "status"],
+				"properties": {
+					"harness": {"type": "string"},
+					"chatId": {"type": "string"},
+					"purpose": {"type": "string"},
+					"status": {"enum": ["connected", "disconnected"]},
+					"since": {"type": "string"},
+					"lastActiveAt": {"type": "string"}
+				}
+			}
+		},
+		"connectedSubscribers": {"type": "integer"},
+		"section": {"enum": ["active", "unused"]},
+		"status": {"enum": ["starting", "running", "frozen", "stopped", "exited", "succeeded", "failed"]},
+		"startedAt": {"type": "string"},
+		"endedAt": {"type": "string"},
+		"elapsedSec": {"type": "integer"},
+		"exitCode": {"type": "integer"},
+		"pid": {"type": "integer"},
+		"logPath": {"type": "string"},
+		"logOffset": {"type": "integer"},
+		"provenance": {"type": "object", "additionalProperties": {"enum": ["cli", "devcentr.sdl", "inferred", "discovery"]}},
+		"push": {
+			"type": "object",
+			"properties": {
+				"state": {"enum": ["idle", "push-waiting", "claimed", "pushed", "failed"]},
+				"offeredTo": {"type": "string"},
+				"offeredAt": {"type": "string"},
+				"holder": {"type": "string"},
+				"queue": {"type": "array", "items": {"type": "string"}},
+				"tried": {"type": "array", "items": {"type": "string"}},
+				"requestedAt": {"type": "string"},
+				"reason": {"type": "string"}
+			}
+		},
+		"pushState": {"type": "string"},
+		"stale": {"type": "boolean"},
+		"runCount": {"type": "integer"}
+	}
+}

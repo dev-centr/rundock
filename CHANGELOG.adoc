@@ -1,0 +1,18 @@
+= Changelog
+:toclevels: 3
+
+== Unreleased
+
+=== Phase 0: engine, CLI, and rundock:client
+
+* Add the headless D engine. It owns a durable session file (`registry.json`) and an append-only event log (`events.jsonl`) in `%LOCALAPPDATA%\DevCentr\Rundock` (or `$XDG_STATE_HOME/rundock`), starts on first use, and exits after two idle minutes. Cards that were running come back as `stopped` after a restart, with their subscribers.
+* Add the card model: project, variant, name, kind (`server`, `folder-server`, `gui`, `cli-run`), git worktree (path, branch, HEAD, dirty hash), icon, URL and port, command, folder, environment, initiator, subscribers, derived Unused section, push state, status, log path, and per-field provenance.
+* Run each card's process tree in a Windows Job Object (`KILL_ON_JOB_CLOSE`, created suspended and assigned before it runs) or a POSIX session, so stopping a card stops the whole tree. Freeze suspends the tree and trims its working set.
+* Serve the v1 API over a named pipe (`\\.\pipe\rundock-v1-<user>`, remote clients rejected) or a Unix domain socket, with newline-delimited JSON-RPC 2.0, and over loopback HTTP + SSE on `127.0.0.1:17360` with `Host`, `Origin`, and `X-Rundock-Client` checks.
+* Add `rundock:client`, a D library that talks to the engine over the pipe or socket and starts it when needed.
+* Add the CLI: `ensure`, `serve` (with `-listen`, `status`, `stop`), `folder`, `app`, `run`, `rerun`, `subscribe`, `unsubscribe`, `heartbeat`, `poll`, `push request|claim|release|result`, `stop`, `wake`, `freeze`, `destroy`, `status`, `show`, `output`, `events`, `indicators`, and `engine status|stop`.
+* `ensure` reuses a running card, wakes a stopped one, or starts a new one, and creates a linked worktree for a branch instead of switching an existing checkout.
+* Read the optional `rundock { }` block in `.devcentr.sdl`.
+* Add a built-in static folder server with optional live reload for static-site output.
+* Mark one-shot run cards stale when the worktree's HEAD or dirty files change after the run.
+* Add unit tests and a Windows end-to-end smoke test (`tests/smoke.ps1`).

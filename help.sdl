@@ -1,0 +1,75 @@
+command "rundock" {
+    title "Rundock"
+    summary "One machine-wide dock for dev servers, folder servers, GUI sessions, and CLI runs"
+    description "Rundock keeps one list of everything you run on this machine for review. Each card knows its project, variant, name, and git worktree, records which agent chats use it (connected or disconnected), and keeps running until you stop or destroy it. Cards with no connected subscriber move to the Unused section; nothing is killed for you. A headless engine owns the list; this CLI, the rundock:client D library, and the loopback HTTP API are clients of it. The engine starts on first use and exits when idle."
+    homepage "https://github.com/dev-centr/rundock"
+    docs "https://github.com/dev-centr/rundock"
+    issues "https://github.com/dev-centr/rundock/issues"
+
+    section "start" {
+        summary "The commands to try first"
+        inline true
+        content "rundock <command> [options] [-- <command to run>]\n\nAgents: use `rundock ensure` instead of starting dev servers yourself, and `rundock run` for one-shot commands. Pass --as harness:chatId (or set RUNDOCK_AS) so the card records your chat as a subscriber."
+
+        example "Reuse or start the dev server for a branch, as an agent chat" "rundock ensure --project FTN --variant solid --branch fix-nav --as harness:chat-42 -- pnpm dev --port {port}"
+        example "Serve a static-site output folder with live reload" "rundock folder build/site --live-reload"
+        example "Run a CLI once, remember how, and wait for the result" "rundock run --name smoke --wait -- dub run -- --version"
+        example "List every card, with Unused at the bottom" "rundock status"
+        example "Ask the most recently active connected chat to push" "rundock push request \"server 1\""
+    }
+
+    section "commands" {
+        summary "Subcommands"
+        inline true
+
+        section "ensure" {
+            summary "Reuse a matching card, wake it, or start it; subscribe the caller"
+            content "rundock ensure [--project P] [--variant V] [--name N] [--branch B | --worktree PATH] [--create-branch] [--port auto|N] [--icon PATH] --as harness:chatId [-json] [-- <command>]\n\nIdentity comes from flags, then the rundock block in .devcentr.sdl, then git and folder names. A branch that is not checked out anywhere gets a new linked worktree under <org folder>/.worktrees/<repo>-<branch>; an existing checkout is never switched. `{port}` in the command is replaced with the card's port, and PORT is set in its environment."
+        }
+
+        section "serve" {
+            summary "Start a dev server card, list servers, or stop one (OpenShellOrg Service Manager)"
+            content "rundock serve [--project P] [--variant V] [--name N] [--port auto|N] [-listen] -- <command>\nrundock serve status [-json]\nrundock serve stop [N]\n\nWithout -listen the server runs detached and Rundock prints its id, pid, url, stop and status commands, and the log path. With -listen the output streams here and Ctrl-C stops the server (the card is kept). Starting a second copy of a running card is refused and names the existing id."
+        }
+
+        section "folder" {
+            summary "Serve a folder (static-site output) as a card"
+            content "rundock folder <dir> [--live-reload] [--project P] [--name N] [--port auto|N]"
+        }
+
+        section "app" {
+            summary "Start a GUI app session as a card"
+            content "rundock app [--project P] [--name N] -- <command>"
+        }
+
+        section "run" {
+            summary "Run a command once as a remembered card"
+            content "rundock run [--project P] [--name N] [--wait] [-json] -- <command>\nrundock rerun <card> [--wait]\n\nThe card keeps the command, folder, environment, output, and exit code. It is marked STALE when the worktree's HEAD or dirty files change after the run."
+        }
+
+        section "subscribers" {
+            summary "Subscribe, unsubscribe, heartbeat, and poll"
+            content "rundock subscribe <card> --as harness:chatId [--purpose TEXT]\nrundock unsubscribe <card> --as harness:chatId\nrundock heartbeat --as harness:chatId\nrundock poll [--project P] [--mine harness:chatId] [--refresh] [-json]\n\nUnsubscribe marks the subscriber disconnected; the entry stays on the card until the card is destroyed. A subscriber with no activity for 15 minutes is marked disconnected. Poll lists cards and any push lock offered to you, and counts as a heartbeat."
+        }
+
+        section "push" {
+            summary "Hand a push back to an agent chat"
+            content "rundock push request <card>\nrundock push claim <card> --as harness:chatId\nrundock push release <card> --as harness:chatId\nrundock push result <card> --as harness:chatId (--ok | --failed \"reason\")\n\nA request offers the push lock to the most recently active connected subscriber first. If it is not claimed within 5 minutes, is released, or fails, the next connected subscriber is offered. When the queue runs out, the push comes back to you."
+        }
+
+        section "cards" {
+            summary "Inspect and control cards"
+            content "rundock status [-json] [--project P] [--refresh]\nrundock show <card>\nrundock output <card> [--tail N]\nrundock stop | wake | freeze <card>\nrundock destroy <card> --yes\nrundock events [--since SEQ] [--wait MS]\nrundock indicators\n\nA card is named by its id (`server 1`, `app 2`, `run 3`) or its key (`project/variant/worktree/name`). Stop keeps the card, its subscribers, and its log. Destroy removes the card and its subscriber list and is meant for people, not agents."
+        }
+
+        section "engine" {
+            summary "The headless engine"
+            content "rundock engine status [-json]\nrundock engine stop\n\nThe engine starts on first use and exits after two minutes with no running card and no connected client. Local API: named pipe \\\\.\\pipe\\rundock-v1-<user> on Windows, a Unix domain socket elsewhere, and http://127.0.0.1:17360/v1/ (mutating requests need the X-Rundock-Client header). Environment overrides: RUNDOCK_STATE_DIR, RUNDOCK_PIPE, RUNDOCK_HTTP_PORT (0 turns HTTP off), RUNDOCK_WORKTREE_ROOT, RUNDOCK_DISCONNECT_SEC, RUNDOCK_OFFER_SEC, RUNDOCK_ENGINE_IDLE_EXIT_SEC."
+        }
+
+        section "version" {
+            summary "Print the version"
+            content "rundock version"
+        }
+    }
+}

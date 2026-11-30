@@ -1,0 +1,815 @@
+/// The `rundock` command line for people and agents. Every command except
+/// `version`, `static-serve`, and `engine run` talks to the engine through
+/// `rundock:client` and starts the engine detached when it is not running.
+module rundock.cli;
+
+import core.thread : Thread;
+import core.time : msecs;
+import std.algorithm.searching : canFind, startsWith;
+import std.array : join;
+import std.conv : to;
+import std.file : exists, getcwd, thisExePath;
+import std.format : format;
+import std.json;
+import std.path : absolutePath, buildNormalizedPath;
+import std.process : environment, thisProcessID;
+import std.stdio : writeln, write, stdout, stderr, File;
+import std.string : leftJustify;
+
+import rundock.client;
+import rundock.engine.model : getStr, getLong, getBool;
+
+/// Bad command-line usage (exit code 2).
+class UsageException : Exception
+{
+	this(string msg, string file = __FILE__, size_t line = __LINE__)
+	{
+		super(msg, file, line);
+	}
+}
+
+/// Parsed arguments: `--name value`, `--name=value`, `-flag`, positionals, and the command after `--`.
+struct Args
+{
+	string[string] opts;
+	bool[string] flags;
+	string[] positional;
+	string[] command;
+	bool hasCommand;
+
+	/// Option value or default.
+	string opt(string name, string def = "") const
+	{
+		if (auto p = name in opts)
+			return *p;
+		return def;
+	}
+
+	/// True when a boolean flag was given.
+	bool flag(string name) const
+	{
+		return (name in flags) !is null;
+	}
+}
+
+private immutable string[] boolFlags = [
+	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh", "help"
+];
+
+/// Split `args` (after the subcommand) into options, flags, positionals, and the trailing command.
+Args parseArgs(string[] args)
+{
+	Args a;
+	for (size_t i = 0; i < args.length; i++)
+	{
+		auto s = args[i];
+		if (s == "--")
+		{
+			a.command = args[i + 1 .. $].dup;
+			a.hasCommand = true;
+			break;
+		}
+		if (s.length > 1 && s[0] == '-' && !(s.length > 1 && s[1] >= '0' && s[1] <= '9'))
+		{
+			auto name = s[1] == '-' ? s[2 .. $] : s[1 .. $];
+			string value;
+			bool hasValue;
+			import std.string : indexOf;
+
+			auto eq = name.indexOf('=');
+			if (eq > 0)
+			{
+				value = name[eq + 1 .. $];
+				name = name[0 .. eq];
+				hasValue = true;
+			}
+			if (boolFlags.canFind(name) && !hasValue)
+			{
+				a.flags[name] = true;
+				continue;
+			}
+			if (name == "failed")
+			{
+				// `--failed "reason"` (reason optional)
+				a.flags["failed"] = true;
+				if (hasValue)
+					a.opts["failed"] = value;
+				else if (i + 1 < args.length && !args[i + 1].startsWith("-"))
+					a.opts["failed"] = args[++i];
+				continue;
+			}
+			if (!hasValue)
+			{
+				if (i + 1 >= args.length)
+					throw new UsageException("option --" ~ name ~ " needs a value");
+				value = args[++i];
+			}
+			a.opts[name] = value;
+			continue;
+		}
+		a.positional ~= s;
+	}
+	return a;
+}
+
+/// Terminal that started this CLI, recorded as the card's initiator (SM-6).
+string terminalHint()
+{
+	auto tp = environment.get("TERM_PROGRAM", "");
+	string t;
+	if (tp.length)
+		t = tp;
+	else if (environment.get("WT_SESSION", "").length)
+		t = "Windows Terminal";
+	else if (environment.get("VSCODE_PID", "").length)
+		t = "VS Code";
+	else
+		t = "console";
+	return t ~ " (rundock pid " ~ thisProcessID.to!string ~ ")";
+}
+
+private RundockClient connect()
+{
+	return RundockClient.connectOrStart(thisExePath());
+}
+
+private void printJson(JSONValue j)
+{
+	writeln(j.toPrettyString());
+}
+
+private string asOf(const Args a)
+{
+	auto v = a.opt("as");
+	if (!v.length)
+		v = environment.get("RUNDOCK_AS", "");
+	return v;
+}
+
+/// One-line summary of a card.
+string cardLine(const JSONValue c)
+{
+	auto subs = getLong(c, "connectedSubscribers").to!string ~ "/" ~ c["subscribers"].array.length.to!string;
+	auto url = getStr(c, "url");
+	string extra;
+	if (getStr(c, "kind") == "cli-run" && getLong(c, "runCount") > 0 && getStr(c, "status") != "running")
+		extra = " exit " ~ getLong(c, "exitCode").to!string ~ (getBool(c, "stale") ? " STALE" : "");
+	auto push = getStr(c, "pushState");
+	if (push != "idle")
+		extra ~= " push:" ~ push;
+	return format("%s %s %s %s subs %s%s%s", getStr(c, "id").leftJustify(10), getStr(c, "status").leftJustify(10),
+		getStr(c, "key").leftJustify(36), url.length ? url : "-", subs,
+		getLong(c, "pid") ? " pid " ~ getLong(c, "pid").to!string : "", extra);
+}
+
+private void printCards(const JSONValue[] cards)
+{
+	const(JSONValue)[] active, unused;
+	foreach (c; cards)
+		(getStr(c, "section") == "unused" ? unused : active) ~= c;
+	if (!cards.length)
+	{
+		writeln("Nothing is docked. Start something with `rundock ensure`, `rundock serve`, `rundock folder`, `rundock app`, or `rundock run`.");
+		return;
+	}
+	foreach (c; active)
+		writeln(cardLine(c));
+	if (unused.length)
+	{
+		writeln();
+		writeln("Unused (no connected subscriber; Rundock never stops these for you):");
+		foreach (c; unused)
+			writeln(cardLine(c));
+	}
+}
+
+/// SM-6 style report after starting or reusing a card. Log path last.
+private void printStarted(const JSONValue c, string action)
+{
+	auto id = getStr(c, "id");
+	writeln(id, " ", action, getLong(c, "pid") ? " (pid " ~ getLong(c, "pid").to!string ~ ")" : "");
+	writeln("  card:    ", getStr(c, "key"));
+	if (getStr(c, "url").length)
+		writeln("  url:     ", getStr(c, "url"));
+	auto wt = c["worktree"];
+	if (getStr(wt, "path").length)
+		writeln("  tree:    ", getStr(wt, "path"), getStr(wt, "branch").length ? " [" ~ getStr(wt, "branch") ~ "]" : "");
+	auto ini = c["initiator"];
+	auto by = getStr(ini, "harness").length ? getStr(ini, "harness") ~ ":" ~ getStr(ini, "chatId") : "you";
+	writeln("  from:    ", by, getStr(ini, "terminal").length ? " via " ~ getStr(ini, "terminal") : "");
+	writeln("  subs:    ", getLong(c, "connectedSubscribers"), " connected of ", c["subscribers"].array.length);
+	writeln("  stop:    rundock stop \"", id, "\"");
+	writeln("  status:  rundock status");
+	writeln("  log:     ", getStr(c, "logPath"));
+}
+
+private JSONValue specParams(const Args a, string kind)
+{
+	JSONValue p = JSONValue.emptyObject;
+	foreach (k; ["project", "variant", "name", "branch", "worktree", "port", "icon", "purpose", "group-id"])
+		if (a.opt(k).length)
+			p[k == "group-id" ? "groupId" : k] = a.opt(k);
+	if (a.opt("worktree").length)
+		p["worktree"] = buildNormalizedPath(absolutePath(a.opt("worktree")));
+	if (kind.length)
+		p["kind"] = kind;
+	else if (a.opt("kind").length)
+		p["kind"] = a.opt("kind");
+	if (a.hasCommand)
+		p["command"] = JSONValue(a.command);
+	p["cwd"] = getcwd();
+	p["terminal"] = terminalHint();
+	auto as = asOf(a);
+	if (as.length)
+		p["as"] = as;
+	if (a.flag("create-branch"))
+		p["createBranch"] = true;
+	if (a.flag("live-reload"))
+		p["liveReload"] = true;
+	if (a.opt("env").length)
+	{
+		import std.array : split;
+		import std.string : indexOf;
+
+		JSONValue e = JSONValue.emptyObject;
+		foreach (kv; a.opt("env").split(";"))
+		{
+			auto i = kv.indexOf('=');
+			if (i > 0)
+				e[kv[0 .. i]] = kv[i + 1 .. $];
+		}
+		p["env"] = e;
+	}
+	return p;
+}
+
+private __gshared bool interrupted;
+
+private void installInterrupt()
+{
+	version (Windows)
+	{
+		import core.sys.windows.windef : BOOL, DWORD, TRUE;
+		import core.sys.windows.wincon : SetConsoleCtrlHandler;
+
+		extern (Windows) static BOOL handler(DWORD) nothrow
+		{
+			interrupted = true;
+			return TRUE;
+		}
+
+		SetConsoleCtrlHandler(&handler, TRUE);
+	}
+	else version (Posix)
+	{
+		import core.sys.posix.signal : signal, SIGINT;
+
+		extern (C) static void handler(int) nothrow @nogc
+		{
+			interrupted = true;
+		}
+
+		signal(SIGINT, &handler);
+	}
+}
+
+/// Stream `logPath` from byte `from` until `done()` returns true (or Ctrl-C).
+private void follow(string logPath, long from, bool delegate() done, bool stopOnInterrupt, void delegate() onInterrupt)
+{
+	ulong pos = from < 0 ? 0 : cast(ulong) from;
+	bool finishing;
+	while (true)
+	{
+		if (exists(logPath))
+		{
+			auto f = File(logPath, "rb");
+			auto size = f.size;
+			if (size > pos)
+			{
+				f.seek(pos);
+				auto buf = new ubyte[cast(size_t)(size - pos)];
+				auto got = f.rawRead(buf);
+				write(cast(string) got);
+				stdout.flush();
+				pos += got.length;
+			}
+		}
+		if (finishing)
+			break;
+		if (interrupted && stopOnInterrupt)
+		{
+			onInterrupt();
+			finishing = true;
+			continue;
+		}
+		if (done())
+		{
+			finishing = true;
+			Thread.sleep(150.msecs);
+			continue;
+		}
+		Thread.sleep(250.msecs);
+	}
+}
+
+/// Wait for a card to leave `running`/`starting`, streaming its log. Returns the card JSON.
+private JSONValue waitForRun(RundockClient rd, JSONValue card)
+{
+	auto id = getStr(card, "id");
+	JSONValue last = card;
+	follow(getStr(card, "logPath"), getLong(card, "logOffset"), () {
+		JSONValue p = JSONValue.emptyObject;
+		p["card"] = id;
+		last = rd.call("card.get", p);
+		auto st = getStr(last, "status");
+		return st != "running" && st != "starting";
+	}, false, null);
+	return last;
+}
+
+/// Entry point after help interception. Returns the process exit code.
+int run(string[] argv)
+{
+	if (argv.length < 2)
+		throw new UsageException("missing command. Run `rundock ?` for usage.");
+	auto cmd = argv[1];
+	auto rest = argv.length > 2 ? argv[2 .. $] : [];
+	switch (cmd)
+	{
+	case "version":
+	case "--version":
+	case "-v":
+		writeln("rundock ", rundockVersion, " (api v", apiVersion, ")");
+		return 0;
+	case "static-serve":
+		return cmdStaticServe(parseArgs(rest));
+	case "engine":
+		return cmdEngine(parseArgs(rest));
+	case "serve":
+		return cmdServe(parseArgs(rest));
+	case "folder":
+		return cmdStart(parseArgs(rest), "folder-server");
+	case "app":
+		return cmdStart(parseArgs(rest), "gui");
+	case "run":
+		return cmdStart(parseArgs(rest), "cli-run");
+	case "ensure":
+		return cmdEnsure(parseArgs(rest));
+	case "rerun":
+		return cmdRerun(parseArgs(rest));
+	case "subscribe":
+	case "unsubscribe":
+		return cmdSub(cmd, parseArgs(rest));
+	case "heartbeat":
+		return cmdHeartbeat(parseArgs(rest));
+	case "poll":
+		return cmdPoll(parseArgs(rest));
+	case "push":
+		return cmdPush(parseArgs(rest));
+	case "stop":
+	case "wake":
+	case "freeze":
+		return cmdCardAction(cmd, parseArgs(rest));
+	case "destroy":
+		return cmdDestroy(parseArgs(rest));
+	case "status":
+	case "state":
+		return cmdStatus(parseArgs(rest), "");
+	case "show":
+		return cmdShow(parseArgs(rest));
+	case "output":
+		return cmdOutput(parseArgs(rest));
+	case "events":
+		return cmdEvents(parseArgs(rest));
+	case "indicators":
+		auto rd = connect();
+		printJson(rd.call("indicators.get"));
+		return 0;
+	default:
+		throw new UsageException("unknown command '" ~ cmd ~ "'. Run `rundock ?` for usage.");
+	}
+}
+
+private int cmdStaticServe(Args a)
+{
+	import rundock.engine.statics : runStaticServe;
+
+	if (a.positional.length != 1)
+		throw new UsageException("static-serve needs one folder");
+	auto port = a.opt("port", environment.get("PORT", ""));
+	if (!port.length)
+		throw new UsageException("static-serve needs --port");
+	return runStaticServe(buildNormalizedPath(absolutePath(a.positional[0])), port.to!ushort, a.flag("live-reload"));
+}
+
+private int cmdEngine(Args a)
+{
+	auto sub = a.positional.length ? a.positional[0] : "status";
+	switch (sub)
+	{
+	case "run":
+		import rundock.engine.daemon : runEngine;
+
+		return runEngine();
+	case "status":
+		auto rd = new RundockClient();
+		if (!rd.tryConnect())
+		{
+			if (a.flag("json"))
+				writeln(`{"running":false}`);
+			else
+				writeln("The Rundock engine is not running. Any rundock command starts it.");
+			return 0;
+		}
+		auto info = rd.call("engine.info");
+		if (a.flag("json"))
+			printJson(info);
+		else
+			writeln("Rundock engine ", getStr(info, "version"), " pid ", getLong(info, "pid"), "\n  pipe: ",
+				getStr(info, "pipe"), "\n  http: ", getLong(info, "httpPort") ? "http://127.0.0.1:"
+				~ getLong(info, "httpPort").to!string ~ "/v1/state" : "off", "\n  live cards: ",
+				getLong(info, "liveCards"), "\n  state: ", getStr(info, "stateDir"));
+		return 0;
+	case "stop":
+		auto rd = new RundockClient();
+		if (!rd.tryConnect())
+		{
+			writeln("The Rundock engine is not running.");
+			return 0;
+		}
+		rd.call("engine.stop");
+		writeln("Stopping the Rundock engine. Running cards stop with it; cards and subscriber lists are kept.");
+		return 0;
+	default:
+		throw new UsageException("engine takes run, status, or stop");
+	}
+}
+
+private int cmdServe(Args a)
+{
+	if (a.positional.length && a.positional[0] == "status")
+		return cmdStatus(a, "server");
+	if (a.positional.length && a.positional[0] == "stop")
+	{
+		auto rd = connect();
+		string target;
+		if (a.positional.length >= 2)
+		{
+			target = a.positional[1 .. $].join(" ");
+			if (!target.startsWith("server"))
+				target = "server " ~ target;
+		}
+		else
+		{
+			auto st = rd.state();
+			string[] live;
+			foreach (c; st["cards"].array)
+				if (getStr(c, "idSpace") == "server" && ["running", "starting", "frozen"].canFind(getStr(c, "status")))
+					live ~= getStr(c, "id");
+			if (live.length == 0)
+			{
+				writeln("No server is running.");
+				return 0;
+			}
+			if (live.length > 1)
+				throw new UsageException("more than one server is running (" ~ live.join(", ")
+					~ "); name one: rundock serve stop 1");
+			target = live[0];
+		}
+		JSONValue p = JSONValue.emptyObject;
+		p["card"] = target;
+		auto c = rd.call("cards.stop", p);
+		writeln(getStr(c, "id"), " stopped. The card, its subscribers, and its log are kept: ", getStr(c, "logPath"));
+		return 0;
+	}
+	return cmdStart(a, "server");
+}
+
+private int cmdStart(Args a, string kind)
+{
+	auto p = specParams(a, kind);
+	if (kind == "folder-server")
+	{
+		if (a.positional.length != 1)
+			throw new UsageException("folder needs one folder: rundock folder build/site --live-reload");
+		p["serveDir"] = buildNormalizedPath(absolutePath(a.positional[0]));
+	}
+	else if (!a.hasCommand && kind != "server")
+		throw new UsageException(kind == "gui" ? "app needs a command after --: rundock app -- code ."
+			: "run needs a command after --: rundock run --name test -- dub test");
+	auto rd = connect();
+	auto r = rd.call("cards.start", p);
+	auto c = r["card"];
+	if (a.flag("json") && !a.flag("wait") && !a.flag("listen"))
+	{
+		printJson(r);
+		return 0;
+	}
+	if (!a.flag("json"))
+		printStarted(c, getStr(r, "action"));
+	if (kind == "cli-run" && a.flag("wait"))
+	{
+		auto done = waitForRun(rd, c);
+		if (a.flag("json"))
+			printJson(done);
+		else
+			writeln("== ", getStr(done, "id"), " ", getStr(done, "status"), " (exit ", getLong(done, "exitCode"), ")");
+		return cast(int) getLong(done, "exitCode");
+	}
+	if (a.flag("listen"))
+	{
+		// SM-7: attached mode. Ctrl-C stops the instance; the card is kept.
+		installInterrupt();
+		auto id = getStr(c, "id");
+		follow(getStr(c, "logPath"), getLong(c, "logOffset"), () {
+			JSONValue q = JSONValue.emptyObject;
+			q["card"] = id;
+			auto now = rd.call("card.get", q);
+			auto st = getStr(now, "status");
+			return !(st == "running" || st == "starting" || st == "frozen");
+		}, true, () {
+			JSONValue q = JSONValue.emptyObject;
+			q["card"] = id;
+			rd.call("cards.stop", q);
+			writeln("\n", id, " stopped (Ctrl-C).");
+		});
+	}
+	return 0;
+}
+
+private int cmdEnsure(Args a)
+{
+	auto p = specParams(a, "");
+	auto rd = connect();
+	auto r = rd.call("cards.ensure", p);
+	if (a.flag("json"))
+		printJson(r);
+	else
+		printStarted(r["card"], getStr(r, "action"));
+	return 0;
+}
+
+private string needCard(const Args a, string usage)
+{
+	if (!a.positional.length)
+		throw new UsageException(usage);
+	return a.positional.join(" ");
+}
+
+private int cmdRerun(Args a)
+{
+	auto card = needCard(a, "rerun needs a card: rundock rerun \"run 1\"");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	if (asOf(a).length)
+		p["as"] = asOf(a);
+	auto c = rd.call("cards.rerun", p);
+	if (a.flag("wait"))
+	{
+		auto done = waitForRun(rd, c);
+		if (a.flag("json"))
+			printJson(done);
+		else
+			writeln("== ", getStr(done, "id"), " ", getStr(done, "status"), " (exit ", getLong(done, "exitCode"), ")");
+		return cast(int) getLong(done, "exitCode");
+	}
+	if (a.flag("json"))
+		printJson(c);
+	else
+		printStarted(c, "re-run");
+	return 0;
+}
+
+private int cmdSub(string cmd, Args a)
+{
+	auto card = needCard(a, cmd ~ " needs a card and --as harness:chatId");
+	auto as = asOf(a);
+	if (!as.length)
+		throw new UsageException(cmd ~ " needs --as harness:chatId");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	p["as"] = as;
+	if (a.opt("purpose").length)
+		p["purpose"] = a.opt("purpose");
+	auto c = rd.call("sub." ~ cmd, p);
+	if (a.flag("json"))
+		printJson(c);
+	else
+		writeln(getStr(c, "id"), ": ", as, cmd == "subscribe" ? " connected" : " disconnected (kept on the card)",
+			"; section ", getStr(c, "section"), ", status ", getStr(c, "status"));
+	return 0;
+}
+
+private int cmdHeartbeat(Args a)
+{
+	auto as = asOf(a);
+	if (!as.length)
+		throw new UsageException("heartbeat needs --as harness:chatId");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["as"] = as;
+	auto r = rd.call("sub.heartbeat", p);
+	if (a.flag("json"))
+		printJson(r);
+	else
+		writeln(as, ": ", getLong(r, "subscriptions"), " subscription(s) marked connected");
+	return 0;
+}
+
+private int cmdPoll(Args a)
+{
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	auto mine = a.opt("mine", asOf(a));
+	if (mine.length)
+		p["as"] = mine;
+	if (a.opt("project").length)
+		p["project"] = a.opt("project");
+	if (a.flag("refresh"))
+		p["refresh"] = true;
+	auto r = rd.call("poll", p);
+	if (a.flag("json"))
+	{
+		printJson(r);
+		return 0;
+	}
+	printCards(r["cards"].array);
+	foreach (o; r["pushOffers"].array)
+		writeln("\nPush lock offered to you on ", getStr(o, "id"), " (", getStr(o, "card"), ") until ",
+			getStr(o, "expiresAt"), "\n  claim: ", getStr(o, "claim"));
+	return 0;
+}
+
+private int cmdPush(Args a)
+{
+	if (!a.positional.length)
+		throw new UsageException("push needs request, claim, release, or result");
+	auto sub = a.positional[0];
+	auto rest = a.positional[1 .. $];
+	if (!rest.length)
+		throw new UsageException("push " ~ sub ~ " needs a card");
+	string method;
+	switch (sub)
+	{
+	case "request":
+		method = "push.request";
+		break;
+	case "claim":
+		method = "push.claim";
+		break;
+	case "release":
+	case "decline":
+		method = "push.release";
+		break;
+	case "result":
+		method = "push.result";
+		break;
+	default:
+		throw new UsageException("push takes request, claim, release, or result");
+	}
+	auto as = asOf(a);
+	if (sub != "request" && !as.length)
+		throw new UsageException("push " ~ sub ~ " needs --as harness:chatId");
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = rest.join(" ");
+	if (as.length)
+		p["as"] = as;
+	if (sub == "result")
+	{
+		if (a.flag("ok") == a.flag("failed"))
+			throw new UsageException("push result needs exactly one of --ok or --failed \"reason\"");
+		p["ok"] = a.flag("ok");
+		p["reason"] = a.opt("failed", a.opt("reason"));
+	}
+	auto rd = connect();
+	auto r = rd.call(method, p);
+	if (a.flag("json"))
+		printJson(r);
+	else
+	{
+		auto st = getStr(r, "state");
+		string line = "push " ~ st;
+		if (st == "push-waiting")
+			line ~= ": offered to " ~ getStr(r, "offeredTo");
+		if (st == "claimed")
+			line ~= ": held by " ~ getStr(r, "holder");
+		if (getStr(r, "reason").length)
+			line ~= " (" ~ getStr(r, "reason") ~ ")";
+		writeln(line);
+	}
+	return 0;
+}
+
+private int cmdCardAction(string cmd, Args a)
+{
+	auto card = needCard(a, cmd ~ " needs a card, for example: rundock " ~ cmd ~ " \"server 1\"");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	if (asOf(a).length)
+		p["as"] = asOf(a);
+	auto c = rd.call("cards." ~ cmd, p);
+	if (a.flag("json"))
+		printJson(c);
+	else
+		writeln(cardLine(c));
+	return 0;
+}
+
+private int cmdDestroy(Args a)
+{
+	auto card = needCard(a, "destroy needs a card");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	p["confirm"] = a.flag("yes");
+	auto r = rd.call("cards.destroy", p);
+	if (a.flag("json"))
+		printJson(r);
+	else
+		writeln("destroyed ", getStr(r, "destroyed"));
+	return 0;
+}
+
+private int cmdStatus(Args a, string onlySpace)
+{
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	if (a.flag("refresh"))
+		p["refresh"] = true;
+	auto st = rd.call("state.get", p);
+	JSONValue[] cards;
+	foreach (c; st["cards"].array)
+	{
+		if (onlySpace.length && getStr(c, "idSpace") != onlySpace)
+			continue;
+		if (a.opt("project").length && getStr(c, "project") != a.opt("project"))
+			continue;
+		cards ~= c;
+	}
+	if (a.flag("json"))
+	{
+		JSONValue o = JSONValue.emptyObject;
+		o["seq"] = st["seq"];
+		o["cards"] = JSONValue(cards);
+		printJson(o);
+		return 0;
+	}
+	printCards(cards);
+	return 0;
+}
+
+private int cmdShow(Args a)
+{
+	auto card = needCard(a, "show needs a card");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	printJson(rd.call("card.get", p));
+	return 0;
+}
+
+private int cmdOutput(Args a)
+{
+	auto card = needCard(a, "output needs a card");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	p["tail"] = a.opt("tail", "50").to!long;
+	auto r = rd.call("card.output", p);
+	if (a.flag("json"))
+		printJson(r);
+	else
+	{
+		writeln(getStr(r, "text"));
+		writeln("== log: ", getStr(r, "logPath"));
+	}
+	return 0;
+}
+
+private int cmdEvents(Args a)
+{
+	auto rd = connect();
+	auto r = rd.eventsSince(a.opt("since", "0").to!long, a.opt("wait", "0").to!long);
+	if (a.flag("json"))
+	{
+		printJson(r);
+		return 0;
+	}
+	foreach (e; r["events"].array)
+		writeln(getLong(e, "seq"), " ", getStr(e, "ts"), " ", getStr(e, "type"), " ", getStr(e, "cardId"), " ", e["data"].toString());
+	return 0;
+}
+
+unittest
+{
+	auto a = parseArgs(["--project", "FTN", "-json", "--branch=fix-nav", "pos", "--", "pnpm", "dev", "--port", "{port}"]);
+	assert(a.opt("project") == "FTN" && a.flag("json") && a.opt("branch") == "fix-nav");
+	assert(a.positional == ["pos"] && a.command == ["pnpm", "dev", "--port", "{port}"] && a.hasCommand);
+	auto b = parseArgs(["result", "server 1", "--failed", "conflicts in nav.tsx"]);
+	assert(b.flag("failed") && b.opt("failed") == "conflicts in nav.tsx");
+	auto c = parseArgs(["result", "x", "--ok"]);
+	assert(c.flag("ok") && !c.flag("failed"));
+}

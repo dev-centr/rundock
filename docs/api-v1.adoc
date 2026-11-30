@@ -1,0 +1,123 @@
+= Rundock local API v1
+
+Every client of the Rundock engine uses this contract.
+Changes within v1 are additive; clients ignore fields they do not know.
+A breaking change ships as v2 next to v1.
+
+== Transports
+
+[cols="1,2,2"]
+|===
+| Transport | Address | Clients
+
+| Named pipe (Windows)
+| `\\.\pipe\rundock-v1-<user>` (`RUNDOCK_PIPE` overrides). Remote clients are rejected.
+| `rundock:client`, the CLI, DevCentr, Testbench, harnesses
+
+| Unix domain socket (Linux, macOS)
+| `$XDG_RUNTIME_DIR/rundock-v1.sock`, else `<state dir>/rundock-v1.sock`. Mode 0600.
+| same
+
+| Loopback HTTP + SSE
+| `http://127.0.0.1:17360/v1/` (`RUNDOCK_HTTP_PORT` overrides; `0` turns it off)
+| Rundock desktop, tray, web shells
+|===
+
+The running engine writes `<state dir>/engine.json` with its pid, pipe, and HTTP port.
+
+=== Pipe and socket framing
+
+One JSON-RPC 2.0 request per line, one response per line, on a long-lived connection.
+
+----
+{"jsonrpc":"2.0","id":1,"method":"cards.ensure","params":{"project":"FTN","branch":"fix-nav","as":"harness:chat-42","command":["pnpm","dev","--port","{port}"],"cwd":"Z:\\code\\FTN-solid"}}
+{"jsonrpc":"2.0","id":1,"result":{"action":"spawned","card":{...}}}
+----
+
+Errors use the JSON-RPC `error` object.
+Codes: `-32700` parse, `-32600` invalid request, `-32601` unknown method, `-32602` invalid params, `-32000` domain error, `-32004` not found, `-32009` conflict.
+
+=== HTTP security
+
+* `Host` must be `127.0.0.1:<port>`, `localhost:<port>`, or `[::1]:<port>` (DNS rebinding guard). Otherwise `421`.
+* A present `Origin` must be allow-listed: the API's own origin, `tauri://localhost`, `http(s)://tauri.localhost`, and anything in `RUNDOCK_ALLOWED_ORIGINS` (comma-separated). Otherwise `403`.
+* `POST` requests need an `X-Rundock-Client` header (any non-empty value naming the client) and `Content-Type: application/json`. Otherwise `403` or `415`.
+
+== Methods and routes
+
+A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 3`), a bare number when unambiguous, or the full key (`project/variant/worktree/name`, URL-encoded in paths).
+`as` is the caller's subscriber identity, `harness:chatId`.
+
+[cols="2,2,3"]
+|===
+| RPC method | HTTP | Purpose
+
+| `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, live card count
+| `engine.stop` | -- | stop the engine; running cards stop, cards are kept
+| `state.get` `{refresh?}` | `GET /v1/state[?refresh=true]` | every card plus `seq`; `refresh` re-checks run cards for staleness
+| `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting
+| `events.since` `{since, waitMs?}` | `GET /v1/events?since=N` (SSE) | events after `seq`; the pipe call long-polls up to `waitMs` (max 60000); SSE streams and honours `Last-Event-ID`
+| `card.get` `{card}` | `GET /v1/cards/{card}` | one card
+| `card.output` `{card, tail?}` | `GET /v1/cards/{card}/output?tail=N` | last lines of the card's log
+| `cards.ensure` | `POST /v1/cards/ensure` | reuse, wake, or start; subscribes `as`
+| `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)
+| `cards.stop` / `cards.wake` / `cards.freeze` / `cards.rerun` `{card}` | `POST /v1/cards/{card}/stop` (`wake`, `freeze`, `rerun`) | lifecycle
+| `cards.destroy` `{card, confirm: true}` | `POST /v1/cards/{card}/destroy` | remove the card and its subscriber list (user action)
+| `sub.subscribe` / `sub.unsubscribe` `{card, as, purpose?}` | `POST /v1/cards/{card}/subscribe` (`unsubscribe`) | subscriber registry; unsubscribe marks disconnected and keeps the entry
+| `sub.heartbeat` `{as}` | `POST /v1/heartbeat` | mark all of `as`'s subscriptions connected
+| `poll` `{as?, project?, refresh?}` | `POST /v1/poll` | cards (only `as`'s when given) plus push offers for `as`; counts as a heartbeat
+| `push.request` `{card}` | `POST /v1/cards/{card}/push` | start the push-waiting hand-off
+| `push.claim` / `push.release` `{card, as}` | `POST /v1/cards/{card}/push/claim` (`push/release`) | take or decline the offered lock
+| `push.result` `{card, as, ok, reason?}` | `POST /v1/cards/{card}/push/result` | report the outcome; a failure offers the next subscriber
+|===
+
+=== `cards.ensure` and `cards.start` params
+
+`project`, `variant`, `name`, `kind` (`server` default, `folder-server`, `gui`, `cli-run`), `branch`, `worktree` (folder), `createBranch`, `cwd` (the caller's folder; required in practice), `command` (argv array), `port` (`auto` or a number), `icon`, `groupId`, `serveDir` and `liveReload` (folder servers), `env` (object), `as`, `purpose`, `terminal`.
+
+Resolution order for each field: params, then the `rundock { }` block in `.devcentr.sdl` at the worktree root, then inference (project = the main worktree's folder name). The card's `provenance` records which source won.
+
+In `command`, `{port}` is replaced with the card's port. Children also get `PORT`, `RUNDOCK_PROJECT`, `RUNDOCK_VARIANT`, `RUNDOCK_CARD`, and `RUNDOCK_CARD_ID`.
+
+The result is `{action, card}` where `action` is `spawned`, `reused`, `restarted`, or `thawed`.
+
+== Card
+
+[source,json]
+----
+{
+  "schema": "rundock/1", "id": "server 1", "num": 1, "idSpace": "server",
+  "key": "FTN/solid/main/web", "project": "FTN", "variant": "solid", "name": "web",
+  "kind": "server", "groupId": "FTN",
+  "worktree": {"path": "Z:\\code\\FTN-solid", "label": "main", "branch": "main", "head": "4be1...", "dirtyHash": "", "repoCommonDir": "Z:\\code\\FTN-solid\\.git", "linked": false},
+  "icon": "", "url": "http://localhost:52749/", "port": 52749, "portAuto": true,
+  "command": ["pnpm", "dev", "--port", "{port}"], "cwd": "Z:\\code\\FTN-solid", "env": {},
+  "initiator": {"harness": "harness", "chatId": "chat-42", "terminal": "Windows Terminal (rundock pid 9120)", "via": "rpc", "at": "2026-11-29T21:40:12Z"},
+  "subscribers": [{"harness": "harness", "chatId": "chat-42", "purpose": "", "status": "connected", "since": "...", "lastActiveAt": "..."}],
+  "connectedSubscribers": 1, "section": "active",
+  "status": "running", "startedAt": "...", "endedAt": "", "elapsedSec": 42, "exitCode": 0, "pid": 50204,
+  "logPath": "C:\\Users\\me\\AppData\\Local\\DevCentr\\Rundock\\logs\\server-1.log", "logOffset": 0,
+  "provenance": {"project": "cli", "variant": "cli", "name": "inferred", "kind": "inferred", "command": "cli"},
+  "push": {"state": "idle", "offeredTo": "", "offeredAt": "", "holder": "", "queue": [], "tried": [], "requestedAt": "", "reason": ""},
+  "pushState": "idle", "stale": false, "runCount": 0
+}
+----
+
+`status`: `starting` (waiting for the port), `running`, `frozen`, `stopped`, `exited` (servers and GUI sessions), `succeeded` or `failed` (run cards).
+`section` is derived: `unused` when the card has subscribers and none is connected.
+`push.state`: `idle`, `push-waiting`, `claimed`, `pushed`, `failed`.
+
+== Events
+
+[source,json]
+----
+{"v": 1, "seq": 41, "ts": "2026-11-29T21:40:12Z", "type": "push.offered", "card": "FTN/solid/main/web", "cardId": "server 1", "data": {"to": "harness:chat-42", "expiresAt": "..."}}
+----
+
+Types: `engine.started`, `card.added`, `card.state`, `card.stale`, `card.destroyed`, `instance.started`, `instance.exited`, `run.started`, `run.finished`, `subscriber.added`, `subscriber.status`, `section.changed`, `push.waiting`, `push.offered`, `push.claimed`, `push.declined`, `push.timeout`, `push.succeeded`, `push.failed`.
+
+== Timing
+
+* A subscriber with no activity for 15 minutes becomes `disconnected` (`RUNDOCK_DISCONNECT_SEC`).
+* A push offer lasts 5 minutes (`RUNDOCK_OFFER_SEC`).
+* The engine exits after 2 minutes with no live card and no connected client (`RUNDOCK_ENGINE_IDLE_EXIT_SEC`, `0` = never).

@@ -1,0 +1,276 @@
+/// Registry behaviour without real processes: a fake launcher stands in for
+/// CreateProcessW / spawnProcess so the Phase 0 rules can be checked quickly.
+module registry_test;
+
+import core.thread : Thread;
+import core.time : msecs;
+import std.file : tempDir, mkdirRecurse, rmdirRecurse, exists;
+import std.json;
+import std.path : buildPath;
+import std.conv : to;
+
+import rundock.engine.model;
+import rundock.engine.proc;
+import rundock.engine.registry;
+
+final class FakeProc : ProcHandle
+{
+	int id;
+	bool running = true;
+	bool suspended;
+	int code;
+
+	this(int id)
+	{
+		this.id = id;
+	}
+
+	int pid()
+	{
+		return id;
+	}
+
+	bool alive()
+	{
+		return running;
+	}
+
+	int exitCode()
+	{
+		return code;
+	}
+
+	void stop()
+	{
+		running = false;
+		code = 1;
+	}
+
+	bool suspend()
+	{
+		suspended = true;
+		return true;
+	}
+
+	bool resume()
+	{
+		suspended = false;
+		return true;
+	}
+}
+
+final class FakeLauncher : Launcher
+{
+	FakeProc[] launched;
+	int next = 1000;
+
+	ProcHandle launch(LaunchSpec spec)
+	{
+		auto p = new FakeProc(next++);
+		launched ~= p;
+		return p;
+	}
+}
+
+private string freshDir(string name)
+{
+	auto d = buildPath(tempDir, "rundock-test-" ~ name);
+	if (exists(d))
+		rmdirRecurse(d);
+	mkdirRecurse(d);
+	return d;
+}
+
+private Spec serverSpec(string branch)
+{
+	Spec s;
+	s.project = "FTN";
+	s.variant = "solid";
+	s.name = "web";
+	s.kind = "server";
+	s.command = ["pnpm", "dev", "--port", "{port}"];
+	s.worktree.label = branch;
+	s.worktree.branch = branch;
+	s.cwd = tempDir;
+	return s;
+}
+
+private Actor agent(string chat)
+{
+	Actor a;
+	a.harness = "harness";
+	a.chatId = chat;
+	return a;
+}
+
+unittest
+{
+	// Two agents on two branches get two cards; a second agent on main reuses card 1.
+	auto dir = freshDir("ensure");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	auto a = reg.upsert(serverSpec("main"), agent("A"));
+	auto b = reg.upsert(serverSpec("fix-nav"), agent("B"));
+	assert(a["action"].str == "spawned" && b["action"].str == "spawned");
+	assert(a["card"]["id"].str == "server 1" && b["card"]["id"].str == "server 2");
+	assert(a["card"]["key"].str == "FTN/solid/main/web");
+	assert(b["card"]["key"].str == "FTN/solid/fix-nav/web");
+	assert(getLong(a["card"], "port") != getLong(b["card"], "port") && getLong(a["card"], "port") > 0);
+	assert(fl.launched.length == 2);
+
+	auto again = reg.upsert(serverSpec("main"), agent("B"));
+	assert(again["action"].str == "reused");
+	assert(again["card"]["subscribers"].array.length == 2);
+	assert(fl.launched.length == 2, "reuse must not launch");
+	assert(reg.state()["cards"].array.length == 2, "no duplicates");
+
+	// start refuses a live duplicate (SM-12).
+	bool refused;
+	try
+		reg.upsert(serverSpec("main"), agent("C"), "start");
+	catch (RpcError e)
+		refused = e.code == ErrCode.conflict;
+	assert(refused);
+}
+
+unittest
+{
+	// Disconnecting every subscriber moves the card to Unused without stopping it.
+	auto dir = freshDir("unused");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+	reg.upsert(serverSpec("main"), agent("A"));
+	reg.upsert(serverSpec("main"), agent("B"));
+	reg.unsubscribe("server 1", agent("A"));
+	assert(reg.card("server 1")["section"].str == "active");
+	auto c = reg.unsubscribe("server-1", agent("B"));
+	assert(c["section"].str == "unused");
+	assert(c["subscribers"].array.length == 2, "subscriber list is kept");
+	assert(fl.launched[0].running, "unused must not kill");
+	assert(reg.indicators()["groups"][0]["unused"].integer == 1);
+	// A returning subscriber brings it back.
+	reg.heartbeat(agent("A"));
+	assert(reg.card("1")["section"].str == "active");
+}
+
+unittest
+{
+	// Push goes to the most recently active connected subscriber first, then falls back.
+	auto dir = freshDir("push");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto reg = new Registry(dir, new FakeLauncher, "rundock");
+	reg.upsert(serverSpec("main"), agent("A"));
+	Thread.sleep(5.msecs);
+	reg.upsert(serverSpec("main"), agent("B"));
+	Thread.sleep(5.msecs);
+	reg.upsert(serverSpec("main"), agent("C"));
+	reg.unsubscribe("server 1", agent("C")); // disconnected: never offered
+	Thread.sleep(5.msecs);
+	reg.heartbeat(agent("A")); // A is now the most recent
+
+	auto p = reg.pushRequest("server 1", Actor.init);
+	assert(p["state"].str == "push-waiting");
+	assert(p["offeredTo"].str == "harness:A");
+
+	bool wrong;
+	try
+		reg.pushClaim("server 1", agent("B"));
+	catch (RpcError e)
+		wrong = true;
+	assert(wrong, "only the offered subscriber may claim");
+
+	auto d = reg.pushRelease("server 1", agent("A"));
+	assert(d["offeredTo"].str == "harness:B");
+	auto cl = reg.pushClaim("server 1", agent("B"));
+	assert(cl["state"].str == "claimed" && cl["holder"].str == "harness:B");
+	auto f = reg.pushResult("server 1", agent("B"), false, "conflicts");
+	assert(f["state"].str == "failed", "queue exhausted -> back to the user");
+
+	auto p2 = reg.pushRequest("server 1", Actor.init);
+	assert(p2["offeredTo"].str == "harness:B" || p2["offeredTo"].str == "harness:A");
+	auto who = p2["offeredTo"].str;
+	auto actor = Actor.parse(who);
+	reg.pushClaim("server 1", actor);
+	assert(reg.pushResult("server 1", actor, true, "")["state"].str == "pushed");
+
+	// Offer timeout moves to the next subscriber.
+	reg.timing.offerMs = 1;
+	auto p3 = reg.pushRequest("server 1", Actor.init);
+	auto first = p3["offeredTo"].str;
+	Thread.sleep(20.msecs);
+	reg.tick();
+	auto after = reg.card("server 1")["push"];
+	assert(after["offeredTo"].str != first);
+}
+
+unittest
+{
+	// Subscribers time out to disconnected; cards survive an engine restart as stopped.
+	auto dir = freshDir("restart");
+	scope (exit)
+		rmdirRecurse(dir);
+	{
+		auto reg = new Registry(dir, new FakeLauncher, "rundock");
+		reg.timing.disconnectMs = 1;
+		reg.upsert(serverSpec("main"), agent("A"));
+		Thread.sleep(20.msecs);
+		reg.tick();
+		assert(reg.card("server 1")["subscribers"][0]["status"].str == "disconnected");
+		assert(reg.card("server 1")["section"].str == "unused");
+	}
+	auto reg2 = new Registry(dir, new FakeLauncher, "rundock");
+	auto c = reg2.card("server 1");
+	assert(c["status"].str == "stopped");
+	assert(c["subscribers"].array.length == 1);
+	assert(reg2.eventsSince(0, 0)["events"].array.length > 3, "event log survives");
+	// ensure wakes the stopped card with a new process.
+	auto w = reg2.upsert(serverSpec("main"), agent("A"));
+	assert(w["action"].str == "restarted");
+	assert(w["card"]["status"].str == "starting");
+	// new ids continue after the restart
+	auto n = reg2.upsert(serverSpec("other"), agent("A"));
+	assert(n["card"]["id"].str == "server 2");
+}
+
+unittest
+{
+	// One-shot runs record success/failure from the exit code; destroy needs confirmation.
+	auto dir = freshDir("runs");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+	Spec s;
+	s.project = "rundock";
+	s.name = "smoke";
+	s.kind = "cli-run";
+	s.command = ["dub", "test"];
+	s.cwd = tempDir;
+	auto r = reg.upsert(s, Actor.init, "start");
+	assert(r["card"]["id"].str == "run 1" && r["card"]["status"].str == "running");
+	fl.launched[$ - 1].running = false;
+	fl.launched[$ - 1].code = 0;
+	reg.tick();
+	assert(reg.card("run 1")["status"].str == "succeeded");
+	reg.rerun("run 1", Actor.init);
+	fl.launched[$ - 1].running = false;
+	fl.launched[$ - 1].code = 3;
+	reg.tick();
+	auto c = reg.card("run 1");
+	assert(c["status"].str == "failed" && c["exitCode"].integer == 3 && c["runCount"].integer == 2);
+
+	bool needConfirm;
+	try
+		reg.destroy("run 1", false);
+	catch (RpcError e)
+		needConfirm = true;
+	assert(needConfirm);
+	reg.destroy("run 1", true);
+	assert(reg.state()["cards"].array.length == 0);
+}

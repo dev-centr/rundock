@@ -1,0 +1,55 @@
+= Using Rundock from an agent
+
+This page is for coding agents and harnesses.
+It is the short version of the rule: *do not start dev servers, folder servers, or long commands yourself; dock them.*
+
+== Identify yourself
+
+Pass `--as <harness>:<chatId>` on every call, or set `RUNDOCK_AS` once.
+The chat id should stay the same for the life of the chat so Rundock can show you as connected or disconnected.
+
+== Get a server for your branch
+
+----
+rundock ensure --project FTN --variant solid --branch fix-nav --as harness:chat-42 -json -- pnpm dev --port {port}
+----
+
+* If a server for that project, variant, branch, and name is running, you get it back and become a subscriber.
+* If it is stopped, it is started again with the same port when possible.
+* If the branch is not checked out anywhere, Rundock creates a linked worktree for it. It never switches the branch of a checkout someone else is using.
+* Read `card.url` from the JSON and test against it.
+
+== Serve static-site output
+
+Build the site, then serve the output folder instead of opening files from disk or starting another ad-hoc server:
+
+----
+rundock folder build/site --live-reload --as harness:chat-42
+----
+
+== Run a command you want the user to be able to re-run
+
+----
+rundock run --name smoke --wait --as harness:chat-42 -- dub run -- --version
+----
+
+The card keeps the command, folder, output, and exit code. The user can re-run it with one click, and it is marked stale when the tree changes.
+
+== Stay connected, then let go
+
+* `rundock heartbeat --as harness:chat-42` (or any call with `--as`) keeps you connected.
+* `rundock poll --mine harness:chat-42 -json` lists your cards and any push lock offered to you.
+* When you are done, `rundock unsubscribe <card> --as harness:chat-42`. The server keeps running; when nobody is connected it moves to the Unused section for the user to decide.
+* Never call `rundock destroy`. It is the user's action.
+
+== Handle a push request
+
+When the user clicks *Push*, the lock is offered to the most recently active connected chat first.
+
+----
+rundock push claim "server 1" --as harness:chat-42
+# rebase, resolve conflicts, and push according to your own rules
+rundock push result "server 1" --as harness:chat-42 --ok
+# or: --failed "conflicts in nav.tsx" to pass it to the next chat
+# or: rundock push release "server 1" --as harness:chat-42 to decline
+----

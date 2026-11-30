@@ -1,0 +1,37 @@
+name "rundock"
+description "Rundock -- one machine-wide dock for local dev servers, folder servers, GUI sessions, and CLI runs."
+homepage "https://github.com/dev-centr/rundock"
+authors "DevCentr"
+license "MIT"
+copyright "Copyright (c) 2026 DevCentr"
+
+targetName "rundock"
+sourcePaths "source"
+importPaths "source"
+stringImportPaths "."
+
+dependency "rundock:client" version="*"
+dependency "prohelp" version="~>0.2.5"
+dependency "sdlang-d" version="~>0.10.6"
+
+configuration "application" {
+	targetType "executable"
+	mainSourceFile "source/app.d"
+}
+
+configuration "unittest" {
+	targetType "executable"
+	targetName "rundock-tests"
+	mainSourceFile "tests/main.d"
+	excludedSourceFiles "source/app.d"
+	sourcePaths "source" "tests"
+	importPaths "source" "tests"
+}
+
+subPackage {
+	name "client"
+	description "rundock:client -- D client library for the Rundock engine over a named pipe (Windows) or Unix domain socket."
+	targetType "library"
+	sourcePaths "client/source"
+	importPaths "client/source"
+}

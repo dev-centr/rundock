@@ -1,0 +1,15 @@
+= Rundock desktop (planned)
+
+This folder will hold the Rundock desktop app: Tauri v2 with SolidJS.
+It is not built yet; Phase 0 ships the engine, the CLI, and `rundock:client`.
+
+The desktop app will be a thin client of the engine's loopback HTTP + SSE API (`docs/api-v1.adoc`):
+
+* A home grid of cards, with an *Unused* section at the bottom.
+  Clicking a card opens its details page; it never launches the site.
+  An *Open* button inside the card launches it, and the URL sits at the bottom of the card.
+* A details page with the icon, name, localhost link, and a right-aligned *Open in DevCentr* button (with an install invitation when DevCentr is missing), followed by subscribers and their status, who launched it and how, total elapsed time, live output, and the log file.
+* A *Push* button that starts the push-waiting hand-off to the most recently active connected agent chat.
+
+The desktop installer will bundle the engine binary and start it detached; closing the app never stops a card.
+It will ship as its own release artifact and winget id, separate from the headless engine.

@@ -1,0 +1,14 @@
+// Example `.devcentr.sdl` with a Rundock block. Copy the rundock { } block
+// into your repository's .devcentr.sdl. Every field is optional; CLI flags win.
+rundock {
+	project "FTN"
+	variant "solid"
+	card "web" kind="server" port="auto" icon="public/favicon.svg" {
+		command "pnpm" "dev" "--port" "{port}"
+		readiness http="/"
+	}
+	card "docs" kind="folder-server" serve-dir="build/site" live-reload=true
+	card "cli-smoke" kind="cli-run" {
+		command "dub" "run" "--" "--version"
+	}
+}

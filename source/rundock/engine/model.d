@@ -1,0 +1,511 @@
+/// Card, subscriber, worktree, and push records, with JSON round-tripping.
+///
+/// A *card* is the stable identity shown in a UI. The process behind it may be
+/// starting, running, frozen, stopped, or exited; a cli-run card records its last run.
+module rundock.engine.model;
+
+import std.datetime.systime : SysTime, Clock;
+import std.datetime.timezone : UTC;
+import std.json;
+
+import rundock.client.protocol : cardSchema, idSpaceFor, Kind;
+
+/// Milliseconds since the Unix epoch, UTC.
+long nowMs()
+{
+	return (Clock.currStdTime - epochHnsecs) / 10_000;
+}
+
+/// SysTime.stdTime of 1970-01-01T00:00:00Z.
+enum long epochHnsecs = 621_355_968_000_000_000L;
+
+/// ISO-8601 UTC string for `ms` (empty for 0).
+string iso(long ms)
+{
+	if (ms <= 0)
+		return "";
+	auto st = SysTime(ms * 10_000 + epochHnsecs, UTC());
+	auto s = st.toISOExtString();
+	return s;
+}
+
+/// Parse an ISO string written by `iso`, or 0.
+long parseIso(string s)
+{
+	if (!s.length)
+		return 0;
+	try
+	{
+		auto st = SysTime.fromISOExtString(s);
+		return (st.stdTime - epochHnsecs) / 10_000;
+	}
+	catch (Exception)
+		return 0;
+}
+
+/// Git checkout facts for a card.
+struct Worktree
+{
+	string path;
+	string label;
+	string branch;
+	string head;
+	string dirtyHash;
+	string repoCommonDir;
+	bool linked;
+}
+
+/// One agent chat (or other client) that uses a card.
+struct Subscriber
+{
+	string harness;
+	string chatId;
+	string purpose;
+	string status = "connected"; /// connected | disconnected
+	long since;
+	long lastActiveAt;
+
+	/// `harness:chatId`
+	string who() const
+	{
+		return harness ~ ":" ~ chatId;
+	}
+}
+
+/// Who started a card, and how.
+struct Initiator
+{
+	string harness;
+	string chatId;
+	string terminal;
+	string via; /// cli | http | rpc
+	long at;
+}
+
+/// Push-waiting hand-off state (D7).
+struct PushInfo
+{
+	string state = "idle"; /// idle | push-waiting | claimed | pushed | failed
+	string offeredTo;
+	long offeredAt;
+	string holder;
+	string[] queue; /// remaining candidates after offeredTo, most recent first
+	string[] tried;
+	long requestedAt;
+	string reason;
+}
+
+/// A docked thing: server, folder server, GUI session, or one-shot CLI run.
+final class Card
+{
+	long id;
+	string idSpace;
+	string key;
+	string project;
+	string variant;
+	string name;
+	string kind;
+	string groupId;
+	Worktree worktree;
+	string icon;
+	string url;
+	ushort port;
+	bool portAuto;
+	string readinessHttp;
+	string[] command;
+	string cwd;
+	string[string] env;
+	string serveDir;
+	bool liveReload;
+	Initiator initiator;
+	Subscriber[] subscribers;
+	string status = "stopped"; /// starting | running | frozen | stopped | exited | succeeded | failed
+	long createdAt;
+	long startedAt;
+	long endedAt;
+	int exitCode;
+	int pid;
+	string logPath;
+	long logOffset; /// byte offset in logPath where the current run starts
+	string[string] provenance;
+	PushInfo push;
+	bool stale;
+	string runHead;
+	string runDirtyHash;
+	long runCount;
+	string lastReason;
+
+	/// `server 3`, `app 1`, `run 2`.
+	string shortId() const
+	{
+		import std.conv : to;
+
+		return idSpace ~ " " ~ id.to!string;
+	}
+
+	/// True when the process behind the card is alive (or suspended).
+	bool live() const
+	{
+		return status == "starting" || status == "running" || status == "frozen";
+	}
+
+	/// Derived section: `unused` when the card has subscribers and none is connected.
+	/// A card nobody subscribed to (started by a person) stays `active`.
+	string section() const
+	{
+		if (subscribers.length == 0)
+			return "active";
+		foreach (s; subscribers)
+			if (s.status == "connected")
+				return "active";
+		return "unused";
+	}
+
+	/// Number of connected subscribers.
+	size_t connectedCount() const
+	{
+		size_t n;
+		foreach (s; subscribers)
+			if (s.status == "connected")
+				n++;
+		return n;
+	}
+
+	/// Index of subscriber `who` or -1.
+	ptrdiff_t findSubscriber(string who) const
+	{
+		foreach (i, s; subscribers)
+			if (s.who == who)
+				return cast(ptrdiff_t) i;
+		return -1;
+	}
+}
+
+/// Build the stable card key `<project>/<variant|_>/<worktree-label|_>/<name>`.
+string cardKey(string project, string variant, string worktreeLabel, string name)
+{
+	return project ~ "/" ~ (variant.length ? variant : "_") ~ "/"
+		~ (worktreeLabel.length ? worktreeLabel : "_") ~ "/" ~ name;
+}
+
+// ---------------------------------------------------------------- JSON
+
+private JSONValue strArr(const string[] a)
+{
+	JSONValue[] o;
+	foreach (s; a)
+		o ~= JSONValue(s);
+	return JSONValue(o);
+}
+
+private string[] toStrArr(const JSONValue* v)
+{
+	string[] o;
+	if (v is null || v.type != JSONType.array)
+		return o;
+	foreach (e; v.array)
+		o ~= e.str;
+	return o;
+}
+
+private JSONValue strMap(const string[string] m)
+{
+	JSONValue o = JSONValue.emptyObject;
+	foreach (k, v; m)
+		o[k] = v;
+	return o;
+}
+
+private string[string] toStrMap(const JSONValue* v)
+{
+	string[string] o;
+	if (v is null || v.type != JSONType.object)
+		return o;
+	foreach (k, e; v.object)
+		o[k] = e.str;
+	return o;
+}
+
+/// String field or default.
+string getStr(const JSONValue j, string k, string def = "")
+{
+	if (j.type != JSONType.object)
+		return def;
+	auto p = k in j.object;
+	if (p is null)
+		return def;
+	if (p.type == JSONType.string)
+		return p.str;
+	if (p.type == JSONType.null_)
+		return def;
+	return p.toString();
+}
+
+/// Integer field or default.
+long getLong(const JSONValue j, string k, long def = 0)
+{
+	if (j.type != JSONType.object)
+		return def;
+	auto p = k in j.object;
+	if (p is null)
+		return def;
+	switch (p.type)
+	{
+	case JSONType.integer:
+		return p.integer;
+	case JSONType.uinteger:
+		return cast(long) p.uinteger;
+	case JSONType.float_:
+		return cast(long) p.floating;
+	case JSONType.string:
+		import std.conv : to;
+
+		try
+			return p.str.to!long;
+		catch (Exception)
+			return def;
+	default:
+		return def;
+	}
+}
+
+/// Boolean field or default.
+bool getBool(const JSONValue j, string k, bool def = false)
+{
+	if (j.type != JSONType.object)
+		return def;
+	auto p = k in j.object;
+	if (p is null)
+		return def;
+	if (p.type == JSONType.true_)
+		return true;
+	if (p.type == JSONType.false_)
+		return false;
+	if (p.type == JSONType.string)
+		return p.str == "true" || p.str == "1" || p.str == "yes";
+	return def;
+}
+
+JSONValue toJson(const Worktree w)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["path"] = w.path;
+	o["label"] = w.label;
+	o["branch"] = w.branch;
+	o["head"] = w.head;
+	o["dirtyHash"] = w.dirtyHash;
+	o["repoCommonDir"] = w.repoCommonDir;
+	o["linked"] = w.linked;
+	return o;
+}
+
+Worktree worktreeFromJson(const JSONValue j)
+{
+	Worktree w;
+	w.path = getStr(j, "path");
+	w.label = getStr(j, "label");
+	w.branch = getStr(j, "branch");
+	w.head = getStr(j, "head");
+	w.dirtyHash = getStr(j, "dirtyHash");
+	w.repoCommonDir = getStr(j, "repoCommonDir");
+	w.linked = getBool(j, "linked");
+	return w;
+}
+
+JSONValue toJson(const Subscriber s)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["harness"] = s.harness;
+	o["chatId"] = s.chatId;
+	o["purpose"] = s.purpose;
+	o["status"] = s.status;
+	o["since"] = iso(s.since);
+	o["lastActiveAt"] = iso(s.lastActiveAt);
+	return o;
+}
+
+Subscriber subscriberFromJson(const JSONValue j)
+{
+	Subscriber s;
+	s.harness = getStr(j, "harness");
+	s.chatId = getStr(j, "chatId");
+	s.purpose = getStr(j, "purpose");
+	s.status = getStr(j, "status", "connected");
+	s.since = parseIso(getStr(j, "since"));
+	s.lastActiveAt = parseIso(getStr(j, "lastActiveAt"));
+	return s;
+}
+
+JSONValue toJson(const Initiator i)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["harness"] = i.harness;
+	o["chatId"] = i.chatId;
+	o["terminal"] = i.terminal;
+	o["via"] = i.via;
+	o["at"] = iso(i.at);
+	return o;
+}
+
+Initiator initiatorFromJson(const JSONValue j)
+{
+	Initiator i;
+	i.harness = getStr(j, "harness");
+	i.chatId = getStr(j, "chatId");
+	i.terminal = getStr(j, "terminal");
+	i.via = getStr(j, "via");
+	i.at = parseIso(getStr(j, "at"));
+	return i;
+}
+
+JSONValue toJson(const PushInfo p)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["state"] = p.state;
+	o["offeredTo"] = p.offeredTo;
+	o["offeredAt"] = iso(p.offeredAt);
+	o["holder"] = p.holder;
+	o["queue"] = strArr(p.queue);
+	o["tried"] = strArr(p.tried);
+	o["requestedAt"] = iso(p.requestedAt);
+	o["reason"] = p.reason;
+	return o;
+}
+
+PushInfo pushFromJson(const JSONValue j)
+{
+	PushInfo p;
+	p.state = getStr(j, "state", "idle");
+	p.offeredTo = getStr(j, "offeredTo");
+	p.offeredAt = parseIso(getStr(j, "offeredAt"));
+	p.holder = getStr(j, "holder");
+	p.queue = toStrArr("queue" in j.object);
+	p.tried = toStrArr("tried" in j.object);
+	p.requestedAt = parseIso(getStr(j, "requestedAt"));
+	p.reason = getStr(j, "reason");
+	return p;
+}
+
+/// Full card JSON (the v1 wire shape). `now` feeds derived `elapsedSec`.
+JSONValue toJson(const Card c, long now = 0)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["schema"] = cardSchema;
+	o["id"] = c.shortId;
+	o["num"] = c.id;
+	o["idSpace"] = c.idSpace;
+	o["key"] = c.key;
+	o["project"] = c.project;
+	o["variant"] = c.variant;
+	o["name"] = c.name;
+	o["kind"] = c.kind;
+	o["groupId"] = c.groupId.length ? c.groupId : c.project;
+	o["worktree"] = toJson(c.worktree);
+	o["icon"] = c.icon;
+	o["url"] = c.url;
+	o["port"] = c.port;
+	o["portAuto"] = c.portAuto;
+	o["readinessHttp"] = c.readinessHttp;
+	o["command"] = strArr(c.command);
+	o["cwd"] = c.cwd;
+	o["env"] = strMap(c.env);
+	o["serveDir"] = c.serveDir;
+	o["liveReload"] = c.liveReload;
+	o["initiator"] = toJson(c.initiator);
+	JSONValue[] subs;
+	foreach (s; c.subscribers)
+		subs ~= toJson(s);
+	o["subscribers"] = JSONValue(subs);
+	o["connectedSubscribers"] = c.connectedCount;
+	o["section"] = c.section;
+	o["status"] = c.status;
+	o["createdAt"] = iso(c.createdAt);
+	o["startedAt"] = iso(c.startedAt);
+	o["endedAt"] = iso(c.endedAt);
+	long ref_ = c.live ? (now ? now : nowMs()) : c.endedAt;
+	o["elapsedSec"] = (c.startedAt > 0 && ref_ > c.startedAt) ? (ref_ - c.startedAt) / 1000 : 0;
+	o["exitCode"] = c.exitCode;
+	o["pid"] = c.pid;
+	o["logPath"] = c.logPath;
+	o["logOffset"] = c.logOffset;
+	o["provenance"] = strMap(c.provenance);
+	o["push"] = toJson(c.push);
+	o["pushState"] = c.push.state;
+	o["stale"] = c.stale;
+	o["runHead"] = c.runHead;
+	o["runDirtyHash"] = c.runDirtyHash;
+	o["runCount"] = c.runCount;
+	o["lastReason"] = c.lastReason;
+	return o;
+}
+
+/// Inverse of `toJson(Card)` (derived fields are ignored).
+Card cardFromJson(const JSONValue j)
+{
+	auto c = new Card;
+	c.id = getLong(j, "num");
+	c.idSpace = getStr(j, "idSpace", idSpaceFor(getStr(j, "kind", Kind.server)));
+	c.key = getStr(j, "key");
+	c.project = getStr(j, "project");
+	c.variant = getStr(j, "variant");
+	c.name = getStr(j, "name");
+	c.kind = getStr(j, "kind", Kind.server);
+	c.groupId = getStr(j, "groupId");
+	if (auto w = "worktree" in j.object)
+		c.worktree = worktreeFromJson(*w);
+	c.icon = getStr(j, "icon");
+	c.url = getStr(j, "url");
+	c.port = cast(ushort) getLong(j, "port");
+	c.portAuto = getBool(j, "portAuto");
+	c.readinessHttp = getStr(j, "readinessHttp");
+	c.command = toStrArr("command" in j.object);
+	c.cwd = getStr(j, "cwd");
+	c.env = toStrMap("env" in j.object);
+	c.serveDir = getStr(j, "serveDir");
+	c.liveReload = getBool(j, "liveReload");
+	if (auto i = "initiator" in j.object)
+		c.initiator = initiatorFromJson(*i);
+	if (auto s = "subscribers" in j.object)
+		foreach (e; s.array)
+			c.subscribers ~= subscriberFromJson(e);
+	c.status = getStr(j, "status", "stopped");
+	c.createdAt = parseIso(getStr(j, "createdAt"));
+	c.startedAt = parseIso(getStr(j, "startedAt"));
+	c.endedAt = parseIso(getStr(j, "endedAt"));
+	c.exitCode = cast(int) getLong(j, "exitCode");
+	c.pid = cast(int) getLong(j, "pid");
+	c.logPath = getStr(j, "logPath");
+	c.logOffset = getLong(j, "logOffset");
+	c.provenance = toStrMap("provenance" in j.object);
+	if (auto p = "push" in j.object)
+		c.push = pushFromJson(*p);
+	c.stale = getBool(j, "stale");
+	c.runHead = getStr(j, "runHead");
+	c.runDirtyHash = getStr(j, "runDirtyHash");
+	c.runCount = getLong(j, "runCount");
+	c.lastReason = getStr(j, "lastReason");
+	return c;
+}
+
+unittest
+{
+	auto c = new Card;
+	c.id = 2;
+	c.idSpace = "server";
+	c.project = "FTN";
+	c.variant = "solid";
+	c.name = "web";
+	c.kind = "server";
+	c.key = cardKey("FTN", "solid", "fix-nav", "web");
+	c.subscribers ~= Subscriber("harness", "a", "", "disconnected", 1, 2);
+	c.startedAt = nowMs();
+	auto j = toJson(c);
+	assert(j["id"].str == "server 2");
+	assert(j["key"].str == "FTN/solid/fix-nav/web");
+	assert(j["section"].str == "unused");
+	auto back = cardFromJson(j);
+	assert(back.key == c.key && back.subscribers.length == 1 && back.section == "unused");
+	assert(cardKey("p", "", "", "n") == "p/_/_/n");
+	auto t = nowMs();
+	assert(parseIso(iso(t)) == t);
+}
