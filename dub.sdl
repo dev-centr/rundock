@@ -13,6 +13,10 @@ stringImportPaths "."
 dependency "rundock:client" version="*"
 dependency "prohelp" version="~>0.2.5"
 dependency "sdlang-d" version="~>0.10.6"
+# Sibling checkout in the hive: <code root>/github.com/dlang-supplemental/shell-colorizer.
+# desktop/scripts/build-installer.ps1 rewrites this to an absolute path when it builds from a copy.
+dependency "shell-colorizer" path="../../dlang-supplemental/shell-colorizer"
+subConfiguration "shell-colorizer" "library"
 
 configuration "application" {
 	targetType "executable"

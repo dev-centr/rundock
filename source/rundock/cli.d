@@ -17,6 +17,7 @@ import std.stdio : writeln, write, stdout, stderr, File;
 import std.string : leftJustify;
 
 import rundock.client;
+import rundock.colorize;
 import rundock.engine.model : getStr, getLong, getBool;
 
 /// Bad command-line usage (exit code 2).
@@ -53,7 +54,7 @@ struct Args
 }
 
 private immutable string[] boolFlags = [
-	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh", "help"
+	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh", "help", "raw", "no-color"
 ];
 
 /// Split `args` (after the subcommand) into options, flags, positionals, and the trailing command.
@@ -273,9 +274,30 @@ private void installInterrupt()
 	}
 }
 
-/// Stream `logPath` from byte `from` until `done()` returns true (or Ctrl-C).
-private void follow(string logPath, long from, bool delegate() done, bool stopOnInterrupt, void delegate() onInterrupt)
+/// How to print card output: `--raw`, `--no-color` / `NO_COLOR`, or muted color on a terminal.
+/// `--theme light` tunes the colors for a light terminal (default dark).
+private OutputStream outputStream(const Args a)
 {
+	auto tty = stdoutIsTerminal();
+	auto mode = pickOutputMode(a.flag("raw"), a.flag("no-color"), environment.get("NO_COLOR"), tty);
+	auto depth = mode == OutputMode.color ? detectColorDepthFromEnv() : ColorDepth.none;
+	if (mode == OutputMode.color && depth == ColorDepth.none)
+		mode = OutputMode.plain;
+	auto theme = a.opt("theme", environment.get("RUNDOCK_THEME", "dark"));
+	if (theme != "dark" && theme != "light")
+		throw new UsageException("--theme takes dark or light");
+	return OutputStream(mode, depth, theme == "light");
+}
+
+/// Stream `logPath` from byte `from` until `done()` returns true (or Ctrl-C).
+private void follow(string logPath, long from, bool delegate() done, bool stopOnInterrupt,
+	void delegate() onInterrupt, OutputStream os)
+{
+	scope (exit)
+	{
+		write(os.finish());
+		stdout.flush();
+	}
 	ulong pos = from < 0 ? 0 : cast(ulong) from;
 	bool finishing;
 	while (true)
@@ -289,9 +311,14 @@ private void follow(string logPath, long from, bool delegate() done, bool stopOn
 				f.seek(pos);
 				auto buf = new ubyte[cast(size_t)(size - pos)];
 				auto got = f.rawRead(buf);
-				write(cast(string) got);
+				write(os.feed(cast(const(char)[]) got));
 				stdout.flush();
 				pos += got.length;
+			}
+			else
+			{
+				write(os.idle());
+				stdout.flush();
 			}
 		}
 		if (finishing)
@@ -313,7 +340,7 @@ private void follow(string logPath, long from, bool delegate() done, bool stopOn
 }
 
 /// Wait for a card to leave `running`/`starting`, streaming its log. Returns the card JSON.
-private JSONValue waitForRun(RundockClient rd, JSONValue card)
+private JSONValue waitForRun(RundockClient rd, JSONValue card, const Args a)
 {
 	auto id = getStr(card, "id");
 	JSONValue last = card;
@@ -323,7 +350,7 @@ private JSONValue waitForRun(RundockClient rd, JSONValue card)
 		last = rd.call("card.get", p);
 		auto st = getStr(last, "status");
 		return st != "running" && st != "starting";
-	}, false, null);
+	}, false, null, outputStream(a));
 	return last;
 }
 
@@ -509,7 +536,7 @@ private int cmdStart(Args a, string kind)
 		printStarted(c, getStr(r, "action"));
 	if (kind == "cli-run" && a.flag("wait"))
 	{
-		auto done = waitForRun(rd, c);
+		auto done = waitForRun(rd, c, a);
 		if (a.flag("json"))
 			printJson(done);
 		else
@@ -532,7 +559,7 @@ private int cmdStart(Args a, string kind)
 			q["card"] = id;
 			rd.call("cards.stop", q);
 			writeln("\n", id, " stopped (Ctrl-C).");
-		});
+		}, outputStream(a));
 	}
 	return 0;
 }
@@ -567,7 +594,7 @@ private int cmdRerun(Args a)
 	auto c = rd.call("cards.rerun", p);
 	if (a.flag("wait"))
 	{
-		auto done = waitForRun(rd, c);
+		auto done = waitForRun(rd, c, a);
 		if (a.flag("json"))
 			printJson(done);
 		else
@@ -783,7 +810,11 @@ private int cmdOutput(Args a)
 		printJson(r);
 	else
 	{
-		writeln(getStr(r, "text"));
+		auto os = outputStream(a);
+		// `text` is the log as stored; colorizing it here also works with an older engine.
+		auto text = getStr(r, "text");
+		if (text.length)
+			write(os.feed(text ~ "\n"), os.finish());
 		writeln("== log: ", getStr(r, "logPath"));
 	}
 	return 0;

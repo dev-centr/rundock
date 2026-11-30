@@ -25,6 +25,11 @@ The top-right toggle switches between light and dark; there is no "System" optio
 A manual choice is remembered only until the OS theme changes, which clears it.
 `public/theme-boot.js` applies the theme before first paint (the CSP allows only `self` scripts).
 
+Live output is colorized by the engine (shell-colorizer) and stays plain until you hover or focus the panel; then timestamps, paths, URLs, log levels, HTTP statuses, and colors the program printed show in muted tints.
+Only the text color changes, so nothing moves, and the fade is off when reduced motion is on.
+The `--tok-<role>` tokens at the end of `src/app.css` are generated for the output panel's exact surfaces (`renderCss`), and `dub test` checks them against the engine's palette in `source/rundock/colorize.d`.
+An older engine without `colorized` output shows plain lines.
+
 Unavailable controls stay focusable with `aria-disabled="true"` and explain why in a tooltip, a screen-reader description, and a short message when clicked.
 
 == How it talks to the engine

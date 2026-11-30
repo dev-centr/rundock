@@ -6,6 +6,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Separator } from "~/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { ShellLines } from "~/components/ShellOutput";
 import {
   Card,
   cardAction,
@@ -15,6 +16,8 @@ import {
   fmtDuration,
   fmtTime,
   getOutput,
+  outputLines,
+  type OutputLine,
   isLive,
   isRun,
   joinCommand,
@@ -46,7 +49,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [busy, setBusy] = createSignal<string | null>(null);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
   const [invite, setInvite] = createSignal(false);
-  const [lines, setLines] = createSignal<string[]>([]);
+  const [lines, setLines] = createSignal<OutputLine[]>([]);
   const [outErr, setOutErr] = createSignal<string | null>(null);
   const [follow, setFollow] = createSignal(true);
   let outEl: HTMLPreElement | undefined;
@@ -67,7 +70,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const loadOutput = async () => {
     try {
       const o = await getOutput(c(), 500);
-      setLines(o.lines ?? []);
+      setLines(outputLines(o));
       setOutErr(null);
       if (follow() && outEl) queueMicrotask(() => outEl && (outEl.scrollTop = outEl.scrollHeight));
     } catch (e) {
@@ -382,7 +385,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             ref={outEl}
             tabindex="0"
             aria-label="Live output"
-            class="m-0 h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-terminal p-3 font-mono text-[12.5px] leading-relaxed text-terminal-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="sc-output m-0 h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-terminal p-3 font-mono text-[12.5px] leading-relaxed text-terminal-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onScroll={(e) => {
               const el = e.currentTarget;
               const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -390,7 +393,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             }}
           >
             <Show when={lines().length} fallback={<span class="text-terminal-muted">{outErr() ?? "No output yet."}</span>}>
-              {lines().join("\n")}
+              <ShellLines lines={lines()} />
             </Show>
           </pre>
         </CardContent>

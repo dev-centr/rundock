@@ -15,6 +15,7 @@ import std.path : buildPath;
 import std.string : replace, splitLines, strip;
 
 import rundock.client.protocol;
+import rundock.colorize : colorizedOutput;
 import rundock.engine.identity : probe;
 import rundock.engine.model;
 import rundock.engine.proc;
@@ -1142,6 +1143,13 @@ final class Registry
 
 		r["lines"] = JSONValue(lines);
 		r["text"] = lines.join("\n");
+		// Structured, muted colors for hosts (the desktop reveals them on hover).
+		// Split on "\n" only so carriage-return overwrites collapse into one line.
+		try
+			r["colorized"] = colorizedOutput(text, tail);
+		catch (Exception)
+		{
+		}
 		return r;
 	}
 

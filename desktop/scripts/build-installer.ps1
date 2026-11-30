@@ -29,6 +29,17 @@ if (-not $SkipEngine) {
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   & robocopy $repo $tmp /E /NFL /NDL /NJH /NJS /NP /XD .git .dub desktop node_modules /XF *.exe *.pdb *.lib *.obj | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+  # dub.sdl names sibling checkouts by relative path (shell-colorizer lives at
+  # ../../dlang-supplemental/shell-colorizer in the hive); point them at the real folders.
+  $sdl = Join-Path $tmp "dub.sdl"
+  $sdlText = [IO.File]::ReadAllText($sdl)
+  $sdlText = [regex]::Replace($sdlText, 'path="([^"]+)"', {
+      param($m)
+      $abs = [IO.Path]::GetFullPath((Join-Path $repo $m.Groups[1].Value))
+      if (-not (Test-Path $abs)) { throw "dub.sdl path dependency not found: $abs" }
+      'path="' + ($abs -replace '\\', '/') + '"'
+    })
+  [IO.File]::WriteAllText($sdl, $sdlText, [Text.UTF8Encoding]::new($false))
   # dub.selections.json may pin path dependencies relative to the checkout; make them absolute.
   $sel = Join-Path $tmp "dub.selections.json"
   if (Test-Path $sel) {

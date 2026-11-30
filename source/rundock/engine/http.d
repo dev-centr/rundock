@@ -16,6 +16,7 @@ import std.string : startsWith, toLower, strip;
 import std.uri : decodeComponent;
 
 import rundock.client.protocol : clientHeader;
+import rundock.colorize : outputCss;
 import rundock.engine.httpd;
 import rundock.engine.ipc : openClients;
 import rundock.engine.model : getLong;
@@ -101,6 +102,8 @@ string[2] route(string method, string path)
 			return ["engine.info", ""];
 		if (rest == ["events"])
 			return ["events.sse", ""];
+		if (rest == ["theme", "output.css"])
+			return ["theme.css", ""];
 		if (rest.length == 2 && rest[0] == "cards")
 			return ["card.get", rest[1]];
 		if (rest.length == 3 && rest[0] == "cards" && rest[2] == "output")
@@ -250,6 +253,13 @@ final class HttpApi
 				sse(s, r);
 				return;
 			}
+			if (rt[0] == "theme.css")
+			{
+				auto h = cors(r);
+				h["Cache-Control"] = "no-cache";
+				respond(s, 200, "text/css; charset=utf-8", outputCss(), h);
+				return;
+			}
 			JSONValue params = JSONValue.emptyObject;
 			if (r.method == "POST" && r.body_.strip.length)
 			{
@@ -355,4 +365,6 @@ unittest
 	assert(route("POST", "/v1/cards/server-1/push/claim") == ["push.claim", "server-1"]);
 	assert(route("POST", "/v1/cards/server-1/explode") == ["", ""]);
 	assert(route("GET", "/v1/events") == ["events.sse", ""]);
+	assert(route("GET", "/v1/theme/output.css") == ["theme.css", ""]);
+	assert(route("GET", "/v1/cards/run%201/output") == ["card.output", "run 1"]);
 }

@@ -59,7 +59,7 @@ command "rundock" {
 
         section "cards" {
             summary "Inspect and control cards"
-            content "rundock status [-json] [--project P] [--refresh]\nrundock show <card>\nrundock output <card> [--tail N]\nrundock stop | wake | freeze <card>\nrundock destroy <card> --yes\nrundock events [--since SEQ] [--wait MS]\nrundock indicators\n\nA card is named by its id (`server 1`, `app 2`, `run 3`) or its key (`project/variant/worktree/name`). Stop keeps the card, its subscribers, and its log. Destroy removes the card and its subscriber list and is meant for people, not agents."
+            content "rundock status [-json] [--project P] [--refresh]\nrundock show <card>\nrundock output <card> [--tail N] [--raw | --no-color] [--theme dark|light] [-json]\nrundock stop | wake | freeze <card>\nrundock destroy <card> --yes\nrundock events [--since SEQ] [--wait MS]\nrundock indicators\n\nA card is named by its id (`server 1`, `app 2`, `run 3`) or its key (`project/variant/worktree/name`). Stop keeps the card, its subscribers, and its log. Destroy removes the card and its subscriber list and is meant for people, not agents.\n\nOutput (here and while `run --wait` or `serve -listen` streams) is colorized with muted, contrast-checked colors on a terminal. `NO_COLOR` or --no-color prints plain text with escape codes removed; --raw prints the log exactly as stored (the default when output is piped). --theme light (or RUNDOCK_THEME=light) tunes the colors for a light terminal. -json adds `colorized` lines with role spans."
         }
 
         section "engine" {

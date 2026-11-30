@@ -3,6 +3,14 @@
 
 == Unreleased
 
+=== Output colors (shell-colorizer)
+
+* `card.output` (`GET /v1/cards/{card}/output`) adds `colorized` lines: visible text plus role spans (`timestamp`, `path`, `url`, `level-error`, `http-status-5xx`, `ansi`, and more) with UTF-8 and UTF-16 offsets and light and dark colors. `lines` and `text` are unchanged.
+* Add `GET /v1/theme/output.css` with the matching `--tok-<role>` tokens and hover-only reveal rules.
+* `rundock output`, `run --wait`, and `serve -listen` print muted colors on a terminal. `NO_COLOR` or `--no-color` prints plain text without escape codes, `--raw` prints the log as stored (still the default when piped), and `--theme light` tunes colors for a light terminal.
+* The desktop's live output shows these colors only while you hover or focus it. The light-mode output panel is now a parchment inset to match the light theme.
+* Depend on `shell-colorizer` from the sibling checkout `../../dlang-supplemental/shell-colorizer`; `build-installer.ps1` resolves it when it builds the engine from a temporary copy.
+
 === Desktop look: solid-ui and light/dark themes
 
 * Rebuild the desktop UI on solid-ui components (Kobalte + Tailwind 3): Button, Badge, Card, Dialog, Tabs, TextField, Checkbox, Table, Separator, and Tooltip.

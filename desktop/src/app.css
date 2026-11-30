@@ -39,9 +39,11 @@
     --kind-gui: 336 38% 40%;
     --kind-run: 72 38% 27%;
 
-    --terminal: 28 16% 12%;
-    --terminal-foreground: 40 26% 88%;
-    --terminal-muted: 34 10% 62%;
+    /* Live output panel: a parchment inset (#eeeae3 / #2a231d). The engine tunes
+       shell-colorizer to these exact surfaces (source/rundock/colorize.d). */
+    --terminal: 38 24% 91%;
+    --terminal-foreground: 28 18% 14%;
+    --terminal-muted: 30 10% 36%;
 
     /* solid-ui (shadcn) contract */
     --background: var(--surface-0);
@@ -92,6 +94,7 @@
     --kind-gui: 336 48% 74%;
     --kind-run: 72 36% 62%;
 
+    /* Live output panel: walnut charcoal (#110f0d / #e4ded2). */
     --terminal: 24 14% 6%;
     --terminal-foreground: 38 25% 86%;
     --terminal-muted: 34 10% 58%;
@@ -137,4 +140,117 @@
   * {
     scrollbar-color: hsl(var(--border-strong) / 0.6) transparent;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * Live output colors (shell-colorizer). Generated with renderCss() for the
+ * output panel surfaces above: light on :root, dark on :root.dark. Every token
+ * meets WCAG AA (4.5:1) on its panel. Hover-only: tokens inherit the panel text
+ * at rest and reveal their muted role color while the panel is hovered or has
+ * focus; only color changes, so nothing shifts. dub test checks these values
+ * against the engine's palette (source/rundock/colorize.d).
+ * ------------------------------------------------------------------------- */
+/* shell-colorizer tokens: muted OKLCH (kL=0.55, kC=0.42), WCAG >= 4.5:1, APCA |Lc| >= 60/45 */
+:root {
+  --tok-timestamp: #445a71;
+  --tok-duration: #396264;
+  --tok-path: #3e6353;
+  --tok-url: #355a73;
+  --tok-uuid: #5e516f;
+  --tok-ip: #4f5674;
+  --tok-number: #735a3d;
+  --tok-flag: #6b4c68;
+  --tok-string: #506445;
+  --tok-keyword: #73495d;
+  --tok-key: #3e6169;
+  --tok-value: #635d47;
+  --tok-pointer: #53526c;
+  --tok-process: #3e625d;
+  --tok-http-method: #584e75;
+  --tok-http-status-2xx: #3d623e;
+  --tok-http-status-3xx: #355d74;
+  --tok-http-status-4xx: #73572f;
+  --tok-http-status-5xx: #783d37;
+  --tok-level-error: #7a3933;
+  --tok-level-warn: #765a32;
+  --tok-level-info: #3b5c73;
+  --tok-level-debug: #594f6d;
+  --tok-level-trace: #4d5664;
+  --tok-level-success: #3d623e;
+  --tok-diff-add: #3f6240;
+  --tok-diff-del: #763e3a;
+  --tok-diff-hunk: #525173;
+}
+:root.dark {
+  --tok-timestamp: #abc4df;
+  --tok-duration: #a2ced0;
+  --tok-path: #a7cfbc;
+  --tok-url: #9dc4e1;
+  --tok-uuid: #c9badc;
+  --tok-ip: #b7bfe3;
+  --tok-number: #e2c4a4;
+  --tok-flag: #d8b4d4;
+  --tok-string: #b8d0ac;
+  --tok-keyword: #e2b1c7;
+  --tok-key: #a6ccd5;
+  --tok-value: #cec7af;
+  --tok-pointer: #bbbbd9;
+  --tok-process: #a7cec8;
+  --tok-http-method: #c1b7e3;
+  --tok-http-status-2xx: #a5cea5;
+  --tok-http-status-3xx: #9dc8e2;
+  --tok-http-status-4xx: #e1c197;
+  --tok-http-status-5xx: #eaa49c;
+  --tok-level-error: #eda197;
+  --tok-level-warn: #e4c499;
+  --tok-level-info: #a2c7e2;
+  --tok-level-debug: #c3b8db;
+  --tok-level-trace: #b5bfcf;
+  --tok-level-success: #a5cea5;
+  --tok-diff-add: #a7cda7;
+  --tok-diff-del: #e8a59f;
+  --tok-diff-hunk: #babae1;
+}
+
+/* Reveal: plain at rest, role colors on hover / focus-within. */
+.sc-output .sc-tok {
+  color: inherit;
+  transition: color 120ms ease-out;
+}
+.sc-output .sc-tok[data-role="timestamp"] { --sc-reveal: var(--tok-timestamp); }
+.sc-output .sc-tok[data-role="duration"] { --sc-reveal: var(--tok-duration); }
+.sc-output .sc-tok[data-role="path"] { --sc-reveal: var(--tok-path); }
+.sc-output .sc-tok[data-role="url"] { --sc-reveal: var(--tok-url); }
+.sc-output .sc-tok[data-role="uuid"] { --sc-reveal: var(--tok-uuid); }
+.sc-output .sc-tok[data-role="ip"] { --sc-reveal: var(--tok-ip); }
+.sc-output .sc-tok[data-role="number"] { --sc-reveal: var(--tok-number); }
+.sc-output .sc-tok[data-role="flag"] { --sc-reveal: var(--tok-flag); }
+.sc-output .sc-tok[data-role="string"] { --sc-reveal: var(--tok-string); }
+.sc-output .sc-tok[data-role="keyword"] { --sc-reveal: var(--tok-keyword); }
+.sc-output .sc-tok[data-role="key"] { --sc-reveal: var(--tok-key); }
+.sc-output .sc-tok[data-role="value"] { --sc-reveal: var(--tok-value); }
+.sc-output .sc-tok[data-role="pointer"] { --sc-reveal: var(--tok-pointer); }
+.sc-output .sc-tok[data-role="process"] { --sc-reveal: var(--tok-process); }
+.sc-output .sc-tok[data-role="http-method"] { --sc-reveal: var(--tok-http-method); }
+.sc-output .sc-tok[data-role="http-status-2xx"] { --sc-reveal: var(--tok-http-status-2xx); }
+.sc-output .sc-tok[data-role="http-status-3xx"] { --sc-reveal: var(--tok-http-status-3xx); }
+.sc-output .sc-tok[data-role="http-status-4xx"] { --sc-reveal: var(--tok-http-status-4xx); }
+.sc-output .sc-tok[data-role="http-status-5xx"] { --sc-reveal: var(--tok-http-status-5xx); }
+.sc-output .sc-tok[data-role="level-error"] { --sc-reveal: var(--tok-level-error); }
+.sc-output .sc-tok[data-role="level-warn"] { --sc-reveal: var(--tok-level-warn); }
+.sc-output .sc-tok[data-role="level-info"] { --sc-reveal: var(--tok-level-info); }
+.sc-output .sc-tok[data-role="level-debug"] { --sc-reveal: var(--tok-level-debug); }
+.sc-output .sc-tok[data-role="level-trace"] { --sc-reveal: var(--tok-level-trace); }
+.sc-output .sc-tok[data-role="level-success"] { --sc-reveal: var(--tok-level-success); }
+.sc-output .sc-tok[data-role="diff-add"] { --sc-reveal: var(--tok-diff-add); }
+.sc-output .sc-tok[data-role="diff-del"] { --sc-reveal: var(--tok-diff-del); }
+.sc-output .sc-tok[data-role="diff-hunk"] { --sc-reveal: var(--tok-diff-hunk); }
+.sc-output .sc-tok[data-role="ansi"] { --sc-reveal: var(--sc-ansi-light); }
+:root.dark .sc-output .sc-tok[data-role="ansi"] { --sc-reveal: var(--sc-ansi-dark); }
+.sc-output:hover .sc-tok,
+.sc-output:focus-within .sc-tok {
+  color: var(--sc-reveal);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-output .sc-tok { transition: none; }
 }

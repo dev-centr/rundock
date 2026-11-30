@@ -109,8 +109,35 @@ export function api<T = any>(method: "GET" | "POST", path: string, body?: unknow
 export const ref = (c: Card) => encodeURIComponent(c.key);
 
 export const getState = () => api<{ seq: number; cards: Card[] }>("GET", "/v1/state");
+/** A role span from shell-colorizer; `start16` / `end16` are UTF-16 offsets into `text`. */
+export interface OutputSpan {
+  start: number;
+  end: number;
+  start16: number;
+  end16: number;
+  role: string;
+  rgbLight: string;
+  rgbDark: string;
+}
+/** One visible output line: escapes removed, carriage-return overwrites applied. */
+export interface OutputLine {
+  text: string;
+  spans: OutputSpan[];
+}
+export interface CardOutput {
+  id: string;
+  logPath: string;
+  lines: string[];
+  text: string;
+  /** Present on engines with shell-colorizer; older engines send only `lines`. */
+  colorized?: OutputLine[];
+}
 export const getOutput = (c: Card, tail = 400) =>
-  api<{ lines: string[]; text: string }>("GET", `/v1/cards/${ref(c)}/output?tail=${tail}`);
+  api<CardOutput>("GET", `/v1/cards/${ref(c)}/output?tail=${tail}`);
+
+/** Colorized lines when the engine sends them, else the plain lines with no spans. */
+export const outputLines = (o: CardOutput): OutputLine[] =>
+  Array.isArray(o.colorized) ? o.colorized : (o.lines ?? []).map((text) => ({ text, spans: [] }));
 export const cardAction = (c: Card, action: "stop" | "wake" | "freeze" | "rerun" | "push") =>
   api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
 export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
