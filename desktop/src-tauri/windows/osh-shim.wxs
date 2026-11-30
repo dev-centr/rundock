@@ -6,13 +6,13 @@
   <Fragment>
     <CustomAction Id="RegisterRundockShim"
                   Directory="INSTALLDIR"
-                  Execute="immediate"
+                  Execute="deferred"
                   Impersonate="no"
                   Return="ignore"
                   ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]register-osh-shim.ps1&quot; -Action Register -TargetExe &quot;[INSTALLDIR]engine\rundock.exe&quot; -StubExe &quot;[INSTALLDIR]engine\osh-shim.exe&quot; -Scope Machine" />
     <CustomAction Id="UnregisterRundockShim"
                   Directory="INSTALLDIR"
-                  Execute="immediate"
+                  Execute="deferred"
                   Impersonate="no"
                   Return="ignore"
                   ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]register-osh-shim.ps1&quot; -Action Unregister -Scope Machine" />
