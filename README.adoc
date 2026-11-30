@@ -1,0 +1,115 @@
+= Rundock
+:toc: macro
+:toclevels: 1
+
+ifdef::env-github[]
+++++
+<a id="readme-top"></a>
+<div align="center">
+<a href="https://github.com/dev-centr/rundock/graphs/contributors"><img src="https://img.shields.io/github/contributors/dev-centr/rundock.svg?style=for-the-badge" alt="Contributors"></a>
+<a href="https://github.com/dev-centr/rundock/network/members"><img src="https://img.shields.io/github/forks/dev-centr/rundock.svg?style=for-the-badge" alt="Forks"></a>
+<a href="https://github.com/dev-centr/rundock/stargazers"><img src="https://img.shields.io/github/stars/dev-centr/rundock.svg?style=for-the-badge" alt="Stargazers"></a>
+<a href="https://github.com/dev-centr/rundock/issues"><img src="https://img.shields.io/github/issues/dev-centr/rundock.svg?style=for-the-badge" alt="Issues"></a>
+<h3 align="center">Rundock</h3>
+<p align="center">
+One place on your machine for everything you are running to review: dev servers, static-site folders, GUI sessions, and CLI runs.
+<br />
+If it runs, it can dock here.
+<br />
+<br />
+<a href="https://github.com/dev-centr/rundock/issues">Report Bug</a>
+&middot;
+<a href="https://github.com/dev-centr/rundock/issues">Request Feature</a>
+</p>
+</div>
+++++
+endif::[]
+
+ifndef::env-github[]
+One place on your machine for everything you are running to review: dev servers, static-site folders, GUI sessions, and CLI runs.
+If it runs, it can dock here.
+endif::[]
+
+[IMPORTANT]
+====
+Rundock is in early development.
+The engine, CLI, and client library described below are being built now (Phase 0); the desktop app comes after.
+Nothing here is released yet.
+====
+
+toc::[]
+
+== Who it is for
+
+Rundock is for developers who review work on localhost, and for the coding agents that start that work.
+
+When an agent works locally instead of pushing a preview branch, review moves to your machine.
+After a few sessions you have a pile of `node.exe` processes, two copies of the same site on different ports, a static-site output folder you opened from disk, and a CLI you can only test by remembering which folder to `cd` into and which command to type.
+Rundock keeps one machine-wide list of those things, says which project, variant, and branch each one belongs to, and lets you and your agents reuse what is already running instead of starting another copy.
+
+== What it does
+
+* *Cards for anything you run.*
+  A card is one named thing: a dev server, an output folder served with live reload, a GUI app session, or a one-shot CLI run you can re-run with one click.
+* *Declared identity.*
+  Each card knows its project, variant (for example `solid` vs `nextjs`), name, and git worktree (path, branch, HEAD, dirty state), so two variants of one project never look like the same thing.
+* *Reuse instead of duplicate.*
+  `rundock ensure` returns the running server for a branch if there is one, wakes it if it is asleep, and only starts a new one when nothing matches.
+  It never switches the branch of a checkout that someone else is using.
+* *Subscribers you can see.*
+  Every agent chat that uses a card is recorded with a `connected` or `disconnected` status.
+  The list is kept until you destroy the card.
+  When nobody is connected, the card moves to an *Unused* section; nothing is killed for you.
+* *Push hand-off back to an agent.*
+  Clicking *Push* offers a push lock to the most recently active connected chat first, then the next one, so the chat with the context and the conflict-handling rules does the push.
+* *Clean teardown.*
+  Each card's process tree runs in a Windows Job Object (or a POSIX process group), so stopping a `pnpm -> node -> esbuild` chain stops all of it.
+
+== How it fits together
+
+Rundock is a headless engine with thin clients.
+Closing a client never stops what is running.
+
+[cols="1,3"]
+|===
+| Part | Role
+
+| `rundock` engine
+| Headless D daemon. Owns the session file and event log, launches and stops processes, and keeps cards across restarts.
+
+| `rundock:client`
+| D library. Talks to the engine over a named pipe on Windows or a Unix domain socket elsewhere, so tools such as DevCentr use Rundock without shelling out to the CLI.
+
+| `rundock` CLI
+| For people and agents: `ensure`, `run`, `folder`, `app`, `subscribe`, `poll`, `push`, and the `serve` family.
+
+| Local HTTP + SSE API
+| `http://127.0.0.1:17360/v1/...` for the desktop app, tray, and other UIs.
+
+| Rundock desktop
+| Planned Tauri v2 app: a home grid of cards, an Unused section, and a details page with subscribers, output, and logs.
+|===
+
+Projects can declare their cards in a `rundock { }` block inside `.devcentr.sdl`.
+CLI flags work without it.
+
+== Built with
+
+* *Engine, CLI, client library* -- link:https://dlang.org/[D] with link:https://code.dlang.org/[DUB]
+* *Desktop (planned)* -- link:https://v2.tauri.app/[Tauri v2] and link:https://www.solidjs.com/[SolidJS]
+* *Help text* -- link:https://github.com/openshellorg/prohelp[prohelp] (`help.sdl`)
+
+== Related
+
+* link:https://github.com/dev-centr/platonic-protocol[Platonic Protocol] -- platform self-description, planned for Rundock's *Install DevCentr* flow
+* link:https://devcentr.org/[DevCentr] -- the developer workspace that will show Rundock cards in its project grid
+
+== Contact
+
+Open an issue at link:https://github.com/dev-centr/rundock/issues[github.com/dev-centr/rundock/issues].
+
+ifdef::env-github[]
+++++
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+++++
+endif::[]
