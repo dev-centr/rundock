@@ -1,0 +1,22 @@
+{
+  "name": "rundock-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Rundock desktop: a thin Tauri v2 + SolidJS client of the Rundock engine.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.12.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "solid-js": "^1.9.3"
+  },
+  "devDependencies": {
+    "typescript": "~5.6.3",
+    "vite": "^6.0.3",
+    "vite-plugin-solid": "^2.11.0"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rundock",
+  "version": "0.1.0",
+  "identifier": "org.devcentr.rundock",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Rundock",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 760,
+        "minHeight": 520,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "DevCentr",
+    "homepage": "https://github.com/dev-centr/rundock",
+    "category": "DeveloperTool",
+    "shortDescription": "One machine-wide dock for local dev servers, folder servers, GUI sessions, and CLI runs.",
+    "longDescription": "Rundock docks everything you run to review locally: dev servers, static folder servers, GUI sessions, and one-shot CLI runs, shared by you and your agent chats.",
+    "copyright": "Copyright (c) 2026 DevCentr",
+    "license": "MIT",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "engine/rundock.exe": "engine/rundock.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  }
+}

@@ -33,7 +33,7 @@ endif::[]
 [IMPORTANT]
 ====
 Rundock is in early development.
-The engine, CLI, and client library (Phase 0) build from source; the desktop app comes next.
+The engine, CLI, and client library (Phase 0) and the desktop app with its Windows installer (Phase 1) build from source; see link:desktop/README.adoc[`desktop/`].
 Nothing is released yet.
 ====
 
@@ -119,7 +119,7 @@ Closing a client never stops what is running.
 | `http://127.0.0.1:17360/v1/...` for the desktop app, tray, and other UIs.
 
 | Rundock desktop
-| Planned Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of cards, an Unused section, and a details page with subscribers, output, and logs.
+| Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of cards, an Unused section, a *+ Dock* dialog, and a details page with subscribers, output, and logs.
 |===
 
 Projects can declare their cards in a `rundock { }` block inside `.devcentr.sdl` (see link:examples/devcentr.sdl[the example]).
@@ -139,7 +139,7 @@ auto result = rd.ensure(parseJSON(`{"project":"FTN","branch":"fix-nav","as":"dev
 == Built with
 
 * *Engine, CLI, client library* -- link:https://dlang.org/[D] with link:https://code.dlang.org/[DUB]
-* *Desktop (planned)* -- link:https://v2.tauri.app/[Tauri v2] and link:https://www.solidjs.com/[SolidJS]
+* *Desktop* -- link:https://v2.tauri.app/[Tauri v2] and link:https://www.solidjs.com/[SolidJS]
 * *Help text* -- link:https://github.com/openshellorg/prohelp[prohelp] (`help.sdl`)
 
 == Related

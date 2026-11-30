@@ -3,6 +3,16 @@
 
 == Unreleased
 
+=== Phase 1: desktop app and Windows installer
+
+* Add the Rundock desktop app (`desktop/`, Tauri v2 + SolidJS), a thin client of the loopback HTTP + SSE API. It never owns a docked process; closing it stops nothing.
+* On launch, the app checks `GET /v1/engine` and starts `rundock engine run` detached when nothing answers (bundled engine first, then next to the app, `PATH`, and the source checkout). When the engine goes away while the window is open, the app starts it again.
+* API calls and the SSE stream go through the Rust side with `X-Rundock-Client: rundock-desktop`; engine events trigger a refetch of `/v1/state`.
+* Home grid with *Active* and *Unused* sections. Cards show the icon (the card's icon, else the live site's favicon, else a kind glyph), project and variant/worktree, status, subscribers, elapsed time, and the URL at the bottom. Clicking a card opens its details; only the *Open* (or *Start*, *Wake*, *Re-run*) button acts.
+* *+ Dock* dialog to start a server, a folder server, a GUI session, or a CLI run from the UI.
+* Details page: icon, name, worktree, localhost link, and a right-aligned *Open in DevCentr* button with an install invitation (winget or Homebrew when the package is published, otherwise the Download page); Open URL, Start/Wake, Stop, Freeze, Request push, Re-run, and confirmed Destroy; launcher, live elapsed time, worktree branch/HEAD/dirty state, log file (open or show in folder), connections table, and live output.
+* Add the Rundock app icon and NSIS (per-user) and MSI installers; `desktop/scripts/build-installer.ps1` builds a release engine from a temporary copy of the repo and bundles it.
+
 === Phase 0: engine, CLI, and rundock:client
 
 * Add the headless D engine. It owns a durable session file (`registry.json`) and an append-only event log (`events.jsonl`) in `%LOCALAPPDATA%\DevCentr\Rundock` (or `$XDG_STATE_HOME/rundock`), starts on first use, and exits after two idle minutes. Cards that were running come back as `stopped` after a restart, with their subscribers.

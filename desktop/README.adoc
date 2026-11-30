@@ -1,15 +1,42 @@
-= Rundock desktop (planned)
+= Rundock desktop
 
-This folder will hold the Rundock desktop app: Tauri v2 with SolidJS.
-It is not built yet; Phase 0 ships the engine, the CLI, and `rundock:client`.
+The Rundock desktop app: Tauri v2 with SolidJS.
+It is a thin client of the engine's loopback HTTP + SSE API (`../docs/api-v1.adoc`); it never owns a docked process, and closing it stops nothing.
 
-The desktop app will be a thin client of the engine's loopback HTTP + SSE API (`docs/api-v1.adoc`):
+== What it does
 
-* A home grid of cards, with an *Unused* section at the bottom.
+* *Home grid* with an *Active* section and an *Unused* section (cards whose subscribers are all disconnected).
+  Each card shows the icon (the card's icon, else the live site's favicon, else a kind glyph), project and variant/worktree, status, subscriber count, elapsed time, and the URL at the bottom.
   Clicking a card opens its details page; it never launches the site.
-  An *Open* button inside the card launches it, and the URL sits at the bottom of the card.
-* A details page with the icon, name, localhost link, and a right-aligned *Open in DevCentr* button (with an install invitation when DevCentr is missing), followed by subscribers and their status, who launched it and how, total elapsed time, live output, and the log file.
-* A *Push* button that starts the push-waiting hand-off to the most recently active connected agent chat.
+  Only the *Open* button inside the card opens the URL (or *Start* / *Wake* / *Re-run*, depending on the card).
+* *+ Dock* starts a server, a folder server, a GUI session, or a CLI run from the UI (`cards.ensure`).
+* *Details page*: icon, name, worktree, the localhost link, and a right-aligned *Open in DevCentr* button.
+  When DevCentr is missing, the button opens an invitation with *Install DevCentr* (winget on Windows when the package is published, Homebrew on macOS, otherwise the Download page).
+  Below: Open URL, Start/Wake, Stop, Freeze, Request push, Re-run, Destroy (confirmed); launcher, elapsed time, worktree branch/HEAD/dirty state, the log file (open or show in folder), the connections table, and live output.
 
-The desktop installer will bundle the engine binary and start it detached; closing the app never stops a card.
-It will ship as its own release artifact and winget id, separate from the headless engine.
+== How it talks to the engine
+
+On launch, `ensure_engine` asks `GET /v1/engine`.
+When nothing answers it starts `rundock engine run` detached, from (in order) `RUNDOCK_ENGINE`, the installed app's `engine\rundock.exe`, next to the app, `PATH`, then the source checkout.
+API calls go through the Rust side with `X-Rundock-Client: rundock-desktop`, so the webview needs no CORS.
+The Rust side also relays `GET /v1/events` (SSE) as `rundock://event`; the UI refetches `/v1/state` when events land.
+An open SSE stream counts as a connected client, so the engine does not idle-exit while the window is open.
+
+== Build
+
+Prerequisites: Rust, the Tauri CLI (`cargo install tauri-cli --version "^2"`), Node with pnpm, and LDC/dub for the engine.
+
+[source,powershell]
+----
+# Dev loop (uses the engine already running, or starts ..\rundock.exe)
+pnpm install
+cargo tauri dev
+
+# Installers with the release engine bundled
+.\scripts\build-installer.ps1
+----
+
+Installers land in `src-tauri\target\release\bundle\nsis\` (per-user, no admin) and `src-tauri\target\release\bundle\msi\`.
+The NSIS installer accepts `/S` for a silent install and adds *Rundock* to the Start menu.
+
+The app icon source is `public/rundock-mark.svg`; regenerate the icon set with `cargo tauri icon src-tauri/icons/app-icon.png`.

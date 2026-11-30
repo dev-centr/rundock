@@ -1,0 +1,209 @@
+// Thin wrappers over the Rust commands. The Rust side talks to the engine's
+// loopback HTTP API (http://127.0.0.1:17360/v1/) with the X-Rundock-Client
+// header, so the webview never needs CORS or an allow-listed Origin.
+import { invoke } from "@tauri-apps/api/core";
+
+export type Kind = "server" | "folder-server" | "gui" | "cli-run";
+
+export interface Subscriber {
+  harness: string;
+  chatId: string;
+  purpose: string;
+  status: "connected" | "disconnected" | string;
+  since: string;
+  lastActiveAt: string;
+}
+
+export interface Worktree {
+  path: string;
+  label: string;
+  branch: string;
+  head: string;
+  dirtyHash: string;
+  repoCommonDir: string;
+  linked: boolean;
+}
+
+export interface Initiator {
+  harness: string;
+  chatId: string;
+  terminal: string;
+  via: string;
+  at: string;
+}
+
+export interface PushInfo {
+  state: string;
+  offeredTo: string;
+  offeredAt: string;
+  holder: string;
+  queue: string[];
+  tried: string[];
+  requestedAt: string;
+  reason: string;
+}
+
+export interface Card {
+  id: string;
+  num: number;
+  key: string;
+  project: string;
+  variant: string;
+  name: string;
+  kind: Kind | string;
+  groupId: string;
+  worktree: Worktree;
+  icon: string;
+  url: string;
+  port: number;
+  portAuto: boolean;
+  command: string[];
+  cwd: string;
+  initiator: Initiator;
+  subscribers: Subscriber[];
+  connectedSubscribers: number;
+  section: "active" | "unused" | string;
+  status: string;
+  startedAt: string;
+  endedAt: string;
+  elapsedSec: number;
+  exitCode: number;
+  pid: number;
+  logPath: string;
+  push: PushInfo;
+  pushState: string;
+  stale: boolean;
+  runCount: number;
+  serveDir?: string;
+}
+
+export interface EngineStatus {
+  running: boolean;
+  started: boolean;
+  path: string | null;
+  info: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface DevCentrStatus {
+  installed: boolean;
+  path: string | null;
+  protocol: boolean;
+}
+
+export interface InstallResult {
+  method: string;
+  started: boolean;
+  command: string | null;
+  message: string;
+  url: string;
+}
+
+export const DEVCENTR_SITE = "https://devcentr.org";
+export const DEVCENTR_DOWNLOAD = "https://devcentr.org/download";
+
+export function api<T = any>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  return invoke<T>("api", { method, path, body: body ?? null });
+}
+
+export const ref = (c: Card) => encodeURIComponent(c.key);
+
+export const getState = () => api<{ seq: number; cards: Card[] }>("GET", "/v1/state");
+export const getOutput = (c: Card, tail = 400) =>
+  api<{ lines: string[]; text: string }>("GET", `/v1/cards/${ref(c)}/output?tail=${tail}`);
+export const cardAction = (c: Card, action: "stop" | "wake" | "freeze" | "rerun" | "push") =>
+  api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
+export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
+export const ensureCard = (params: Record<string, unknown>) =>
+  api<{ action: string; card: Card }>("POST", "/v1/cards/ensure", params);
+
+export const ensureEngine = () => invoke<EngineStatus>("ensure_engine");
+export const openUrl = (url: string) => invoke<void>("open_url", { url });
+export const openPath = (path: string) => invoke<void>("open_path", { path });
+export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
+export const loadIcon = (icon: string, cwd: string, url: string, live: boolean) =>
+  invoke<string | null>("load_icon", { icon, cwd, url, live });
+export const devcentrStatus = () => invoke<DevCentrStatus>("devcentr_status");
+export const openInDevCentr = (path: string) => invoke<void>("open_in_devcentr", { path });
+export const installDevCentr = () => invoke<InstallResult>("install_devcentr");
+
+/** Split a command line into argv. Handles "double" and 'single' quotes. */
+export function splitCommand(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  let has = false;
+  for (const ch of line.trim()) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      has = true;
+    } else if (/\s/.test(ch)) {
+      if (has || cur.length) out.push(cur);
+      cur = "";
+      has = false;
+    } else {
+      cur += ch;
+    }
+  }
+  if (has || cur.length) out.push(cur);
+  return out;
+}
+
+export function joinCommand(argv: string[]): string {
+  return argv.map((a) => (/[\s"]/.test(a) || a === "" ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" ");
+}
+
+export const isLive = (c: Card) => c.status === "running" || c.status === "starting";
+export const isRun = (c: Card) => c.kind === "cli-run";
+
+export function fmtDuration(sec: number): string {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  sec = Math.floor(sec);
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (d) return `${d}d ${h}h ${pad(m)}m`;
+  if (h) return `${h}h ${pad(m)}m ${pad(s)}s`;
+  if (m) return `${m}m ${pad(s)}s`;
+  return `${s}s`;
+}
+
+export function fmtTime(iso: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+}
+
+export function fmtAgo(iso: string, now: number): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return iso;
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 5) return "just now";
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+/** The status shown on a badge: push hand-off wins while it is in flight. */
+export function badgeStatus(c: Card): string {
+  const p = c.pushState || c.push?.state || "idle";
+  if (p === "push-waiting" || p === "claimed") return p;
+  if (c.stale && !isLive(c)) return "stale";
+  return c.status;
+}
+
+export function launchedBy(c: Card): string {
+  const i = c.initiator;
+  if (!i) return "—";
+  if (i.harness && i.chatId) return `${i.harness}:${i.chatId}`;
+  if (i.terminal) return i.terminal;
+  return i.via ? `via ${i.via}` : "—";
+}
