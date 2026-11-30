@@ -3,6 +3,13 @@
 
 == Unreleased
 
+=== Desktop look: solid-ui and light/dark themes
+
+* Rebuild the desktop UI on solid-ui components (Kobalte + Tailwind 3): Button, Badge, Card, Dialog, Tabs, TextField, Checkbox, Table, Separator, and Tooltip.
+* Replace the navy and sky colors with a warm workbench palette in light and dark modes: layered surfaces, a copper accent, and AA-contrast status hues.
+* Add a top-right light/dark toggle. The theme follows the OS setting; a manual choice lasts until the OS theme changes.
+* Unavailable controls now say why: a tooltip, a screen-reader description, and a short message when clicked.
+
 === Phase 1: desktop app and Windows installer
 
 * Add the Rundock desktop app (`desktop/`, Tauri v2 + SolidJS), a thin client of the loopback HTTP + SSE API. It never owns a docked process; closing it stops nothing.

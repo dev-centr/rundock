@@ -1,0 +1,140 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Rundock palette: a workbench, not a dashboard.
+ * Light: parchment and limestone surfaces, walnut ink, a copper accent.
+ * Dark: walnut-charcoal surfaces, warm bone text, the same copper, brighter.
+ * Status hues are named for materials so they never read as brand color:
+ * verdigris (running), lapis (paused), stone (stopped), saffron (push waiting
+ * and starting), brick (failed). Every text token passes WCAG AA (4.5:1) on
+ * surface-0/1/2 in its mode; border-strong passes 3:1 for control outlines.
+ * Values are HSL triplets so Tailwind can apply alpha (bg-status-running/15).
+ */
+@layer base {
+  :root {
+    --surface-0: 40 33% 95%; /* app ground: parchment */
+    --surface-1: 40 40% 98.5%; /* tiles, panels, dialogs */
+    --surface-2: 38 24% 91%; /* insets, hovers, tabs */
+    --surface-3: 36 20% 86%; /* pressed, selected */
+    --border-subtle: 35 18% 84%;
+    --border-strong: 32 12% 54%;
+    --text-primary: 28 18% 14%; /* walnut ink */
+    --text-muted: 30 10% 36%;
+    --copper: 18 62% 38%;
+    --copper-ink: 40 40% 98.5%;
+    --link: 16 62% 33%;
+    --link-hover: 14 64% 26%;
+    --shadow-color: 28 30% 20%;
+
+    --status-running: 168 62% 24%; /* verdigris */
+    --status-paused: 212 40% 36%; /* lapis */
+    --status-stopped: 30 8% 38%; /* stone */
+    --status-push: 34 92% 28%; /* saffron */
+    --status-error: 4 64% 39%; /* brick */
+
+    --kind-server: 18 62% 38%;
+    --kind-folder: 168 45% 26%;
+    --kind-gui: 336 38% 40%;
+    --kind-run: 72 38% 27%;
+
+    --terminal: 28 16% 12%;
+    --terminal-foreground: 40 26% 88%;
+    --terminal-muted: 34 10% 62%;
+
+    /* solid-ui (shadcn) contract */
+    --background: var(--surface-0);
+    --foreground: var(--text-primary);
+    --card: var(--surface-1);
+    --card-foreground: var(--text-primary);
+    --popover: var(--surface-1);
+    --popover-foreground: var(--text-primary);
+    --primary: var(--copper);
+    --primary-foreground: var(--copper-ink);
+    --secondary: var(--surface-2);
+    --secondary-foreground: var(--text-primary);
+    --muted: var(--surface-2);
+    --muted-foreground: var(--text-muted);
+    --accent: var(--surface-2);
+    --accent-foreground: var(--text-primary);
+    --destructive: var(--status-error);
+    --destructive-foreground: 40 40% 98.5%;
+    --border: var(--border-subtle);
+    --input: var(--border-strong);
+    --ring: var(--copper);
+    --radius: 0.625rem;
+  }
+
+  .dark {
+    --surface-0: 25 12% 8%; /* walnut charcoal */
+    --surface-1: 26 11% 11.5%;
+    --surface-2: 26 10% 16%;
+    --surface-3: 27 9% 20%;
+    --border-subtle: 27 9% 21%;
+    --border-strong: 28 8% 44%;
+    --text-primary: 38 25% 90%; /* bone */
+    --text-muted: 34 10% 66%;
+    --copper: 22 72% 60%;
+    --copper-ink: 25 30% 9%;
+    --link: 24 82% 70%;
+    --link-hover: 26 90% 80%;
+    --shadow-color: 20 40% 2%;
+
+    --status-running: 163 48% 58%;
+    --status-paused: 210 52% 74%;
+    --status-stopped: 34 8% 64%;
+    --status-push: 40 88% 60%;
+    --status-error: 6 78% 70%;
+
+    --kind-server: 22 72% 62%;
+    --kind-folder: 163 40% 58%;
+    --kind-gui: 336 48% 74%;
+    --kind-run: 72 36% 62%;
+
+    --terminal: 24 14% 6%;
+    --terminal-foreground: 38 25% 86%;
+    --terminal-muted: 34 10% 58%;
+
+    --destructive-foreground: 25 30% 9%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+
+  body {
+    @apply overflow-hidden bg-background font-sans text-foreground antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  ::selection {
+    background: hsl(var(--copper) / 0.25);
+  }
+
+  /* Prose links stay underlined; control-like links opt out with no-underline. */
+  a {
+    color: hsl(var(--link));
+    text-underline-offset: 3px;
+  }
+  a:hover,
+  a:focus-visible {
+    color: hsl(var(--link-hover));
+  }
+
+  /* Muted, unavailable controls stay focusable (aria-disabled) but look inert. */
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  * {
+    scrollbar-color: hsl(var(--border-strong) / 0.6) transparent;
+  }
+}

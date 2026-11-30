@@ -1,4 +1,6 @@
+import { Badge } from "~/components/ui/badge";
 import { Card, badgeStatus } from "../api";
+import { cn } from "~/lib/utils";
 
 const labels: Record<string, string> = {
   running: "Running",
@@ -13,13 +15,32 @@ const labels: Record<string, string> = {
   claimed: "Pushing",
 };
 
+type Variant = "running" | "paused" | "stopped" | "push" | "error";
+const variants: Record<string, Variant> = {
+  running: "running",
+  succeeded: "running",
+  starting: "push",
+  frozen: "paused",
+  stopped: "stopped",
+  exited: "stopped",
+  stale: "push",
+  "push-waiting": "push",
+  claimed: "push",
+  failed: "error",
+};
+
 export function StatusBadge(props: { card: Card }) {
   const s = () => badgeStatus(props.card);
+  const pulsing = () => ["starting", "push-waiting", "claimed"].includes(s());
   return (
-    <span class={`badge status-${s()}`} title={`status: ${props.card.status}; push: ${props.card.pushState || "idle"}`}>
-      <span class="badge-dot" />
+    <Badge
+      round
+      variant={variants[s()] ?? "stopped"}
+      title={`status: ${props.card.status === "frozen" ? "paused" : props.card.status}; push: ${props.card.pushState || "idle"}`}
+    >
+      <span class={cn("size-1.5 rounded-full bg-current", pulsing() && "animate-pulse-dot")} aria-hidden="true" />
       {labels[s()] ?? s()}
-    </span>
+    </Badge>
   );
 }
 
@@ -27,9 +48,12 @@ export function SubsBadge(props: { card: Card }) {
   const total = () => props.card.subscribers?.length ?? 0;
   const on = () => props.card.connectedSubscribers ?? 0;
   return (
-    <span
-      class={`badge subs ${on() > 0 ? "subs-on" : ""}`}
+    <Badge
+      round
+      variant="subtle"
+      class={cn(on() > 0 && "text-status-running")}
       title={`${on()} connected of ${total()} subscribed chat${total() === 1 ? "" : "s"}`}
+      aria-label={`${on()} of ${total()} chats connected`}
     >
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
         <circle cx="6" cy="5.5" r="2.5" />
@@ -38,6 +62,6 @@ export function SubsBadge(props: { card: Card }) {
         <path d="M11 9.9c1.8 0 3 .9 3.5 3" />
       </svg>
       {on()}/{total()}
-    </span>
+    </Badge>
   );
 }

@@ -1,22 +1,18 @@
 import { JSX, Show, createResource } from "solid-js";
 import { Card, isLive, loadIcon } from "../api";
+import { cn } from "~/lib/utils";
 
-export function RundockMark(props: { size?: number }) {
+/** The Rundock mark in the palette's copper (the app icon itself lives in src-tauri/icons). */
+export function RundockMark(props: { size?: number; class?: string }) {
   const s = () => props.size ?? 28;
   return (
-    <svg width={s()} height={s()} viewBox="0 0 1024 1024" aria-hidden="true">
-      <defs>
-        <linearGradient id="rd-mark-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#22D3EE" />
-          <stop offset="1" stop-color="#6366F1" />
-        </linearGradient>
-      </defs>
-      <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#rd-mark-g)" />
-      <path d="M440 290 L660 420 L440 550 Z" fill="#fff" stroke="#fff" stroke-width="40" stroke-linejoin="round" />
+    <svg width={s()} height={s()} viewBox="0 0 1024 1024" aria-hidden="true" class={props.class}>
+      <rect x="64" y="64" width="896" height="896" rx="208" fill="hsl(var(--copper))" />
+      <path d="M440 290 L660 420 L440 550 Z" fill="hsl(var(--copper-ink))" stroke="hsl(var(--copper-ink))" stroke-width="40" stroke-linejoin="round" />
       <path
         d="M260 560 V676 Q260 740 324 740 H700 Q764 740 764 676 V560"
         fill="none"
-        stroke="#fff"
+        stroke="hsl(var(--copper-ink))"
         stroke-width="72"
         stroke-linecap="round"
         stroke-linejoin="round"
@@ -30,8 +26,8 @@ const glyphs: Record<string, () => JSX.Element> = {
     <>
       <rect x="5" y="5" width="22" height="9" rx="2.5" />
       <rect x="5" y="18" width="22" height="9" rx="2.5" />
-      <circle cx="10" cy="9.5" r="1.4" class="dot" />
-      <circle cx="10" cy="22.5" r="1.4" class="dot" />
+      <circle cx="10" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="22.5" r="1.4" fill="currentColor" stroke="none" />
       <path d="M15 9.5h8M15 22.5h8" />
     </>
   ),
@@ -46,8 +42,8 @@ const glyphs: Record<string, () => JSX.Element> = {
     <>
       <rect x="4" y="6" width="24" height="20" rx="3" />
       <path d="M4 11.5h24" />
-      <circle cx="8" cy="8.8" r="0.9" class="dot" />
-      <circle cx="11" cy="8.8" r="0.9" class="dot" />
+      <circle cx="8" cy="8.8" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="11" cy="8.8" r="0.9" fill="currentColor" stroke="none" />
       <rect x="8" y="15" width="7" height="7" rx="1.2" />
       <path d="M18.5 16h5.5M18.5 19h5.5M18.5 22h3.5" />
     </>
@@ -60,11 +56,17 @@ const glyphs: Record<string, () => JSX.Element> = {
   ),
 };
 
+const kindColor: Record<string, string> = {
+  server: "text-kind-server",
+  "folder-server": "text-kind-folder",
+  gui: "text-kind-gui",
+  "cli-run": "text-kind-run",
+};
+
 export function KindGlyph(props: { kind: string; size?: number }) {
   const g = () => glyphs[props.kind] ?? glyphs.server;
   return (
     <svg
-      class={`kind-glyph kind-${props.kind}`}
       width={props.size ?? 28}
       height={props.size ?? 28}
       viewBox="0 0 32 32"
@@ -103,9 +105,15 @@ export function CardIcon(props: { card: Card; size?: number }) {
     },
   );
   return (
-    <div class={`card-icon kind-${props.card.kind}`} style={{ width: `${size()}px`, height: `${size()}px` }}>
-      <Show when={src()} fallback={<KindGlyph kind={props.card.kind} size={Math.round(size() * 0.62)} />}>
-        <img src={src()!} alt="" width={Math.round(size() * 0.7)} height={Math.round(size() * 0.7)} />
+    <div
+      class={cn(
+        "grid flex-none place-items-center rounded-[10px] border border-border-subtle bg-surface-2",
+        kindColor[props.card.kind] ?? "text-kind-server",
+      )}
+      style={{ width: `${size()}px`, height: `${size()}px` }}
+    >
+      <Show when={src()} fallback={<KindGlyph kind={props.card.kind} size={Math.round(size() * 0.6)} />}>
+        <img src={src()!} alt="" class="object-contain" width={Math.round(size() * 0.66)} height={Math.round(size() * 0.66)} />
       </Show>
     </div>
   );
