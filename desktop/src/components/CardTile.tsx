@@ -78,7 +78,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               when={isLive(c()) && c().status !== "frozen"}
               fallback={
                 <button class="btn btn-small" onClick={(e) => act(e, () => cardAction(c(), "wake"))}>
-                  {c().status === "frozen" ? "Wake" : "Start"}
+                  {c().status === "frozen" ? "Resume" : "Start"}
                 </button>
               }
             >

@@ -46,10 +46,6 @@ export default function App() {
   return (
     <div class="app">
       <header class="topbar">
-        <div class="brand" onClick={() => setSelected(null)}>
-          <RundockMark size={26} />
-          <span>Rundock</span>
-        </div>
         <div
           class={`conn conn-${conn()}`}
           title={engine()?.path ? `engine: ${engine()!.path}` : lastError() ?? ""}
@@ -82,7 +78,7 @@ export default function App() {
           </Match>
           <Match when={selected() && !current()}>
             <div class="empty">
-              <p>That card is gone (destroyed or the engine forgot it).</p>
+              <p>That card is gone (deleted, or the engine forgot it).</p>
               <button class="btn" onClick={() => setSelected(null)}>
                 Back to all runs
               </button>

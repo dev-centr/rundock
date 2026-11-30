@@ -8,11 +8,12 @@ It is a thin client of the engine's loopback HTTP + SSE API (`../docs/api-v1.ado
 * *Home grid* with an *Active* section and an *Unused* section (cards whose subscribers are all disconnected).
   Each card shows the icon (the card's icon, else the live site's favicon, else a kind glyph), project and variant/worktree, status, subscriber count, elapsed time, and the URL at the bottom.
   Clicking a card opens its details page; it never launches the site.
-  Only the *Open* button inside the card opens the URL (or *Start* / *Wake* / *Re-run*, depending on the card).
+  Only the *Open* button inside the card opens the URL (or *Start* / *Resume* / *Re-run*, depending on the card).
 * *+ Dock* starts a server, a folder server, a GUI session, or a CLI run from the UI (`cards.ensure`).
+* The header starts with the engine connection status; the native Windows title bar already shows the Rundock icon and name.
 * *Details page*: icon, name, worktree, the localhost link, and a right-aligned *Open in DevCentr* button.
   When DevCentr is missing, the button opens an invitation with *Install DevCentr* (winget on Windows when the package is published, Homebrew on macOS, otherwise the Download page).
-  Below: Open URL, Start/Wake, Stop, Freeze, Request push, Re-run, Destroy (confirmed); launcher, elapsed time, worktree branch/HEAD/dirty state, the log file (open or show in folder), the connections table, and live output.
+  Below: Open URL, Start/Resume, Stop, Pause (the API's `freeze`; a paused card shows *Paused*), Request push, Re-run, Delete (confirmed; stops the process and clears the card and its subscribers, leaving logs and worktree files alone; API `cards.destroy`); launcher, elapsed time, worktree branch/HEAD/dirty state, the log file (open or show in folder), the connections table, and live output.
 
 == How it talks to the engine
 

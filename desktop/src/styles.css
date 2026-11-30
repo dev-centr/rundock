@@ -58,7 +58,6 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   padding: 10px 20px; border-bottom: 1px solid var(--line);
   background: var(--bg-2);
 }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 16px; letter-spacing: 0.2px; cursor: pointer; user-select: none; }
 .topbar-spacer { flex: 1; }
 .conn { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
@@ -141,6 +140,10 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); border-color: transparent; }
 .btn-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
 .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 14%, var(--panel-2)); border-color: var(--err); }
+.btn-delete { color: var(--muted); }
+.btn-delete:hover:not(:disabled) { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.btn-delete-confirm { color: var(--text); background: color-mix(in srgb, var(--err) 16%, var(--panel-2)); border-color: color-mix(in srgb, var(--err) 40%, var(--line)); }
+.btn-delete-confirm:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 24%, var(--panel-2)); border-color: color-mix(in srgb, var(--err) 60%, var(--line)); }
 .btn-devcentr { border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line)); }
 .link-btn { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 0 0 0 8px; }
 .icon-btn { background: none; border: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }

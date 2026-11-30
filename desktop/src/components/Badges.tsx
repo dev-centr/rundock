@@ -4,7 +4,7 @@ const labels: Record<string, string> = {
   running: "Running",
   starting: "Starting",
   stopped: "Stopped",
-  frozen: "Frozen",
+  frozen: "Paused",
   exited: "Exited",
   succeeded: "Passed",
   failed: "Failed",

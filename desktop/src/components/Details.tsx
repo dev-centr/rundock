@@ -27,7 +27,7 @@ import Modal from "./Modal";
 export default function Details(props: { card: Card; onBack: () => void; onError: (m: string) => void }) {
   const c = () => props.card;
   const [busy, setBusy] = createSignal<string | null>(null);
-  const [confirmDestroy, setConfirmDestroy] = createSignal(false);
+  const [confirmDelete, setConfirmDelete] = createSignal(false);
   const [invite, setInvite] = createSignal(false);
   const [lines, setLines] = createSignal<string[]>([]);
   const [outErr, setOutErr] = createSignal<string | null>(null);
@@ -136,7 +136,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             disabled={!!busy() || (isLive(c()) && c().status !== "frozen")}
             onClick={() => run("wake", () => cardAction(c(), "wake"))}
           >
-            {c().status === "frozen" ? "Wake" : "Start"}
+            {c().status === "frozen" ? "Resume" : "Start"}
           </button>
         </Show>
         <Show when={isRun(c())}>
@@ -156,9 +156,9 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             class="btn"
             disabled={!!busy() || c().status !== "running"}
             onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
-            title="Suspend the process tree and trim its memory; Wake resumes it"
+            title="Pause the process tree in place and trim its memory; Resume picks up where it left off. Stop ends the process instead."
           >
-            Freeze
+            Pause
           </button>
         </Show>
         <button
@@ -170,8 +170,13 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           Request push
         </button>
         <span class="spacer" />
-        <button class="btn btn-danger" disabled={!!busy()} onClick={() => setConfirmDestroy(true)}>
-          Destroy
+        <button
+          class="btn btn-delete"
+          disabled={!!busy()}
+          onClick={() => setConfirmDelete(true)}
+          title="Stop the process if it is running and clear this card; logs and files stay"
+        >
+          Delete
         </button>
       </div>
 
@@ -193,7 +198,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           <dl class="meta">
             <dt>Status</dt>
             <dd>
-              {c().status}
+              {c().status === "frozen" ? "paused" : c().status}
               <Show when={c().status === "exited" || isRun(c())}>
                 <Show when={!isLive(c()) && c().endedAt}> (exit code {c().exitCode})</Show>
               </Show>
@@ -337,33 +342,36 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         </pre>
       </div>
 
-      <Show when={confirmDestroy()}>
+      <Show when={confirmDelete()}>
         <Modal
-          title="Destroy this card?"
-          onClose={() => setConfirmDestroy(false)}
+          title="Delete card?"
+          onClose={() => setConfirmDelete(false)}
           footer={
             <>
-              <button class="btn" onClick={() => setConfirmDestroy(false)}>
+              <button class="btn" onClick={() => setConfirmDelete(false)}>
                 Keep it
               </button>
               <button
-                class="btn btn-danger"
+                class="btn btn-delete-confirm"
                 onClick={() =>
-                  run("destroy", async () => {
+                  run("delete", async () => {
                     await destroyCard(c());
-                    setConfirmDestroy(false);
+                    setConfirmDelete(false);
                     props.onBack();
                   })
                 }
               >
-                Destroy
+                Delete
               </button>
             </>
           }
         >
           <p>
-            Destroying <strong>{c().key}</strong> stops its process and removes the card and its subscriber list. The log file
-            stays on disk.
+            Deleting <strong>{c().key}</strong> stops its process if it is running, then clears the card and its subscriber
+            list from Rundock.
+          </p>
+          <p class="muted">
+            Log files and the worktree's files are left untouched. You can dock it again any time.
           </p>
         </Modal>
       </Show>
