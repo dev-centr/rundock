@@ -270,6 +270,8 @@ export interface DiscoveryState {
   userRulesPath: string;
   pollIntervalSec: number;
   bootGraceSec: number;
+  initialScanDone?: boolean;
+  lastScannedAt?: string;
 }
 
 export interface PresenceResult {

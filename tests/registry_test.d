@@ -546,6 +546,23 @@ unittest
 
 unittest
 {
+	// initialScanDone starts false and flips to true once the first discovery poll completes (even if empty).
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery-boot-scan");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+	assert(!reg.discoveryState()["initialScanDone"].boolean, "initialScanDone should be false before boot scan");
+	reg.processDiscoveredProcesses(cast(const(ObservedProcess)[]) null, 100_000);
+	auto ds = reg.discoveryState();
+	assert(ds["initialScanDone"].boolean, "initialScanDone should flip true after boot scan");
+	assert(ds["lastScannedAt"].str.length > 0, "lastScannedAt should be recorded");
+}
+
+unittest
+{
 	// Pending discovery stays pinned in place across repeated polls and PID rotations
 	// under the same cwd|exeName, and is only pruned when the runtime actually disappears.
 	import rundock.engine.discovery : ObservedProcess;

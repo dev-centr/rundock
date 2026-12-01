@@ -3,7 +3,7 @@ import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
 import { Card } from "./api";
-import { cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
+import { bootScanning, cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
 import DiscoveryDialog from "./components/DiscoveryDialog";
@@ -228,38 +228,62 @@ export default function App() {
                   <Show
                     when={cards().length}
                     fallback={
-                      <div class="rounded-lg border border-border-subtle bg-surface-1 p-6 shadow-tile">
-                        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                          <div class="flex items-start gap-4">
-                            <div class="grid size-12 flex-none place-items-center rounded-[12px] border border-border-subtle bg-surface-2">
-                              <RundockMark size={30} />
-                            </div>
-                            <div class="min-w-0 space-y-1">
-                              <h3 class="font-display text-base font-semibold text-foreground">Nothing is docked yet</h3>
-                              <p class="max-w-xl text-sm text-muted-foreground">
-                                Connect your coding agent via <strong class="font-medium text-foreground">MCP</strong> so it docks
-                                dev servers, static builds, and CLI runs here automatically — and follows Rundock's{" "}
-                                <code class="font-mono text-xs">.devcentr.sdl</code> format — instead of leaving stray terminals
-                                behind.
-                              </p>
+                      <Show
+                        when={!bootScanning()}
+                        fallback={
+                          <div
+                            class="rounded-lg border border-border-subtle bg-surface-1 p-6 shadow-tile"
+                            data-testid="boot-scanning"
+                          >
+                            <div class="flex items-center gap-4">
+                              <div class="grid size-12 flex-none place-items-center rounded-[12px] border border-border-subtle bg-surface-2">
+                                <RundockMark size={30} />
+                              </div>
+                              <div class="min-w-0 space-y-1">
+                                <h3 class="font-display text-base font-semibold text-foreground">
+                                  Scanning for running services…
+                                </h3>
+                                <p class="max-w-xl text-sm text-muted-foreground">
+                                  Checking existing sessions and local listening ports before showing an empty dock.
+                                </p>
+                              </div>
                             </div>
                           </div>
-                          <div class="flex shrink-0 flex-wrap items-center gap-2 sm:pl-4">
-                            <Button size="sm" onClick={() => setAgentSetupOpen(true)}>
-                              Connect an agent
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-disabled={conn() !== "connected" ? "true" : undefined}
-                              title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
-                              onClick={() => conn() === "connected" && setDockOpen(true)}
-                            >
-                              Dock manually
-                            </Button>
+                        }
+                      >
+                        <div class="rounded-lg border border-border-subtle bg-surface-1 p-6 shadow-tile">
+                          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div class="flex items-start gap-4">
+                              <div class="grid size-12 flex-none place-items-center rounded-[12px] border border-border-subtle bg-surface-2">
+                                <RundockMark size={30} />
+                              </div>
+                              <div class="min-w-0 space-y-1">
+                                <h3 class="font-display text-base font-semibold text-foreground">Nothing is docked yet</h3>
+                                <p class="max-w-xl text-sm text-muted-foreground">
+                                  Connect your coding agent via <strong class="font-medium text-foreground">MCP</strong> so it docks
+                                  dev servers, static builds, and CLI runs here automatically — and follows Rundock's{" "}
+                                  <code class="font-mono text-xs">.devcentr.sdl</code> format — instead of leaving stray terminals
+                                  behind.
+                                </p>
+                              </div>
+                            </div>
+                            <div class="flex shrink-0 flex-wrap items-center gap-2 sm:pl-4">
+                              <Button size="sm" onClick={() => setAgentSetupOpen(true)}>
+                                Connect an agent
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                aria-disabled={conn() !== "connected" ? "true" : undefined}
+                                title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
+                                onClick={() => conn() === "connected" && setDockOpen(true)}
+                              >
+                                Dock manually
+                              </Button>
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      </Show>
                     }
                   >
                     <div class="rounded-lg border border-dashed border-border-strong/50 px-5 py-6 text-sm text-muted-foreground">

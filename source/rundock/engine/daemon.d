@@ -99,6 +99,8 @@ int runEngine()
 	log(dir, "engine started pid " ~ info.pid.to!string ~ " pipe " ~ info.pipe ~ " http " ~ info.httpPort.to!string);
 
 	auto discoveryEnabled = environment.get("RUNDOCK_DISCOVERY", "1") != "0";
+	if (!discoveryEnabled)
+		reg.markDiscoveryDisabled();
 	auto idleSince = MonoTime.currTime;
 	long ticks;
 	while (!atomicLoad(stopRequested))
@@ -110,7 +112,7 @@ int runEngine()
 			++ticks;
 			if (ticks % 10 == 0)
 				reg.refreshStale();
-			if (discoveryEnabled && (ticks == 2 || ticks % 6 == 0))
+			if (discoveryEnabled && (ticks == 1 || ticks % 6 == 0))
 				reg.pollDiscovery();
 		}
 		catch (Exception e)

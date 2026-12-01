@@ -134,6 +134,8 @@ final class Registry
 	private ProcHandle[string] procs;
 	private PendingDiscovery[] pendingDiscoveries;
 	private bool[string] dismissedDiscoveryIds;
+	private bool initialDiscoveryDone;
+	private long lastDiscoveryAt;
 	private bool dirty;
 	Timing timing;
 
@@ -1738,7 +1740,16 @@ final class Registry
 		r["userRulesPath"] = userDiscoveryRulesPath(dir_);
 		r["pollIntervalSec"] = cfg.pollIntervalSec;
 		r["bootGraceSec"] = cfg.bootGraceSec;
+		r["initialScanDone"] = initialDiscoveryDone;
+		r["lastScannedAt"] = lastDiscoveryAt > 0 ? iso(lastDiscoveryAt) : "";
 		return r;
+	}
+
+	/// Mark discovery scan complete when automatic discovery is disabled (e.g. RUNDOCK_DISCOVERY=0).
+	void markDiscoveryDisabled()
+	{
+		synchronized (mtx)
+			initialDiscoveryDone = true;
 	}
 
 	private Card adoptObservedLocked(const ObservedProcess op, const DiscoveryConfig cfg)
@@ -1937,7 +1948,10 @@ final class Registry
 				emitLocked("discovery.pending", null, pd.toJson());
 			}
 
-			if (pendingChanged)
+			bool firstScan = !initialDiscoveryDone;
+			initialDiscoveryDone = true;
+			lastDiscoveryAt = now;
+			if (pendingChanged || firstScan)
 				emitLocked("discovery.updated", null);
 			if (dirty)
 				saveLocked();

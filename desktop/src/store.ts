@@ -33,6 +33,7 @@ function readAutoHide(): boolean {
 
 const [cards, setCards] = createSignal<Card[]>([]);
 const [discovery, setDiscovery] = createSignal<DiscoveryState | null>(null);
+const [initialLoaded, setInitialLoaded] = createSignal(false);
 const [fetchedAt, setFetchedAt] = createSignal(Date.now());
 const [conn, setConn] = createSignal<Conn>("connecting");
 const [engine, setEngine] = createSignal<EngineStatus | null>(null);
@@ -45,6 +46,10 @@ const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
 export { cards, discovery, fetchedAt, conn, engine, lastError, now, eventTick, autoHideWhenEmpty, windowVisible };
 
 export const pendingDiscoveries = (): PendingDiscovery[] => discovery()?.pending ?? [];
+
+/** True while connecting to the engine or waiting for the engine's initial boot discovery scan to complete. */
+export const bootScanning = (): boolean =>
+  conn() === "connecting" || !initialLoaded() || (conn() === "connected" && discovery()?.initialScanDone === false);
 
 export function setAutoHideWhenEmpty(v: boolean) {
   setAutoHideSignal(v);
@@ -107,6 +112,7 @@ async function revealPolite(toast?: { title: string; body: string }) {
 }
 
 async function syncIdlePresence() {
+  if (bootScanning()) return;
   const hasLive = cards().some((c) => !c.archived && (isLive(c) || c.status === "frozen"));
   const hasPending = pendingDiscoveries().length > 0;
   try {
@@ -154,9 +160,13 @@ export async function refresh(): Promise<void> {
     ]);
     setCards(s.cards ?? []);
     if (d) setDiscovery(d);
+    setInitialLoaded(true);
     setFetchedAt(Date.now());
     setConn("connected");
     setLastError(null);
+    if (d && d.initialScanDone === false) {
+      queueRefresh(400);
+    }
     void syncIdlePresence();
   } catch (e) {
     setLastError(String(e));
