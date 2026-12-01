@@ -1,0 +1,838 @@
+/// Declarative, profile-driven discovery of externally launched local services.
+///
+/// Loads heuristic rules from embedded `profiles/process-discovery.sdl`,
+/// optional `<stateDir>/profiles/*.sdl`, and persisted user decisions in
+/// `<stateDir>/discovery-rules.sdl`.
+///
+/// On Windows, enumerates listening TCP sockets with `GetExtendedTcpTable`
+/// (zero admin privileges) and interrogates same-user processes via
+/// `QueryFullProcessImageNameW`, `GetProcessTimes`, and PEB `ReadProcessMemory`
+/// (`CurrentDirectory` + `CommandLine`).
+module rundock.engine.discovery;
+
+import std.algorithm.searching : canFind, endsWith, startsWith;
+import std.algorithm.sorting : sort;
+import std.array : array, join, replace, split;
+import std.conv : to;
+import std.file : dirEntries, exists, isDir, isFile, mkdirRecurse, readText, SpanMode, write;
+import std.json;
+import std.path : baseName, buildNormalizedPath, buildPath, dirName, extension, stripExtension;
+import std.process : environment;
+import std.string : indexOf, strip, toLower;
+
+import sdlang;
+
+import rundock.engine.identity : normPath;
+import rundock.engine.model : iso, nowMs;
+
+private enum string embeddedDiscoverySdl = import("profiles/process-discovery.sdl");
+
+// ---------------------------------------------------------------------------
+// Declarative rule model
+// ---------------------------------------------------------------------------
+
+struct DiscoveryRuleEntry
+{
+	string action; /// "include" | "exclude"
+	string path; /// raw path as configured (may contain %ENVVAR%)
+	string expandedPath; /// normalized expanded path for matching
+	string source; /// "bundled" | "user" | filename
+}
+
+struct DiscoveryConfig
+{
+	int pollIntervalSec = 3;
+	int bootGraceSec = 90;
+	int minPort = 80;
+	int maxPort = 65535;
+	DiscoveryRuleEntry[] pathRules;
+	string[] excludeExes;
+	ushort[] excludePorts;
+	string[string] runtimeLabels;
+}
+
+/// One detected listening process outside known no-fly zones & include paths,
+/// awaiting the user's Include / Exclude folder-prefix decision.
+struct PendingDiscovery
+{
+	string id; /// stable key `<normCwd>|<exeName>`
+	int pid;
+	ulong processCreateTime;
+	ushort port;
+	string url;
+	string exePath;
+	string exeName;
+	string cwd;
+	string[] command;
+	string commandLine;
+	string[] pathSegments; /// conjoined folder-prefix breadcrumb segments
+	long detectedAt;
+
+	JSONValue toJson() const
+	{
+		JSONValue o = JSONValue.emptyObject;
+		o["id"] = id;
+		o["pid"] = pid;
+		o["port"] = port;
+		o["url"] = url;
+		o["exePath"] = exePath;
+		o["exeName"] = exeName;
+		o["cwd"] = cwd;
+		JSONValue[] cmdArr;
+		foreach (c; command)
+			cmdArr ~= JSONValue(c);
+		o["command"] = JSONValue(cmdArr);
+		o["commandLine"] = commandLine;
+		JSONValue[] segArr;
+		foreach (s; pathSegments)
+			segArr ~= JSONValue(s);
+		o["pathSegments"] = JSONValue(segArr);
+		o["detectedAt"] = iso(detectedAt);
+		return o;
+	}
+}
+
+/// Raw interrogated listening process snapshot.
+struct ObservedProcess
+{
+	int pid;
+	ulong processCreateTime;
+	long processStartEpochMs;
+	ushort port;
+	string exePath;
+	string exeName;
+	string cwd;
+	string commandLine;
+	string[] command;
+}
+
+enum PathVerdict : ubyte
+{
+	unknown,
+	included,
+	excluded,
+}
+
+// ---------------------------------------------------------------------------
+// Environment expansion, path normalization, and rule evaluation
+// ---------------------------------------------------------------------------
+
+/// Expand `%VAR%` environment placeholders on Windows (or any platform).
+string expandEnvTokens(string raw)
+{
+	if (!raw.length || !raw.canFind('%'))
+		return raw;
+	string out_;
+	size_t i = 0;
+	while (i < raw.length)
+	{
+		if (raw[i] == '%')
+		{
+			auto end = raw.indexOf('%', i + 1);
+			if (end > cast(ptrdiff_t) i + 1)
+			{
+				auto key = raw[i + 1 .. cast(size_t) end];
+				auto val = environment.get(key, "");
+				if (val.length)
+				{
+					out_ ~= val;
+					i = cast(size_t) end + 1;
+					continue;
+				}
+			}
+		}
+		out_ ~= raw[i++];
+	}
+	return out_;
+}
+
+private string canonicalForMatch(string p)
+{
+	if (!p.length)
+		return "";
+	auto s = p.strip.replace("\\", "/");
+	while (s.length > 1 && s[$ - 1] == '/' && !(s.length == 3 && s[1] == ':'))
+		s = s[0 .. $ - 1];
+	version (Windows)
+		return s.toLower;
+	else
+		return s;
+}
+
+/// True when `target` equals `prefix` or is a descendant directory/file of `prefix`.
+bool pathMatchesPrefix(string target, string prefix)
+{
+	auto t = canonicalForMatch(target);
+	auto p = canonicalForMatch(prefix);
+	if (!t.length || !p.length)
+		return false;
+	if (t == p)
+		return true;
+	if (p.endsWith("/"))
+		return t.startsWith(p);
+	return t.startsWith(p ~ "/");
+}
+
+/// Split a filesystem path into ordered breadcrumb segments for prefix selection.
+/// E.g. `Z:\code\github.com\dev-centr\rundock` -> `["Z:", "code", "github.com", "dev-centr", "rundock"]`.
+string[] splitPathSegments(string rawPath)
+{
+	string[] segs;
+	auto p = rawPath.strip.replace("\\", "/");
+	if (!p.length)
+		return segs;
+	if (p.startsWith("/"))
+	{
+		segs ~= "/";
+		p = p[1 .. $];
+	}
+	foreach (part; p.split("/"))
+	{
+		if (part.length)
+			segs ~= part;
+	}
+	return segs;
+}
+
+/// Evaluate `exePath` and `cwd` against `cfg` using longest-prefix-wins semantics.
+PathVerdict evaluateDiscoveryPath(const DiscoveryConfig cfg, string exePath, string cwd, ushort port)
+{
+	if (port < cfg.minPort || port > cfg.maxPort)
+		return PathVerdict.excluded;
+	if (cfg.excludePorts.canFind(port))
+		return PathVerdict.excluded;
+
+	auto exeBase = baseName(exePath).toLower;
+	foreach (ex; cfg.excludeExes)
+		if (ex.toLower == exeBase)
+			return PathVerdict.excluded;
+
+	// Longest matching prefix across cwd (preferred) and exePath (for no-fly system binaries).
+	string bestAction;
+	size_t bestLen = 0;
+
+	void checkTarget(string target, bool allowInclude)
+	{
+		if (!target.length)
+			return;
+		foreach (r; cfg.pathRules)
+		{
+			if (!allowInclude && r.action == "include")
+				continue;
+			if (!r.expandedPath.length)
+				continue;
+			if (pathMatchesPrefix(target, r.expandedPath))
+			{
+				auto len = canonicalForMatch(r.expandedPath).length;
+				if (len > bestLen || (len == bestLen && r.action == "include"))
+				{
+					bestLen = len;
+					bestAction = r.action;
+				}
+			}
+		}
+	}
+
+	// Primary check: the process's working directory (where the project/service lives).
+	if (cwd.length)
+	{
+		checkTarget(cwd, true);
+		if (bestAction == "include")
+			return PathVerdict.included;
+		if (bestAction == "exclude")
+			return PathVerdict.excluded;
+	}
+
+	// Secondary check: if cwd had no rule, exclude binaries living inside no-fly system dirs
+	// ONLY when cwd is empty or also inside a system dir. Note that dev runtimes like
+	// `C:\Program Files\nodejs\node.exe` running in `Z:\code\my-app` have cwd = `Z:\code\my-app`,
+	// so checking exePath ONLY when cwd is empty (or equals exeDir) avoids excluding node.exe / python.exe!
+	auto exeDir = exePath.length ? dirName(exePath) : "";
+	if (!cwd.length || canonicalForMatch(cwd) == canonicalForMatch(exeDir))
+	{
+		checkTarget(exePath, false);
+		if (bestAction == "exclude")
+			return PathVerdict.excluded;
+	}
+
+	return PathVerdict.unknown;
+}
+
+// ---------------------------------------------------------------------------
+// SDLang config loading & saving
+// ---------------------------------------------------------------------------
+
+private void parseDiscoverySdl(string sdlText, ref DiscoveryConfig cfg, string source)
+{
+	Tag root;
+	try
+		root = parseSource(sdlText, source);
+	catch (Exception)
+		return;
+
+	void addPathRule(string action, string rawPath)
+	{
+		auto trimmed = rawPath.strip;
+		if (!trimmed.length)
+			return;
+		auto expanded = expandEnvTokens(trimmed);
+		// Skip unresolved %ENVVAR% entries (e.g. Windows vars on POSIX).
+		if (expanded.canFind('%'))
+			return;
+		auto normExp = canonicalForMatch(expanded);
+		foreach (ref existing; cfg.pathRules)
+		{
+			if (canonicalForMatch(existing.expandedPath) == normExp)
+			{
+				existing.action = action;
+				existing.path = trimmed;
+				existing.source = source;
+				return;
+			}
+		}
+		cfg.pathRules ~= DiscoveryRuleEntry(action, trimmed, expanded, source);
+	}
+
+	foreach (t; root.all.tags)
+	{
+		switch (t.name)
+		{
+		case "discoverySettings":
+			foreach (c; t.all.tags)
+			{
+				if (!c.values.length)
+					continue;
+				int v;
+				if (c.values[0].convertsTo!int)
+					v = c.values[0].get!int;
+				else if (c.values[0].convertsTo!long)
+					v = cast(int) c.values[0].get!long;
+				else
+					continue;
+				if (c.name == "pollIntervalSec" && v > 0)
+					cfg.pollIntervalSec = v;
+				else if (c.name == "bootGraceSec" && v >= 0)
+					cfg.bootGraceSec = v;
+				else if (c.name == "minPort" && v >= 1)
+					cfg.minPort = v;
+				else if (c.name == "maxPort" && v >= 1 && v <= 65535)
+					cfg.maxPort = v;
+			}
+			break;
+		case "excludePaths":
+			foreach (c; t.all.tags)
+				if (c.name == "path" && c.values.length && c.values[0].convertsTo!string)
+					addPathRule("exclude", c.values[0].get!string);
+			break;
+		case "includePaths":
+			foreach (c; t.all.tags)
+				if (c.name == "path" && c.values.length && c.values[0].convertsTo!string)
+					addPathRule("include", c.values[0].get!string);
+			break;
+		case "includePath":
+			if (t.values.length && t.values[0].convertsTo!string)
+				addPathRule("include", t.values[0].get!string);
+			break;
+		case "excludePath":
+			if (t.values.length && t.values[0].convertsTo!string)
+				addPathRule("exclude", t.values[0].get!string);
+			break;
+		case "excludeExes":
+			foreach (c; t.all.tags)
+				if (c.name == "exe" && c.values.length && c.values[0].convertsTo!string)
+				{
+					auto v = c.values[0].get!string.strip;
+					if (v.length && !cfg.excludeExes.canFind(v))
+						cfg.excludeExes ~= v;
+				}
+			break;
+		case "excludeExe":
+			if (t.values.length && t.values[0].convertsTo!string)
+			{
+				auto v = t.values[0].get!string.strip;
+				if (v.length && !cfg.excludeExes.canFind(v))
+					cfg.excludeExes ~= v;
+			}
+			break;
+		case "excludePorts":
+			foreach (c; t.all.tags)
+				if (c.name == "port" && c.values.length)
+				{
+					long p = c.values[0].convertsTo!long ? c.values[0].get!long : 0;
+					if (p > 0 && p <= 65535 && !cfg.excludePorts.canFind(cast(ushort) p))
+						cfg.excludePorts ~= cast(ushort) p;
+				}
+			break;
+		case "runtimes":
+			foreach (c; t.all.tags)
+				if (c.name == "runtime" && c.values.length && c.values[0].convertsTo!string)
+				{
+					auto key = c.values[0].get!string.toLower;
+					string lbl = key;
+					foreach (a; c.all.attributes)
+						if (a.name == "label" && a.value.convertsTo!string)
+							lbl = a.value.get!string;
+					cfg.runtimeLabels[key] = lbl;
+				}
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+/// Path to the user's persisted Include/Exclude discovery rules (`<stateDir>/discovery-rules.sdl`).
+string userDiscoveryRulesPath(string stateDir)
+{
+	return buildPath(stateDir, "discovery-rules.sdl");
+}
+
+/// Load full discovery config: embedded defaults + `<stateDir>/profiles/*.sdl` + `<stateDir>/discovery-rules.sdl`.
+DiscoveryConfig loadDiscoveryConfig(string stateDir)
+{
+	DiscoveryConfig cfg;
+	parseDiscoverySdl(embeddedDiscoverySdl, cfg, "bundled");
+
+	if (stateDir.length)
+	{
+		auto profDir = buildPath(stateDir, "profiles");
+		if (exists(profDir) && isDir(profDir))
+		{
+			try
+			{
+				foreach (e; dirEntries(profDir, SpanMode.shallow))
+				{
+					if (!e.isFile || extension(e.name).toLower != ".sdl")
+						continue;
+					parseDiscoverySdl(readText(e.name), cfg, baseName(e.name));
+				}
+			}
+			catch (Exception)
+			{
+			}
+		}
+		auto userFile = userDiscoveryRulesPath(stateDir);
+		if (exists(userFile) && isFile(userFile))
+		{
+			try
+				parseDiscoverySdl(readText(userFile), cfg, "user");
+			catch (Exception)
+			{
+			}
+		}
+	}
+	return cfg;
+}
+
+private string escapeSdlStr(string s)
+{
+	return s.replace(`\`, `\\`).replace(`"`, `\"`);
+}
+
+/// Load only the user-authored rules from `<stateDir>/discovery-rules.sdl`.
+DiscoveryRuleEntry[] loadUserDiscoveryRules(string stateDir)
+{
+	DiscoveryConfig tmp;
+	auto p = userDiscoveryRulesPath(stateDir);
+	if (stateDir.length && exists(p) && isFile(p))
+	{
+		try
+			parseDiscoverySdl(readText(p), tmp, "user");
+		catch (Exception)
+		{
+		}
+	}
+	return tmp.pathRules;
+}
+
+/// Save user-authored Include/Exclude path rules cleanly to `<stateDir>/discovery-rules.sdl`.
+void saveUserDiscoveryRules(string stateDir, const DiscoveryRuleEntry[] rules)
+{
+	if (!stateDir.length)
+		return;
+	mkdirRecurse(stateDir);
+	string buf = "// Rundock user process-discovery rules (Include / Exclude folder prefixes).\n";
+	foreach (r; rules)
+	{
+		auto tag = r.action == "include" ? "includePath" : "excludePath";
+		buf ~= tag ~ ` "` ~ escapeSdlStr(r.path) ~ "\"\n";
+	}
+	write(userDiscoveryRulesPath(stateDir), buf);
+}
+
+/// Add or update a user Include/Exclude path prefix rule.
+DiscoveryRuleEntry[] upsertUserDiscoveryRule(string stateDir, string action, string pathPrefix)
+{
+	auto rules = loadUserDiscoveryRules(stateDir);
+	auto norm = canonicalForMatch(pathPrefix);
+	bool updated;
+	foreach (ref r; rules)
+	{
+		if (canonicalForMatch(r.path) == norm)
+		{
+			r.action = action;
+			r.path = pathPrefix;
+			r.expandedPath = expandEnvTokens(pathPrefix);
+			updated = true;
+			break;
+		}
+	}
+	if (!updated)
+		rules ~= DiscoveryRuleEntry(action, pathPrefix, expandEnvTokens(pathPrefix), "user");
+	saveUserDiscoveryRules(stateDir, rules);
+	return rules;
+}
+
+/// Remove a user Include/Exclude path prefix rule.
+DiscoveryRuleEntry[] removeUserDiscoveryRule(string stateDir, string pathPrefix)
+{
+	auto rules = loadUserDiscoveryRules(stateDir);
+	auto norm = canonicalForMatch(pathPrefix);
+	DiscoveryRuleEntry[] kept;
+	foreach (r; rules)
+		if (canonicalForMatch(r.path) != norm)
+			kept ~= r;
+	saveUserDiscoveryRules(stateDir, kept);
+	return kept;
+}
+
+// ---------------------------------------------------------------------------
+// Command-line tokenizer (for PEB CommandLine -> argv[])
+// ---------------------------------------------------------------------------
+
+string[] splitCommandLine(string line)
+{
+	string[] out_;
+	string cur;
+	bool inQuote;
+	bool has;
+	foreach (i, ch; line)
+	{
+		if (ch == '"')
+		{
+			inQuote = !inQuote;
+			has = true;
+		}
+		else if (!inQuote && (ch == ' ' || ch == '\t'))
+		{
+			if (has || cur.length)
+				out_ ~= cur;
+			cur = "";
+			has = false;
+		}
+		else
+		{
+			cur ~= ch;
+		}
+	}
+	if (has || cur.length)
+		out_ ~= cur;
+	return out_;
+}
+
+// ---------------------------------------------------------------------------
+// Platform TCP listener & process interrogation
+// ---------------------------------------------------------------------------
+
+version (Windows)
+{
+	import core.sys.windows.windef;
+	import core.sys.windows.winbase : CloseHandle, FILETIME, GetModuleHandleA, GetProcAddress,
+		GetProcessTimes, LoadLibraryA, OpenProcess, ReadProcessMemory;
+	import core.sys.windows.winnt : PROCESS_QUERY_INFORMATION, PROCESS_VM_READ;
+	import std.utf : toUTF8;
+
+	private enum : DWORD
+	{
+		AF_INET_ = 2,
+		AF_INET6_ = 23,
+		TCP_TABLE_OWNER_PID_LISTENER_ = 3,
+		ERROR_INSUFFICIENT_BUFFER_ = 122,
+		PROCESS_QUERY_LIMITED_INFORMATION_ = 0x1000,
+	}
+
+	private struct MIB_TCPROW_OWNER_PID
+	{
+		DWORD dwState;
+		DWORD dwLocalAddr;
+		DWORD dwLocalPort;
+		DWORD dwRemoteAddr;
+		DWORD dwRemotePort;
+		DWORD dwOwningPid;
+	}
+
+	private struct MIB_TCP6ROW_OWNER_PID
+	{
+		ubyte[16] ucLocalAddr;
+		DWORD dwLocalScopeId;
+		DWORD dwLocalPort;
+		ubyte[16] ucRemoteAddr;
+		DWORD dwRemoteScopeId;
+		DWORD dwRemotePort;
+		DWORD dwState;
+		DWORD dwOwningPid;
+	}
+
+	private struct PROCESS_BASIC_INFORMATION
+	{
+		void* Reserved1;
+		void* PebBaseAddress;
+		void* Reserved2_0;
+		void* Reserved2_1;
+		size_t UniqueProcessId;
+		void* Reserved3;
+	}
+
+	private struct UNICODE_STRING_64
+	{
+		ushort Length;
+		ushort MaximumLength;
+		uint Padding;
+		ulong Buffer;
+	}
+
+	private alias GetExtendedTcpTableFn = extern (Windows) DWORD function(
+		void* pTcpTable, DWORD* pdwSize, BOOL bOrder, ULONG ulAf, int TableClass, ULONG Reserved) nothrow @nogc;
+	private alias QueryFullProcessImageNameWFn = extern (Windows) BOOL function(
+		HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, DWORD* lpdwSize) nothrow @nogc;
+	private alias NtQueryInformationProcessFn = extern (Windows) int function(
+		HANDLE ProcessHandle, int ProcessInformationClass, void* ProcessInformation,
+		ULONG ProcessInformationLength, ULONG* ReturnLength) nothrow @nogc;
+	private alias GetTickCount64Fn = extern (Windows) ulong function() nothrow @nogc;
+
+	private __gshared bool winApisLoaded;
+	private __gshared GetExtendedTcpTableFn fnGetExtendedTcpTable;
+	private __gshared QueryFullProcessImageNameWFn fnQueryFullProcessImageNameW;
+	private __gshared NtQueryInformationProcessFn fnNtQueryInformationProcess;
+	private __gshared GetTickCount64Fn fnGetTickCount64;
+
+	private void loadWinApis()
+	{
+		if (winApisLoaded)
+			return;
+		winApisLoaded = true;
+		auto iph = LoadLibraryA("iphlpapi.dll");
+		if (iph !is null)
+			fnGetExtendedTcpTable = cast(GetExtendedTcpTableFn) GetProcAddress(iph, "GetExtendedTcpTable");
+		auto k32 = GetModuleHandleA("kernel32.dll");
+		if (k32 !is null)
+		{
+			fnQueryFullProcessImageNameW = cast(QueryFullProcessImageNameWFn) GetProcAddress(k32, "QueryFullProcessImageNameW");
+			fnGetTickCount64 = cast(GetTickCount64Fn) GetProcAddress(k32, "GetTickCount64");
+		}
+		auto nt = GetModuleHandleA("ntdll.dll");
+		if (nt !is null)
+			fnNtQueryInformationProcess = cast(NtQueryInformationProcessFn) GetProcAddress(nt, "NtQueryInformationProcess");
+	}
+
+	private ushort ntohs16(DWORD rawPort) nothrow @nogc
+	{
+		auto p = cast(ushort)(rawPort & 0xFFFF);
+		return cast(ushort)((p >> 8) | ((p & 0xFF) << 8));
+	}
+
+	private string readRemoteUnicodeString(HANDLE hProc, ulong structAddr)
+	{
+		UNICODE_STRING_64 us;
+		size_t readBytes;
+		if (!ReadProcessMemory(hProc, cast(const(void)*) structAddr, &us, us.sizeof, &readBytes)
+				|| readBytes != us.sizeof || us.Length == 0 || us.Buffer == 0 || us.Length > 32_768)
+			return "";
+		auto wlen = us.Length / 2;
+		auto buf = new wchar[wlen];
+		if (!ReadProcessMemory(hProc, cast(const(void)*) us.Buffer, buf.ptr, us.Length, &readBytes)
+				|| readBytes < 2)
+			return "";
+		auto actual = readBytes / 2;
+		try
+			return toUTF8(buf[0 .. actual]);
+		catch (Exception)
+			return "";
+	}
+
+	/// Approximate OS boot time in Unix epoch milliseconds (used for boot-grace filtering).
+	long osBootTimeMs()
+	{
+		loadWinApis();
+		if (fnGetTickCount64 is null)
+			return 0;
+		auto up = cast(long) fnGetTickCount64();
+		auto now = nowMs();
+		return now > up ? now - up : 0;
+	}
+
+	/// Interrogate all same-user processes currently listening on a TCP port.
+	ObservedProcess[] probeListeningProcesses()
+	{
+		loadWinApis();
+		if (fnGetExtendedTcpTable is null || fnQueryFullProcessImageNameW is null)
+			return null;
+
+		ushort[DWORD] portByPid;
+
+		void scanFamily(ULONG af, size_t rowSize)
+		{
+			DWORD sz = 0;
+			auto rc = fnGetExtendedTcpTable(null, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
+			if (rc != ERROR_INSUFFICIENT_BUFFER_ || sz < 4)
+				return;
+			auto buf = new ubyte[sz + 4096];
+			sz = cast(DWORD) buf.length;
+			rc = fnGetExtendedTcpTable(buf.ptr, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
+			if (rc != 0)
+				return;
+			auto count = *cast(DWORD*) buf.ptr;
+			auto basePtr = buf.ptr + 4;
+			foreach (i; 0 .. count)
+			{
+				auto off = i * rowSize;
+				if (4 + off + rowSize > buf.length)
+					break;
+				DWORD pid;
+				ushort port;
+				if (af == AF_INET_)
+				{
+					auto row = cast(const(MIB_TCPROW_OWNER_PID)*)(basePtr + off);
+					pid = row.dwOwningPid;
+					port = ntohs16(row.dwLocalPort);
+				}
+				else
+				{
+					auto row = cast(const(MIB_TCP6ROW_OWNER_PID)*)(basePtr + off);
+					pid = row.dwOwningPid;
+					port = ntohs16(row.dwLocalPort);
+				}
+				if (pid <= 4 || port == 0)
+					continue;
+				// Prefer the lowest listening port per PID (usually the primary HTTP port).
+				if (auto existing = pid in portByPid)
+				{
+					if (port < *existing)
+						*existing = port;
+				}
+				else
+					portByPid[pid] = port;
+			}
+		}
+
+		scanFamily(AF_INET_, MIB_TCPROW_OWNER_PID.sizeof);
+		scanFamily(AF_INET6_, MIB_TCP6ROW_OWNER_PID.sizeof);
+
+		ObservedProcess[] out_;
+		foreach (pid, port; portByPid)
+		{
+			// Open with VM_READ for PEB CWD/CommandLine; if denied (e.g. elevated/system process), skip cleanly.
+			auto hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+			bool hasVmRead = hProc !is null;
+			if (!hasVmRead)
+				continue; // System / other-user processes are inaccessible without admin -> naturally skipped!
+			scope (exit)
+				CloseHandle(hProc);
+
+			wchar[1024] exeBuf;
+			DWORD exeLen = cast(DWORD) exeBuf.length;
+			if (!fnQueryFullProcessImageNameW(hProc, 0, exeBuf.ptr, &exeLen) || exeLen == 0)
+				continue;
+			string exePath;
+			try
+				exePath = normPath(toUTF8(exeBuf[0 .. exeLen]));
+			catch (Exception)
+				continue;
+
+			ulong rawCreate;
+			long startEpochMs;
+			FILETIME c, e, k, u;
+			if (GetProcessTimes(hProc, &c, &e, &k, &u))
+			{
+				rawCreate = (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
+				enum long winEpochDiff = 116_444_736_000_000_000L; // 1601 -> 1970 in 100ns ticks
+				if (cast(long) rawCreate > winEpochDiff)
+					startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
+			}
+
+			string cwd;
+			string cmdLine;
+			static if (size_t.sizeof == 8)
+			{
+				if (fnNtQueryInformationProcess !is null)
+				{
+					PROCESS_BASIC_INFORMATION pbi;
+					ULONG retLen;
+					if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
+							&& pbi.PebBaseAddress !is null)
+					{
+						ulong procParams = 0;
+						size_t rd;
+						auto pebAddr = cast(ulong) pbi.PebBaseAddress;
+						// PEB.ProcessParameters is at offset 0x20 on x64 Windows.
+						if (ReadProcessMemory(hProc, cast(const(void)*)(pebAddr + 0x20), &procParams, 8, &rd)
+								&& rd == 8 && procParams != 0)
+						{
+							// RTL_USER_PROCESS_PARAMETERS: CurrentDirectory.DosPath at +0x38, CommandLine at +0x70.
+							cwd = readRemoteUnicodeString(hProc, procParams + 0x38);
+							if (cwd.length)
+								cwd = normPath(cwd);
+							cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
+						}
+					}
+				}
+			}
+
+			ObservedProcess op;
+			op.pid = cast(int) pid;
+			op.processCreateTime = rawCreate;
+			op.processStartEpochMs = startEpochMs;
+			op.port = port;
+			op.exePath = exePath;
+			op.exeName = baseName(exePath);
+			op.cwd = cwd;
+			op.commandLine = cmdLine;
+			op.command = cmdLine.length ? splitCommandLine(cmdLine) : [exePath];
+			out_ ~= op;
+		}
+		return out_;
+	}
+}
+else
+{
+	long osBootTimeMs() { return 0; }
+	ObservedProcess[] probeListeningProcesses() { return null; }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+unittest // declarative discovery config, longest-prefix-wins, path segments, user rule persistence
+{
+	import std.file : rmdirRecurse, tempDir;
+	import std.process : thisProcessID;
+
+	auto dir = buildPath(tempDir(), "rundock-disc-" ~ thisProcessID.to!string);
+	if (exists(dir))
+		rmdirRecurse(dir);
+	scope (exit)
+		if (exists(dir))
+			rmdirRecurse(dir);
+
+	auto cfg = loadDiscoveryConfig(dir);
+	assert(cfg.excludeExes.canFind("rundock.exe"));
+	assert(cfg.excludePorts.canFind(17360));
+	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.unknown);
+	assert(evaluateDiscoveryPath(cfg, `C:\Windows\System32\svchost.exe`, `C:\Windows\System32`, 5173) == PathVerdict.excluded);
+	assert(evaluateDiscoveryPath(cfg, `C:\Users\me\AppData\Local\Rundock\engine\rundock.exe`, `Z:\code\my-app`, 17360) == PathVerdict.excluded);
+
+	// User includes `Z:\code` and excludes `Z:\code\scratch` -> longest prefix wins!
+	upsertUserDiscoveryRule(dir, "include", `Z:\code`);
+	upsertUserDiscoveryRule(dir, "exclude", `Z:\code\scratch`);
+	auto cfg2 = loadDiscoveryConfig(dir);
+	assert(evaluateDiscoveryPath(cfg2, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.included);
+	assert(evaluateDiscoveryPath(cfg2, `C:\Program Files\nodejs\node.exe`, `Z:\code\scratch\tmp`, 5173) == PathVerdict.excluded);
+
+	auto segs = splitPathSegments(`Z:\code\github.com\dev-centr\rundock`);
+	assert(segs == ["Z:", "code", "github.com", "dev-centr", "rundock"]);
+
+	removeUserDiscoveryRule(dir, `Z:\code\scratch`);
+	auto cfg3 = loadDiscoveryConfig(dir);
+	assert(evaluateDiscoveryPath(cfg3, `C:\Program Files\nodejs\node.exe`, `Z:\code\scratch\tmp`, 5173) == PathVerdict.included);
+}

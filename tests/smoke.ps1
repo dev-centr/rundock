@@ -18,6 +18,7 @@ $env:RUNDOCK_STATE_DIR = Join-Path $tmp 'state'
 $env:RUNDOCK_PIPE = if ($isWin) { "rundock-smoke-$id" } else { Join-Path $tmp 'rd.sock' }
 $env:RUNDOCK_HTTP_PORT = '17399'
 $env:RUNDOCK_OFFER_SEC = '4'
+$env:RUNDOCK_DISCOVERY = '0'
 $env:RUNDOCK_AS = ''
 $api = "http://127.0.0.1:$($env:RUNDOCK_HTTP_PORT)"
 $script:failures = 0
@@ -179,15 +180,23 @@ try {
 	Check ($c.status -eq 'stopped') "server 2 stopped; card kept"
 	Check ($before -ge 2 -and $after -eq 0) "cmd.exe and its rundock child were both in the job and both ended ($before -> $after processes)"
 
-	Write-Host "== engine restart keeps cards and subscribers"
+	Write-Host "== discovery endpoint"
+	$disc = (Invoke-WebRequest -Uri "$api/v1/discovery" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+	Check ($null -ne $disc.rules -and $disc.rules.Count -ge 1) "GET /v1/discovery returns declarative profile rules ($($disc.rules.Count) rule(s))"
+
+	Write-Host "== engine restart keeps detached servers running and re-attaches"
+	$origPid = $s1.pid
+	$origUrl = $s1.url
 	RunRd engine stop | Out-Null
 	Start-Sleep -Seconds 2
+	Check ($null -ne (Get-Process -Id $origPid -ErrorAction SilentlyContinue)) "server 1 process $origPid survived engine stop"
+	Check ((HttpStatus 'GET' $origUrl $null $null) -eq 200) "server 1 kept serving $origUrl while engine was stopped"
 	$st = RdJson @('status') @()
 	$s1 = @($st.cards | Where-Object { $_.id -eq 'server 1' })[0]
 	Check (@($st.cards).Count -eq 3) "3 cards after restart"
-	Check ($s1.status -eq 'stopped' -and @($s1.subscribers).Count -eq 2) "server 1 kept as stopped with its 2 subscribers"
+	Check ($s1.status -eq 'running' -and $s1.pid -eq $origPid -and @($s1.subscribers).Count -eq 2) "server 1 re-attached as running with same PID $origPid and 2 subscribers"
 	$w = RdJson @('ensure') (@('--project', 'FTN', '--variant', 'solid', '--branch', 'main', '--as', 'harness:agent-A') + $serveCmd)
-	Check ($w.action -eq 'restarted' -and $w.card.id -eq 'server 1' -and $w.card.section -eq 'active') "ensure woke server 1 and agent A is connected again"
+	Check ($w.action -eq 'reused' -and $w.card.id -eq 'server 1' -and $w.card.section -eq 'active') "ensure reused re-attached server 1 and agent A is connected again"
 	$ev = RdJson @('events') @()
 	$types = @($ev.events | ForEach-Object { $_.type })
 	Check ($types -contains 'push.offered' -and $types -contains 'section.changed' -and $types -contains 'push.timeout') "event log has push.offered, push.timeout, section.changed"
@@ -197,7 +206,7 @@ catch {
 	$script:failures++
 }
 finally {
-	& $exe engine stop | Out-Null
+	& $exe engine stop --stop-cards | Out-Null
 	Pop-Location
 	Start-Sleep -Seconds 1
 	& $gitExe -C $main worktree prune 2>$null | Out-Null

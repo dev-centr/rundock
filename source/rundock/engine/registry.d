@@ -17,6 +17,7 @@ import std.string : replace, splitLines, strip;
 import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
 import rundock.engine.context : discoverCardContext;
+import rundock.engine.discovery;
 import rundock.engine.identity : probe;
 import rundock.engine.model;
 import rundock.engine.proc;
@@ -131,6 +132,8 @@ final class Registry
 	private JSONValue[] ring;
 	private long ringFirst = 1;
 	private ProcHandle[string] procs;
+	private PendingDiscovery[] pendingDiscoveries;
+	private bool[string] dismissedDiscoveryIds;
 	private bool dirty;
 	Timing timing;
 
@@ -169,6 +172,7 @@ final class Registry
 		synchronized (mtx)
 		{
 			long recovered;
+			long reattached;
 			if (exists(registryPath()))
 			{
 				auto j = parseJSON(readText(registryPath()));
@@ -182,21 +186,38 @@ final class Registry
 						auto c = cardFromJson(e);
 						if (c.live)
 						{
-							c.status = "stopped";
-							c.pid = 0;
-							c.endedAt = nowMs();
-							c.lastReason = "engine restarted; the process ended with the previous engine";
-							foreach (ref st; c.steps)
+							ProcHandle attached;
+							if (c.pid > 0 && launcher !is null)
+								attached = launcher.reattach(c.pid, c.processCreateTime, c.jobName);
+							if (attached !is null)
 							{
-								if (st.status == "running")
-								{
-									st.status = "stopped";
-									st.pid = 0;
-									st.endedAt = c.endedAt;
-								}
+								procs[c.key] = attached;
+								if (attached.createTime)
+									c.processCreateTime = attached.createTime;
+								if (attached.jobName.length)
+									c.jobName = attached.jobName;
+								reattached++;
 							}
-							c.currentStep = -1;
-							recovered++;
+							else
+							{
+								c.status = "stopped";
+								c.pid = 0;
+								c.processCreateTime = 0;
+								c.jobName = "";
+								c.endedAt = nowMs();
+								c.lastReason = "process ended while the engine was down";
+								foreach (ref st; c.steps)
+								{
+									if (st.status == "running")
+									{
+										st.status = "stopped";
+										st.pid = 0;
+										st.endedAt = c.endedAt;
+									}
+								}
+								c.currentStep = -1;
+								recovered++;
+							}
 						}
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
 							c.push.offeredAt = nowMs(); // fresh offer window after restart
@@ -228,6 +249,7 @@ final class Registry
 			}
 			JSONValue d = JSONValue.emptyObject;
 			d["recoveredStopped"] = recovered;
+			d["reattached"] = reattached;
 			d["cards"] = cards.length;
 			emitLocked("engine.started", null, d);
 			saveLocked();
@@ -497,6 +519,7 @@ final class Registry
 		ls.env = env;
 		ls.logPath = c.logPath;
 		ls.gui = c.kind == Kind.gui;
+		ls.jobName = "Local\\Rundock-" ~ c.idSpace ~ "-" ~ c.id.to!string ~ "-" ~ nowMs().to!string;
 		ProcHandle h;
 		try
 			h = launcher.launch(ls);
@@ -511,6 +534,9 @@ final class Registry
 		}
 		procs[c.key] = h;
 		c.pid = h.pid;
+		c.processCreateTime = h.createTime;
+		c.jobName = h.jobName;
+		c.observed = false;
 		c.startedAt = nowMs();
 		c.endedAt = 0;
 		c.exitCode = 0;
@@ -617,11 +643,14 @@ final class Registry
 			ls.env = env;
 			ls.logPath = c.logPath;
 			ls.gui = false;
+			ls.jobName = "Local\\Rundock-" ~ c.idSpace ~ "-" ~ c.id.to!string ~ "-s" ~ idx.to!string ~ "-" ~ nowMs().to!string;
 			try
 			{
 				auto h = launcher.launch(ls);
 				procs[c.key] = h;
 				c.pid = h.pid;
+				c.processCreateTime = h.createTime;
+				c.jobName = h.jobName;
 				st.pid = h.pid;
 				JSONValue sd = JSONValue.emptyObject;
 				sd["index"] = cast(long) idx;
@@ -1234,6 +1263,7 @@ final class Registry
 			}
 			r["cards"] = JSONValue(cs);
 			r["archivedCount"] = archivedCount;
+			r["pendingDiscoveryCount"] = cast(long) pendingDiscoveries.length;
 			return r;
 		}
 	}
@@ -1648,7 +1678,328 @@ final class Registry
 		}
 	}
 
-	/// Stop every live process (engine shutdown). Cards are kept as `stopped`.
+	/// Current discovery status: pending folder-prefix disambiguations and user rules.
+	JSONValue discoveryState()
+	{
+		synchronized (mtx)
+			return discoveryStateLocked();
+	}
+
+	private JSONValue discoveryStateLocked()
+	{
+		auto cfg = loadDiscoveryConfig(dir_);
+		auto userRules = loadUserDiscoveryRules(dir_);
+		JSONValue r = JSONValue.emptyObject;
+		JSONValue[] pend;
+		foreach (p; pendingDiscoveries)
+			pend ~= p.toJson();
+		r["pending"] = JSONValue(pend);
+		JSONValue[] allRules;
+		foreach (u; cfg.pathRules)
+		{
+			JSONValue o = JSONValue.emptyObject;
+			o["action"] = u.action;
+			o["path"] = u.path;
+			o["expandedPath"] = u.expandedPath;
+			o["source"] = u.source;
+			allRules ~= o;
+		}
+		r["rules"] = JSONValue(allRules);
+		JSONValue[] ur;
+		foreach (u; userRules)
+		{
+			JSONValue o = JSONValue.emptyObject;
+			o["action"] = u.action;
+			o["path"] = u.path;
+			o["expandedPath"] = u.expandedPath;
+			o["source"] = u.source;
+			ur ~= o;
+		}
+		r["userRules"] = JSONValue(ur);
+		r["userRulesPath"] = userDiscoveryRulesPath(dir_);
+		r["pollIntervalSec"] = cfg.pollIntervalSec;
+		r["bootGraceSec"] = cfg.bootGraceSec;
+		return r;
+	}
+
+	private Card adoptObservedLocked(const ObservedProcess op, const DiscoveryConfig cfg)
+	{
+		import std.path : baseName, dirName, stripExtension;
+		import std.string : toLower;
+
+		auto wt = probe(op.cwd);
+		string proj;
+		if (wt.repoCommonDir.length)
+		{
+			auto main = baseName(wt.repoCommonDir) == ".git" ? dirName(wt.repoCommonDir) : wt.repoCommonDir;
+			proj = baseName(main);
+		}
+		else if (wt.path.length)
+			proj = baseName(wt.path);
+		else
+			proj = baseName(op.cwd);
+		if (!proj.length)
+			proj = "local";
+
+		auto exeStem = stripExtension(op.exeName).toLower;
+		auto rtName = cfg.runtimeLabels.get(exeStem, exeStem.length ? exeStem : "web");
+		auto cardName = sanitize(rtName) ~ "-" ~ op.port.to!string;
+		auto key = cardKey(proj, "", wt.label, cardName);
+
+		auto existing = byKey(key);
+		bool isNew = existing is null;
+		Card c = existing;
+		if (c is null)
+		{
+			c = new Card;
+			c.kind = Kind.server;
+			c.idSpace = idSpaceFor(Kind.server);
+			auto n = c.idSpace in nextIds;
+			c.id = n ? *n : 1;
+			nextIds[c.idSpace] = c.id + 1;
+			c.key = key;
+			c.createdAt = nowMs();
+			cards ~= c;
+		}
+
+		c.project = proj;
+		c.name = cardName;
+		c.kind = Kind.server;
+		c.worktree = wt;
+		c.cwd = op.cwd;
+		c.command = op.command.dup;
+		c.exePath = op.exePath;
+		c.port = op.port;
+		c.portAuto = false;
+		c.url = "http://localhost:" ~ op.port.to!string ~ "/";
+		c.pid = op.pid;
+		c.processCreateTime = op.processCreateTime;
+		c.jobName = "";
+		c.observed = true;
+		c.archived = false;
+		c.archivedAt = 0;
+		c.startedAt = op.processStartEpochMs > 0 ? op.processStartEpochMs : nowMs();
+		c.endedAt = 0;
+		c.exitCode = 0;
+		c.status = "running";
+		c.initiator = Initiator("", "", "auto-detected (" ~ op.exeName ~ ")", "discovery", nowMs());
+		c.provenance["project"] = "discovered";
+		c.provenance["command"] = "discovered";
+
+		if (launcher !is null)
+		{
+			auto h = launcher.reattach(op.pid, op.processCreateTime, "");
+			if (h !is null)
+				procs[c.key] = h;
+		}
+
+		if (isNew)
+			emitLocked("card.added", c, toJson(c));
+		JSONValue dd = JSONValue.emptyObject;
+		dd["pid"] = op.pid;
+		dd["port"] = op.port;
+		dd["exe"] = op.exeName;
+		dd["observed"] = true;
+		emitLocked("card.discovered", c, dd);
+		return c;
+	}
+
+	/// Poll OS listening sockets against declarative discovery profiles, auto-adopting
+	/// processes inside included paths and queueing unknown locations for disambiguation.
+	void pollDiscovery()
+	{
+		processDiscoveredProcesses(probeListeningProcesses(), osBootTimeMs());
+	}
+
+	/// Process a snapshot of observed listening processes against declarative discovery profiles.
+	void processDiscoveredProcesses(const(ObservedProcess)[] observed, long bootMs = 0)
+	{
+		auto cfg = loadDiscoveryConfig(dir_);
+		auto now = nowMs();
+
+		synchronized (mtx)
+		{
+			bool[int] activePids;
+			bool[ushort] activePorts;
+			foreach (c; cards)
+			{
+				if (!c.live)
+					continue;
+				if (c.pid > 0)
+					activePids[c.pid] = true;
+				if (c.port > 0)
+					activePorts[c.port] = true;
+			}
+
+			// Prune pending discoveries whose PID is no longer listening or was adopted.
+			bool[int] liveObsPids;
+			foreach (op; observed)
+				liveObsPids[op.pid] = true;
+
+			PendingDiscovery[] keptPending;
+			bool pendingChanged;
+			foreach (pd; pendingDiscoveries)
+			{
+				if (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
+					keptPending ~= pd;
+				else
+					pendingChanged = true;
+			}
+			pendingDiscoveries = keptPending;
+
+			foreach (op; observed)
+			{
+				if (op.pid in activePids || op.port in activePorts)
+					continue;
+				if (!op.cwd.length)
+					continue;
+				auto verdict = evaluateDiscoveryPath(cfg, op.exePath, op.cwd, op.port);
+				if (verdict == PathVerdict.excluded)
+					continue;
+				if (verdict == PathVerdict.included)
+				{
+					adoptObservedLocked(op, cfg);
+					activePids[op.pid] = true;
+					activePorts[op.port] = true;
+					continue;
+				}
+
+				// Unknown folder outside known no-fly zones and outside included paths.
+				if (bootMs > 0 && cfg.bootGraceSec > 0 && op.processStartEpochMs > 0
+						&& op.processStartEpochMs <= bootMs + cast(long) cfg.bootGraceSec * 1000)
+					continue;
+
+				import std.string : toLower;
+
+				auto id = op.cwd.toLower ~ "|" ~ op.exeName.toLower;
+				if (id in dismissedDiscoveryIds)
+					continue;
+				bool already;
+				foreach (ref pd; pendingDiscoveries)
+					if (pd.id == id)
+					{
+						pd.pid = op.pid;
+						pd.port = op.port;
+						pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
+						already = true;
+						break;
+					}
+				if (already)
+					continue;
+
+				PendingDiscovery pd;
+				pd.id = id;
+				pd.pid = op.pid;
+				pd.processCreateTime = op.processCreateTime;
+				pd.port = op.port;
+				pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
+				pd.exePath = op.exePath;
+				pd.exeName = op.exeName;
+				pd.cwd = op.cwd;
+				pd.command = op.command.dup;
+				pd.commandLine = op.commandLine;
+				pd.pathSegments = splitPathSegments(op.cwd);
+				pd.detectedAt = now;
+				pendingDiscoveries ~= pd;
+				pendingChanged = true;
+				emitLocked("discovery.pending", null, pd.toJson());
+			}
+
+			if (pendingChanged)
+				emitLocked("discovery.updated", null);
+			if (dirty)
+				saveLocked();
+		}
+	}
+
+	/// Apply the user's Include / Exclude / Dismiss decision from the folder-prefix dialog.
+	JSONValue decideDiscovery(string id, string action, string pathPrefix)
+	{
+		synchronized (mtx)
+		{
+			if (action == "dismiss")
+			{
+				if (id.length)
+					dismissedDiscoveryIds[id] = true;
+				PendingDiscovery[] kept;
+				foreach (pd; pendingDiscoveries)
+					if (pd.id != id)
+						kept ~= pd;
+				pendingDiscoveries = kept;
+				emitLocked("discovery.updated", null);
+				return discoveryStateLocked();
+			}
+
+			if (action != "include" && action != "exclude")
+				throw new RpcError(ErrCode.invalidParams, "action must be include, exclude, or dismiss");
+			if (!pathPrefix.length)
+				throw new RpcError(ErrCode.invalidParams, "pathPrefix is required for " ~ action);
+
+			upsertUserDiscoveryRule(dir_, action, pathPrefix);
+			auto cfg = loadDiscoveryConfig(dir_);
+
+			PendingDiscovery[] remaining;
+			foreach (pd; pendingDiscoveries)
+			{
+				auto v = evaluateDiscoveryPath(cfg, pd.exePath, pd.cwd, pd.port);
+				if (v == PathVerdict.included)
+				{
+					ObservedProcess op;
+					op.pid = pd.pid;
+					op.processCreateTime = pd.processCreateTime;
+					op.processStartEpochMs = pd.detectedAt;
+					op.port = pd.port;
+					op.exePath = pd.exePath;
+					op.exeName = pd.exeName;
+					op.cwd = pd.cwd;
+					op.command = pd.command.dup;
+					op.commandLine = pd.commandLine;
+					adoptObservedLocked(op, cfg);
+				}
+				else if (v == PathVerdict.unknown && pd.id != id)
+				{
+					remaining ~= pd;
+				}
+			}
+			pendingDiscoveries = remaining;
+			emitLocked("discovery.updated", null);
+			saveLocked();
+			return discoveryStateLocked();
+		}
+	}
+
+	/// Remove a persisted user discovery path rule.
+	JSONValue removeDiscoveryRule(string pathPrefix)
+	{
+		synchronized (mtx)
+		{
+			if (!pathPrefix.length)
+				throw new RpcError(ErrCode.invalidParams, "path is required");
+			removeUserDiscoveryRule(dir_, pathPrefix);
+			emitLocked("discovery.updated", null);
+			return discoveryStateLocked();
+		}
+	}
+
+	/// Take over an externally observed card: stop the external process and re-launch it under Rundock management.
+	JSONValue takeover(string ref_, const Actor a)
+	{
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (!c.command.length)
+				throw new RpcError(ErrCode.domain, c.shortId ~ " has no captured command to take over");
+			if (c.live)
+				stopLocked(c, "taken over by Rundock");
+			c.observed = false;
+			touch(c, a, false);
+			spawnLocked(c);
+			saveLocked();
+			return toJson(c);
+		}
+	}
+
+	/// Stop every live process (engine shutdown with --stop-cards). Cards are kept as `stopped`.
 	void stopAll(string reason)
 	{
 		synchronized (mtx)
@@ -1658,6 +2009,13 @@ final class Registry
 					stopLocked(c, reason);
 			saveLocked();
 		}
+	}
+
+	/// Persist current registry state without stopping live detached processes (normal engine exit/restart).
+	void saveSnapshot()
+	{
+		synchronized (mtx)
+			saveLocked();
 	}
 }
 

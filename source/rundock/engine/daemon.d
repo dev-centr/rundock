@@ -20,6 +20,7 @@ import rundock.engine.registry : Registry;
 import rundock.engine.rpc : Dispatcher, EngineInfo;
 
 private shared bool stopRequested;
+private shared bool stopCardsRequested;
 
 private void log(string dir, string msg)
 {
@@ -59,7 +60,11 @@ int runEngine()
 	info.exePath = thisExePath();
 	info.startedAt = nowMs();
 	auto d = new Dispatcher(reg, info);
-	d.onStop = () { atomicStore(stopRequested, true); };
+	d.onStop = (bool stopCards) {
+		if (stopCards)
+			atomicStore(stopCardsRequested, true);
+		atomicStore(stopRequested, true);
+	};
 
 	try
 		startIpc(info.pipe, d);
@@ -93,6 +98,7 @@ int runEngine()
 	write(lockPath, lock.toPrettyString() ~ "\n");
 	log(dir, "engine started pid " ~ info.pid.to!string ~ " pipe " ~ info.pipe ~ " http " ~ info.httpPort.to!string);
 
+	auto discoveryEnabled = environment.get("RUNDOCK_DISCOVERY", "1") != "0";
 	auto idleSince = MonoTime.currTime;
 	long ticks;
 	while (!atomicLoad(stopRequested))
@@ -101,8 +107,11 @@ int runEngine()
 		try
 		{
 			reg.tick();
-			if (++ticks % 10 == 0)
+			++ticks;
+			if (ticks % 10 == 0)
 				reg.refreshStale();
+			if (discoveryEnabled && (ticks == 2 || ticks % 6 == 0))
+				reg.pollDiscovery();
 		}
 		catch (Exception e)
 			log(dir, "tick: " ~ e.msg);
@@ -118,7 +127,10 @@ int runEngine()
 		}
 	}
 	Thread.sleep(200.msecs); // let the engine.stop reply flush
-	reg.stopAll("engine stopped");
+	if (atomicLoad(stopCardsRequested))
+		reg.stopAll("engine stopped");
+	else
+		reg.saveSnapshot();
 	try
 		remove(lockPath);
 	catch (Exception)

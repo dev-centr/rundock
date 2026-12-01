@@ -1,0 +1,121 @@
+// Declarative process-discovery heuristic profile for Rundock (SDLang).
+// User Include/Exclude decisions are saved to <stateDir>/discovery-rules.sdl
+// and additional custom profiles can be placed in <stateDir>/profiles/*.sdl.
+// Longest matching path prefix wins between includePath and excludePath.
+
+discoverySettings {
+    pollIntervalSec 3
+    // Processes started within this many seconds of OS boot outside an explicit
+    // includePath are treated as OS/startup services and silently skipped.
+    bootGraceSec 90
+    // Ignore high OS ephemeral client ports and reserved system ports.
+    minPort 80
+    maxPort 65535
+}
+
+// Known non-dev system and application folders ("no-fly zones").
+// %ENVVAR% tokens are expanded at runtime; never hardcode usernames.
+excludePaths {
+    path "%WINDIR%"
+    path "%ProgramFiles%"
+    path "%ProgramFiles(x86)%"
+    path "%ProgramData%"
+    path "%LOCALAPPDATA%\\Programs"
+    path "%LOCALAPPDATA%\\Microsoft"
+    path "%LOCALAPPDATA%\\Rundock"
+    path "%LOCALAPPDATA%\\DevCentr"
+    path "%LOCALAPPDATA%\\Temp"
+    path "%LOCALAPPDATA%\\Google"
+    path "%LOCALAPPDATA%\\Docker"
+    path "%LOCALAPPDATA%\\Packages"
+    path "%APPDATA%"
+    path "%USERPROFILE%\\.antigravity"
+    path "%USERPROFILE%\\.cursor"
+    path "%USERPROFILE%\\.vscode"
+    path "/System"
+    path "/Applications"
+    path "/Library"
+    path "/usr"
+    path "/bin"
+    path "/sbin"
+}
+
+// Known non-dev binaries that bind local ports (OS, browsers, editors, chat, infra).
+excludeExes {
+    exe "System"
+    exe "svchost.exe"
+    exe "lsass.exe"
+    exe "services.exe"
+    exe "wininit.exe"
+    exe "spoolsv.exe"
+    exe "explorer.exe"
+    exe "SearchHost.exe"
+    exe "rundock.exe"
+    exe "rundock-desktop.exe"
+    exe "msedge.exe"
+    exe "chrome.exe"
+    exe "firefox.exe"
+    exe "brave.exe"
+    exe "Code.exe"
+    exe "Cursor.exe"
+    exe "Antigravity.exe"
+    exe "WindowsTerminal.exe"
+    exe "dockerd.exe"
+    exe "com.docker.backend.exe"
+    exe "vpnkit.exe"
+    exe "wslhost.exe"
+    exe "wslservice.exe"
+    exe "vmmem"
+    exe "vmmemWSL"
+    exe "OneDrive.exe"
+    exe "Teams.exe"
+    exe "ms-teams.exe"
+    exe "Discord.exe"
+    exe "Slack.exe"
+    exe "Spotify.exe"
+    exe "Steam.exe"
+    exe "steamwebhelper.exe"
+    exe "language_server_windows_x64.exe"
+    exe "hive-watch.exe"
+    exe "wait-hub.exe"
+    exe "plan-stack.exe"
+    exe "rulesd.exe"
+    exe "helpersd.exe"
+}
+
+// Reserved Windows networking and DevCentr internal daemon ports.
+excludePorts {
+    port 135
+    port 139
+    port 445
+    port 5040
+    port 5353
+    port 5357
+    port 7680
+    port 17356
+    port 17357
+    port 17358
+    port 17360
+}
+
+// Known developer runtimes (used to infer cleaner card names when adopted).
+runtimes {
+    runtime "node" label="node"
+    runtime "pnpm" label="pnpm"
+    runtime "bun" label="bun"
+    runtime "deno" label="deno"
+    runtime "python" label="python"
+    runtime "python3" label="python"
+    runtime "uv" label="uv"
+    runtime "uvicorn" label="uvicorn"
+    runtime "dub" label="dub"
+    runtime "cargo" label="cargo"
+    runtime "go" label="go"
+    runtime "ruby" label="ruby"
+    runtime "php" label="php"
+    runtime "java" label="java"
+    runtime "dotnet" label="dotnet"
+    runtime "hugo" label="hugo"
+    runtime "caddy" label="caddy"
+    runtime "nginx" label="nginx"
+}

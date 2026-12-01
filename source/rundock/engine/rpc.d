@@ -24,7 +24,7 @@ final class Dispatcher
 {
 	Registry reg;
 	EngineInfo info;
-	void delegate() onStop;
+	void delegate(bool stopCards) onStop;
 
 	this(Registry reg, EngineInfo info)
 	{
@@ -64,10 +64,12 @@ final class Dispatcher
 			r["seq"] = reg.currentSeq();
 			return r;
 		case "engine.stop":
+			auto sc = getBool(params, "stopCards");
 			if (onStop !is null)
-				onStop();
+				onStop(sc);
 			JSONValue r = JSONValue.emptyObject;
 			r["stopping"] = true;
+			r["stopCards"] = sc;
 			return r;
 		case "state.get":
 			if (getBool(params, "refresh"))
@@ -102,6 +104,14 @@ final class Dispatcher
 			return reg.archive(card);
 		case "cards.unarchive":
 			return reg.unarchive(card);
+		case "cards.takeover":
+			return reg.takeover(card, actorOf(params, via));
+		case "discovery.state":
+			return reg.discoveryState();
+		case "discovery.decide":
+			return reg.decideDiscovery(getStr(params, "id"), getStr(params, "action"), getStr(params, "pathPrefix"));
+		case "discovery.removeRule":
+			return reg.removeDiscoveryRule(getStr(params, "path"));
 		case "cards.destroy":
 			return reg.destroy(card, getBool(params, "confirm"));
 		case "sub.subscribe":

@@ -100,6 +100,8 @@ string[2] route(string method, string path)
 			return ["indicators.get", ""];
 		if (rest == ["engine"])
 			return ["engine.info", ""];
+		if (rest == ["discovery"])
+			return ["discovery.state", ""];
 		if (rest == ["events"])
 			return ["events.sse", ""];
 		if (rest == ["theme", "output.css"])
@@ -122,6 +124,10 @@ string[2] route(string method, string path)
 			return ["sub.heartbeat", ""];
 		if (rest == ["poll"])
 			return ["poll", ""];
+		if (rest == ["discovery", "decide"])
+			return ["discovery.decide", ""];
+		if (rest == ["discovery", "rules", "remove"])
+			return ["discovery.removeRule", ""];
 		if (rest.length >= 3 && rest[0] == "cards")
 		{
 			auto action = rest[2 .. $].join("/");
@@ -133,6 +139,7 @@ string[2] route(string method, string path)
 			case "rerun":
 			case "archive":
 			case "unarchive":
+			case "takeover":
 			case "destroy":
 				return ["cards." ~ action, rest[1]];
 			case "subscribe":
@@ -175,6 +182,11 @@ final class HttpApi
 		listener = new TcpSocket;
 		version (Windows)
 		{
+			import core.sys.windows.winbase : SetHandleInformation;
+			import core.sys.windows.windef : HANDLE;
+
+			// Prevent child processes from inheriting the engine's listening socket.
+			SetHandleInformation(cast(HANDLE) listener.handle, 1 /*HANDLE_FLAG_INHERIT*/, 0);
 			// Exclusive use so a second engine cannot silently share the port.
 			enum SO_EXCLUSIVEADDRUSE = ~4;
 			int one = 1;
@@ -384,4 +396,8 @@ unittest
 	assert(route("GET", "/v1/cards/run%201/context") == ["card.context", "run 1"]);
 	assert(route("POST", "/v1/cards/run-1/archive") == ["cards.archive", "run-1"]);
 	assert(route("POST", "/v1/cards/run-1/unarchive") == ["cards.unarchive", "run-1"]);
+	assert(route("POST", "/v1/cards/server-1/takeover") == ["cards.takeover", "server-1"]);
+	assert(route("GET", "/v1/discovery") == ["discovery.state", ""]);
+	assert(route("POST", "/v1/discovery/decide") == ["discovery.decide", ""]);
+	assert(route("POST", "/v1/discovery/rules/remove") == ["discovery.removeRule", ""]);
 }

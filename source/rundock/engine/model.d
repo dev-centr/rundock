@@ -141,6 +141,10 @@ final class Card
 	bool archiveOnExit;
 	bool archived;
 	long archivedAt;
+	bool observed; /// true when adopted from an externally launched process
+	string exePath; /// executable image path (for observed/adopted processes)
+	ulong processCreateTime; /// Win32 FILETIME creation stamp for safe PID re-attachment
+	string jobName; /// Win32 named Job Object for surviving engine restarts
 	Initiator initiator;
 	Subscriber[] subscribers;
 	string status = "stopped"; /// starting | running | frozen | stopped | exited | succeeded | failed
@@ -517,6 +521,13 @@ JSONValue toJson(const Card c, long now = 0)
 	o["archiveOnExit"] = c.archiveOnExit;
 	o["archived"] = c.archived;
 	o["archivedAt"] = iso(c.archivedAt);
+	o["observed"] = c.observed;
+	if (c.exePath.length)
+		o["exePath"] = c.exePath;
+	if (c.processCreateTime)
+		o["processCreateTime"] = cast(long) c.processCreateTime;
+	if (c.jobName.length)
+		o["jobName"] = c.jobName;
 	o["initiator"] = toJson(c.initiator);
 	JSONValue[] subs;
 	foreach (s; c.subscribers)
@@ -579,6 +590,10 @@ Card cardFromJson(const JSONValue j)
 	c.archiveOnExit = getBool(j, "archiveOnExit");
 	c.archived = getBool(j, "archived");
 	c.archivedAt = parseIso(getStr(j, "archivedAt"));
+	c.observed = getBool(j, "observed");
+	c.exePath = getStr(j, "exePath");
+	c.processCreateTime = cast(ulong) getLong(j, "processCreateTime");
+	c.jobName = getStr(j, "jobName");
 	if (auto i = "initiator" in j.object)
 		c.initiator = initiatorFromJson(*i);
 	if (auto s = "subscribers" in j.object)

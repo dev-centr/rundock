@@ -1,8 +1,9 @@
 /// Process launching with whole-tree control.
 ///
-/// Windows: every card's process runs in its own Job Object with
-/// JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, created suspended and assigned before it
-/// runs, so `pnpm -> node -> esbuild` chains cannot escape and stop together.
+/// Windows: every card's process runs in its own named Job Object
+/// (`Local\Rundock-...`), created suspended and assigned before it runs, so
+/// `pnpm -> node -> esbuild` chains cannot escape and stop together, while
+/// surviving engine restarts and re-attaching on startup.
 /// POSIX: every card's process leads its own session / process group.
 module rundock.engine.proc;
 
@@ -14,13 +15,18 @@ struct LaunchSpec
 	string[string] env; /// added to (and overriding) the engine's environment
 	string logPath; /// stdout + stderr are appended here
 	bool gui; /// show a window (GUI sessions)
+	string jobName; /// optional named Job Object (Windows) for re-attachment across engine restarts
 }
 
-/// A launched process tree.
+/// A launched (or re-attached / observed) process tree.
 interface ProcHandle
 {
 	/// Root process id.
 	int pid();
+	/// Kernel process creation timestamp (Win32 FILETIME 100ns ticks; 0 if unavailable).
+	ulong createTime();
+	/// Named Job Object handle name (Windows) for re-attachment after engine restarts.
+	string jobName();
 	/// Poll: true while the root process is running.
 	bool alive();
 	/// Exit code once `alive()` returned false.
@@ -37,6 +43,9 @@ interface ProcHandle
 interface Launcher
 {
 	ProcHandle launch(LaunchSpec spec);
+	/// Re-attach to an already-running process (after engine restart or external discovery).
+	/// Returns null when the process no longer exists or its creation time does not match.
+	ProcHandle reattach(int pid, ulong expectedCreateTime = 0, string jobName = "");
 }
 
 /// Thrown when a launch fails.
@@ -73,12 +82,15 @@ string[string] mergedEnv(const string[string] extra)
 version (Windows)
 {
 	import core.sys.windows.windef;
-	import core.sys.windows.winbase : CreateProcessW, CloseHandle, ResumeThread, WaitForSingleObject,
-		GetExitCodeProcess, OpenProcess, CreateFileW, AssignProcessToJobObject, CreateJobObjectW,
-		TerminateJobObject, GetLastError, STARTUPINFOW, PROCESS_INFORMATION,
-		GetModuleHandleA, GetProcAddress, INVALID_HANDLE_VALUE;
+	import core.sys.windows.winbase : CreateProcessW, CloseHandle, FILETIME, ResumeThread,
+		WaitForSingleObject, GetExitCodeProcess, GetProcessTimes, OpenProcess, CreateFileW,
+		AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject, TerminateProcess,
+		GetLastError, STARTUPINFOW, PROCESS_INFORMATION, GetModuleHandleA, GetProcAddress,
+		INVALID_HANDLE_VALUE;
 	import core.sys.windows.winnt : JOBOBJECT_EXTENDED_LIMIT_INFORMATION, GENERIC_READ, SECURITY_ATTRIBUTES,
-		FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE, FILE_ATTRIBUTE_NORMAL;
+		FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE, FILE_ATTRIBUTE_NORMAL, SYNCHRONIZE;
+	import core.sys.windows.tlhelp32 : CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
+		PROCESSENTRY32W, TH32CS_SNAPPROCESS;
 	import std.utf : toUTF16z, toUTF16;
 
 	private enum : DWORD
@@ -87,23 +99,92 @@ version (Windows)
 		CREATE_NEW_PROCESS_GROUP_ = 0x00000200,
 		CREATE_UNICODE_ENVIRONMENT_ = 0x00000400,
 		CREATE_NO_WINDOW_ = 0x08000000,
+		EXTENDED_STARTUPINFO_PRESENT_ = 0x00080000,
 		STARTF_USESTDHANDLES_ = 0x00000100,
 		FILE_APPEND_DATA_ = 0x0004,
 		OPEN_ALWAYS_ = 4,
 		OPEN_EXISTING_ = 3,
-		JOB_KILL_ON_CLOSE_ = 0x00002000,
 		JOB_INFO_BASIC_PID_LIST_ = 3,
 		JOB_INFO_EXTENDED_LIMIT_ = 9,
+		JOB_OBJECT_ALL_ACCESS_ = 0x1F001F,
+		PROCESS_TERMINATE_ = 0x0001,
 		PROCESS_SUSPEND_RESUME_ = 0x0800,
 		PROCESS_QUERY_INFORMATION_ = 0x0400,
+		PROCESS_QUERY_LIMITED_INFORMATION_ = 0x1000,
 		PROCESS_SET_QUOTA_ = 0x0100,
 		WAIT_OBJECT_0_ = 0,
+	}
+
+	private enum size_t PROC_THREAD_ATTRIBUTE_HANDLE_LIST_ = 0x00020002;
+
+	private struct STARTUPINFOEXW_
+	{
+		STARTUPINFOW StartupInfo;
+		void* lpAttributeList;
 	}
 
 	private extern (Windows) nothrow @nogc
 	{
 		BOOL SetInformationJobObject(HANDLE hJob, int infoClass, void* info, DWORD len);
 		BOOL QueryInformationJobObject(HANDLE hJob, int infoClass, void* info, DWORD len, DWORD* retLen);
+		HANDLE OpenJobObjectW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCWSTR lpName);
+		BOOL InitializeProcThreadAttributeList(void* lpAttributeList, DWORD dwAttributeCount,
+			DWORD dwFlags, size_t* lpSize);
+		BOOL UpdateProcThreadAttribute(void* lpAttributeList, DWORD dwFlags, size_t Attribute,
+			void* lpValue, size_t cbSize, void* lpPreviousValue, size_t* lpReturnSize);
+		void DeleteProcThreadAttributeList(void* lpAttributeList);
+	}
+
+	/// Process creation time as 64-bit Win32 FILETIME ticks, or 0 on failure.
+	ulong winProcessCreateTime(HANDLE hProc) nothrow @nogc
+	{
+		if (hProc is null || hProc == INVALID_HANDLE_VALUE)
+			return 0;
+		FILETIME c, e, k, u;
+		if (!GetProcessTimes(hProc, &c, &e, &k, &u))
+			return 0;
+		return (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
+	}
+
+	/// Collect `rootPid` and all its current descendants via Toolhelp32 snapshot.
+	private uint[] collectProcessTreePids(DWORD rootPid) nothrow
+	{
+		uint[] result = [rootPid];
+		auto snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+		if (snap == INVALID_HANDLE_VALUE)
+			return result;
+		scope (exit)
+			CloseHandle(snap);
+
+		struct Edge { DWORD pid; DWORD ppid; }
+		Edge[] edges;
+		PROCESSENTRY32W pe;
+		pe.dwSize = PROCESSENTRY32W.sizeof;
+		if (Process32FirstW(snap, &pe))
+		{
+			do
+			{
+				edges ~= Edge(pe.th32ProcessID, pe.th32ParentProcessID);
+			}
+			while (Process32NextW(snap, &pe));
+		}
+
+		bool[uint] seen;
+		seen[rootPid] = true;
+		size_t cursor = 0;
+		while (cursor < result.length)
+		{
+			auto parent = result[cursor++];
+			foreach (ed; edges)
+			{
+				if (ed.ppid == parent && ed.pid !in seen)
+				{
+					seen[ed.pid] = true;
+					result ~= ed.pid;
+				}
+			}
+		}
+		return result;
 	}
 
 	private alias NtProcFn = extern (Windows) int function(HANDLE) nothrow @nogc;
@@ -224,65 +305,154 @@ version (Windows)
 				if (hNul != INVALID_HANDLE_VALUE)
 					CloseHandle(hNul);
 
-			STARTUPINFOW si;
-			si.cb = STARTUPINFOW.sizeof;
-			si.dwFlags = STARTF_USESTDHANDLES_;
-			si.hStdInput = hNul;
-			si.hStdOutput = hLog;
-			si.hStdError = hLog;
+			STARTUPINFOEXW_ siEx;
+			siEx.StartupInfo.cb = STARTUPINFOEXW_.sizeof;
+			siEx.StartupInfo.dwFlags = STARTF_USESTDHANDLES_;
+			siEx.StartupInfo.hStdInput = hNul;
+			siEx.StartupInfo.hStdOutput = hLog;
+			siEx.StartupInfo.hStdError = hLog;
+
+			// Restrict handle inheritance strictly to [hLog, hNul] so detached child processes
+			// never inherit the engine's listening HTTP socket or named pipe handles.
+			HANDLE[2] inheritHandles;
+			size_t inheritCount = 0;
+			inheritHandles[inheritCount++] = hLog;
+			if (hNul !is null && hNul != INVALID_HANDLE_VALUE && hNul != hLog)
+				inheritHandles[inheritCount++] = hNul;
+
+			ubyte[] attrBuf;
+			bool hasAttrList;
+			size_t attrSize = 0;
+			InitializeProcThreadAttributeList(null, 1, 0, &attrSize);
+			if (attrSize > 0)
+			{
+				attrBuf = new ubyte[attrSize];
+				if (InitializeProcThreadAttributeList(attrBuf.ptr, 1, 0, &attrSize)
+						&& UpdateProcThreadAttribute(attrBuf.ptr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST_,
+							inheritHandles.ptr, inheritCount * HANDLE.sizeof, null, null))
+				{
+					siEx.lpAttributeList = attrBuf.ptr;
+					hasAttrList = true;
+				}
+			}
+			scope (exit)
+				if (hasAttrList)
+					DeleteProcThreadAttributeList(attrBuf.ptr);
 
 			auto line = commandLineFor(spec.argv);
 			wchar[] cmdW = toUTF16(line).dup ~ '\0';
 			auto env = envBlock(mergedEnv(spec.env));
 			DWORD flags = CREATE_SUSPENDED_ | CREATE_UNICODE_ENVIRONMENT_ | CREATE_NEW_PROCESS_GROUP_;
+			if (hasAttrList)
+				flags |= EXTENDED_STARTUPINFO_PRESENT_;
+			else
+				siEx.StartupInfo.cb = STARTUPINFOW.sizeof;
 			if (!spec.gui)
 				flags |= CREATE_NO_WINDOW_;
 			PROCESS_INFORMATION pi;
 			auto cwdW = spec.cwd.length ? spec.cwd.toUTF16z : null;
-			if (!CreateProcessW(null, cmdW.ptr, null, null, TRUE, flags, env.ptr, cwdW, &si, &pi))
+			if (!CreateProcessW(null, cmdW.ptr, null, null, TRUE, flags, env.ptr, cwdW, &siEx.StartupInfo, &pi))
 			{
 				import std.conv : to;
 
 				throw new LaunchException("cannot start `" ~ line ~ "` (Windows error "
 					~ GetLastError().to!string ~ ")");
 			}
-			auto job = CreateJobObjectW(null, null);
+			import std.conv : to;
+
+			string jName = spec.jobName.length
+				? spec.jobName
+				: ("Local\\Rundock-Job-" ~ pi.dwProcessId.to!string);
+			// Named Job Object WITHOUT KILL_ON_JOB_CLOSE so spawned processes survive
+			// engine restarts/crashes and can be re-attached on startup via OpenJobObjectW.
+			auto job = CreateJobObjectW(null, jName.toUTF16z);
 			if (job !is null)
 			{
-				JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
-				info.BasicLimitInformation.LimitFlags = JOB_KILL_ON_CLOSE_;
-				SetInformationJobObject(job, JOB_INFO_EXTENDED_LIMIT_, &info, cast(DWORD) info.sizeof);
 				if (!AssignProcessToJobObject(job, pi.hProcess))
 				{
 					CloseHandle(job);
 					job = null;
+					jName = "";
 				}
 			}
+			else
+				jName = "";
+			auto created = winProcessCreateTime(pi.hProcess);
 			ResumeThread(pi.hThread);
 			CloseHandle(pi.hThread);
-			return new WinProc(pi.hProcess, job, pi.dwProcessId);
+			return new WinProc(pi.hProcess, job, pi.dwProcessId, created, jName);
+		}
+
+		ProcHandle reattach(int pid, ulong expectedCreateTime = 0, string jobName = "")
+		{
+			if (pid <= 0)
+				return null;
+			auto hProc = OpenProcess(
+				SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION_ | PROCESS_TERMINATE_ | PROCESS_SUSPEND_RESUME_,
+				FALSE, cast(DWORD) pid);
+			if (hProc is null)
+			{
+				// Fallback to query-only if terminate/suspend rights are restricted.
+				hProc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION_, FALSE, cast(DWORD) pid);
+				if (hProc is null)
+					return null;
+			}
+			if (WaitForSingleObject(hProc, 0) == WAIT_OBJECT_0_)
+			{
+				CloseHandle(hProc);
+				return null;
+			}
+			auto actualCreate = winProcessCreateTime(hProc);
+			if (expectedCreateTime != 0 && actualCreate != 0 && actualCreate != expectedCreateTime)
+			{
+				CloseHandle(hProc);
+				return null;
+			}
+			HANDLE hJob = null;
+			string keptJob = "";
+			if (jobName.length)
+			{
+				hJob = OpenJobObjectW(JOB_OBJECT_ALL_ACCESS_, FALSE, jobName.toUTF16z);
+				if (hJob !is null)
+					keptJob = jobName;
+			}
+			return new WinProc(hProc, hJob, cast(DWORD) pid, actualCreate, keptJob);
 		}
 	}
 
-	/// A process tree inside a Job Object.
+	/// A process tree inside a named Job Object (or a re-attached/observed tree).
 	final class WinProc : ProcHandle
 	{
 		private HANDLE hProc;
 		private HANDLE hJob;
 		private DWORD pid_;
+		private ulong createTime_;
+		private string jobName_;
 		private int code_ = -1;
 		private bool done;
 
-		this(HANDLE p, HANDLE j, DWORD id)
+		this(HANDLE p, HANDLE j, DWORD id, ulong created = 0, string jName = "")
 		{
 			hProc = p;
 			hJob = j;
 			pid_ = id;
+			createTime_ = created;
+			jobName_ = jName;
 		}
 
 		int pid()
 		{
 			return cast(int) pid_;
+		}
+
+		ulong createTime()
+		{
+			return createTime_;
+		}
+
+		string jobName()
+		{
+			return jobName_;
 		}
 
 		bool alive()
@@ -314,8 +484,18 @@ version (Windows)
 				TerminateJobObject(hJob, 1);
 			else
 			{
-				import core.sys.windows.winbase : TerminateProcess;
-
+				// Kill descendants + root when stopping an observed/un-jobbed process tree.
+				foreach (id; collectProcessTreePids(pid_))
+				{
+					if (id == pid_)
+						continue;
+					auto ch = OpenProcess(PROCESS_TERMINATE_, FALSE, id);
+					if (ch !is null)
+					{
+						TerminateProcess(ch, 1);
+						CloseHandle(ch);
+					}
+				}
 				TerminateProcess(hProc, 1);
 			}
 			WaitForSingleObject(hProc, 5000);
@@ -327,10 +507,10 @@ version (Windows)
 			enum maxIds = 1024;
 			auto buf = new size_t[2 + maxIds];
 			if (hJob is null)
-				return [pid_];
+				return collectProcessTreePids(pid_);
 			if (!QueryInformationJobObject(hJob, JOB_INFO_BASIC_PID_LIST_, buf.ptr,
 					cast(DWORD)(buf.length * size_t.sizeof), null))
-				return [pid_];
+				return collectProcessTreePids(pid_);
 			// struct { DWORD assigned; DWORD inList; ULONG_PTR ids[]; }
 			auto counts = cast(uint*) buf.ptr;
 			auto n = counts[1];
@@ -408,6 +588,51 @@ else version (Posix)
 			catch (Exception e)
 				throw new LaunchException("cannot start `" ~ spec.argv[0] ~ "`: " ~ e.msg);
 		}
+
+		ProcHandle reattach(int pid, ulong expectedCreateTime = 0, string jobName = "")
+		{
+			if (pid <= 0 || kill(pid, 0) != 0)
+				return null;
+			return new PosixDetachedProc(pid);
+		}
+	}
+
+	/// A re-attached POSIX process group (not a direct child of this engine process).
+	final class PosixDetachedProc : ProcHandle
+	{
+		private int pid_;
+		private bool done;
+
+		this(int pid) { pid_ = pid; }
+		int pid() { return pid_; }
+		ulong createTime() { return 0; }
+		string jobName() { return ""; }
+		bool alive()
+		{
+			if (done) return false;
+			if (kill(pid_, 0) != 0) { done = true; return false; }
+			return true;
+		}
+		int exitCode() { return 0; }
+		void stop()
+		{
+			import core.thread : Thread;
+			import core.time : msecs;
+			if (done) return;
+			kill(-pid_, SIGCONT_);
+			kill(-pid_, SIGTERM_);
+			kill(pid_, SIGTERM_);
+			foreach (i; 0 .. 20)
+			{
+				if (!alive()) return;
+				Thread.sleep(100.msecs);
+			}
+			kill(-pid_, SIGKILL_);
+			kill(pid_, SIGKILL_);
+			done = true;
+		}
+		bool suspend() { return kill(-pid_, SIGSTOP_) == 0 || kill(pid_, SIGSTOP_) == 0; }
+		bool resume() { return kill(-pid_, SIGCONT_) == 0 || kill(pid_, SIGCONT_) == 0; }
 	}
 
 	/// A process group led by the launched process.
@@ -425,6 +650,16 @@ else version (Posix)
 		int pid()
 		{
 			return p.processID;
+		}
+
+		ulong createTime()
+		{
+			return 0;
+		}
+
+		string jobName()
+		{
+			return "";
 		}
 
 		bool alive()

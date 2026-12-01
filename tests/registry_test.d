@@ -16,18 +16,31 @@ import rundock.engine.registry;
 final class FakeProc : ProcHandle
 {
 	int id;
+	ulong created = 123456;
+	string job;
 	bool running = true;
 	bool suspended;
 	int code;
 
-	this(int id)
+	this(int id, string job = "")
 	{
 		this.id = id;
+		this.job = job;
 	}
 
 	int pid()
 	{
 		return id;
+	}
+
+	ulong createTime()
+	{
+		return created;
+	}
+
+	string jobName()
+	{
+		return job;
 	}
 
 	bool alive()
@@ -66,9 +79,17 @@ final class FakeLauncher : Launcher
 
 	ProcHandle launch(LaunchSpec spec)
 	{
-		auto p = new FakeProc(next++);
+		auto p = new FakeProc(next++, spec.jobName);
 		launched ~= p;
 		return p;
+	}
+
+	ProcHandle reattach(int pid, ulong expectedCreateTime = 0, string jobName = "")
+	{
+		foreach (p; launched)
+			if (p.id == pid && p.running && (expectedCreateTime == 0 || p.created == expectedCreateTime))
+				return p;
+		return null;
 	}
 }
 
@@ -348,4 +369,92 @@ unittest
 	// Re-running an archived card unarchives it while running.
 	auto re = reg.rerun("run 1", Actor.init);
 	assert(!re["archived"].boolean && re["status"].str == "running");
+}
+
+unittest
+{
+	// Detached processes survive an engine restart and re-attach with the same PID.
+	auto dir = freshDir("reattach");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	int origPid;
+	{
+		auto reg = new Registry(dir, fl, "rundock");
+		auto r = reg.upsert(serverSpec("main"), agent("A"));
+		origPid = cast(int) r["card"]["pid"].integer;
+		assert(origPid > 0);
+		reg.saveSnapshot();
+	}
+	auto reg2 = new Registry(dir, fl, "rundock");
+	auto c = reg2.card("server 1");
+	assert(c["status"].str == "starting", "re-attached card stays live");
+	assert(cast(int) c["pid"].integer == origPid, "re-attached card keeps its PID");
+	reg2.stop("server 1");
+	assert(!fl.launched[0].running, "stopping a re-attached card terminates the original handle");
+}
+
+unittest
+{
+	// Profile-driven discovery queues unknown folders, persists user Include/Exclude rules,
+	// adopts included processes as observed cards, and supports 1-click takeover.
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	// Seed a FakeProc handle so reattach succeeds for the externally observed PID.
+	auto extProc = new FakeProc(42424);
+	extProc.created = 987_654_321UL;
+	fl.launched ~= extProc;
+
+	ObservedProcess op;
+	op.pid = 42424;
+	op.processCreateTime = 987_654_321UL;
+	op.processStartEpochMs = 500_000;
+	op.port = 4321;
+	op.exePath = "C:/Program Files/nodejs/node.exe";
+	op.exeName = "node.exe";
+	op.cwd = "Z:/custom-sandbox/apps/demo-api";
+	op.command = ["node", "server.js"];
+	op.commandLine = "node server.js";
+
+	// Boot-grace window suppresses unknown locations started during boot grace.
+	reg.processDiscoveredProcesses([op], 480_000);
+	assert(reg.discoveryState()["pending"].array.length == 0, "boot grace should suppress unknown");
+
+	// Outside boot grace, unknown location enters pending queue with split path segments.
+	reg.processDiscoveredProcesses([op], 100_000);
+	auto ds = reg.discoveryState();
+	assert(ds["pending"].array.length == 1);
+	auto pidId = ds["pending"][0]["id"].str;
+	assert(ds["pending"][0]["pathSegments"].array.length == 4);
+
+	// User chooses Include on prefix Z:/custom-sandbox/apps -> adopts observed card & persists rule.
+	auto afterInc = reg.decideDiscovery(pidId, "include", "Z:/custom-sandbox/apps");
+	assert(afterInc["pending"].array.length == 0);
+	assert(afterInc["userRules"].array.length == 1);
+	assert(afterInc["userRules"][0]["action"].str == "include");
+
+	auto st = reg.state();
+	assert(st["cards"].array.length == 1);
+	auto card = st["cards"][0];
+	assert(card["observed"].boolean);
+	assert(cast(int) card["pid"].integer == 42424);
+	assert(cast(int) card["port"].uinteger == 4321);
+
+	// Takeover stops the external handle and launches a managed non-observed process.
+	auto taken = reg.takeover(card["id"].str, Actor.init);
+	assert(!taken["observed"].boolean);
+	assert(!extProc.running, "external process stopped during takeover");
+	assert(cast(int) taken["pid"].integer != 42424);
+
+	// Exclude rule persists and removes cleanly.
+	auto afterEx = reg.decideDiscovery("", "exclude", "Z:/custom-sandbox/ignore-me");
+	assert(afterEx["userRules"].array.length == 2);
+	auto afterRm = reg.removeDiscoveryRule("Z:/custom-sandbox/ignore-me");
+	assert(afterRm["userRules"].array.length == 1);
 }

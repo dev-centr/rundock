@@ -65,7 +65,7 @@ struct Args
 private immutable string[] boolFlags = [
 	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh",
 	"help", "raw", "no-color", "transient", "archive-on-exit", "continue-on-error",
-	"archived", "all"
+	"archived", "all", "stop-cards"
 ];
 
 /// Split `args` (after the subcommand) into options, flags, positionals, and the trailing command.
@@ -584,8 +584,14 @@ private int cmdEngine(Args a)
 			writeln("The Rundock engine is not running.");
 			return 0;
 		}
-		rd.call("engine.stop");
-		writeln("Stopping the Rundock engine. Running cards stop with it; cards and subscriber lists are kept.");
+		JSONValue ep = JSONValue.emptyObject;
+		if (a.flag("stop-cards"))
+			ep["stopCards"] = true;
+		rd.call("engine.stop", ep);
+		if (a.flag("stop-cards"))
+			writeln("Stopping the Rundock engine and all running cards; cards and subscriber lists are kept.");
+		else
+			writeln("Stopping the Rundock engine. Running cards stay alive and will re-attach when the engine restarts.");
 		return 0;
 	default:
 		throw new UsageException("engine takes run, status, or stop");
