@@ -1,0 +1,18 @@
+= WinGet packaging (`DevCentr.Rundock`)
+
+Rundock publishes both a per-user NSIS installer (`Rundock_<ver>_x64-setup.exe`) and a per-machine WiX MSI installer (`Rundock_<ver>_x64_en-US.msi`) on every `v*` GitHub release tag via link:../../.github/workflows/release.yml[`.github/workflows/release.yml`].
+Both installers bundle the release `rundock.exe` engine/CLI/MCP server and register the `rundock` command through the OpenShellOrg canonical shim directory.
+
+== One-time bootstrap in `microsoft/winget-pkgs`
+
+`vedantmgoyal9/winget-releaser` automatically opens a version-bump PR on `microsoft/winget-pkgs` for every `v*` release tag *after* the initial `DevCentr.Rundock` package exists in `microsoft/winget-pkgs`:
+
+. Tag and push the first release (for example `git tag v0.1.0 && git push origin v0.1.0`) so GitHub Actions publishes the NSIS + MSI installers and `SHA256SUMS.txt`.
+. Fill in the two SHA-256 hashes in `DevCentr.Rundock.installer.yaml` (or generate them directly with `wingetcreate new`) and submit the initial PR to `microsoft/winget-pkgs` under `manifests/d/DevCentr/Rundock/<version>/`:
++
+[source,powershell]
+----
+winget validate --manifest packaging\winget
+wingetcreate submit packaging\winget --token $env:WINGET_TOKEN
+----
+. Add a GitHub secret named `WINGET_TOKEN` (PAT with `public_repo` scope, or org-wide secret on `dev-centr`) so every subsequent `v*` tag submits to `microsoft/winget-pkgs` automatically via `.github/workflows/release.yml`.

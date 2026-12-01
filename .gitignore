@@ -32,3 +32,5 @@ desktop/src-tauri/gen/
 desktop/src-tauri/engine/
 !.github/
 !.github/**
+!packaging/
+!packaging/**
