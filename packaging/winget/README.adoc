@@ -15,4 +15,4 @@ Both installers bundle the release `rundock.exe` engine/CLI/MCP server and regis
 winget validate --manifest packaging\winget
 wingetcreate submit packaging\winget --token $env:WINGET_TOKEN
 ----
-. Add a GitHub secret named `WINGET_TOKEN` (PAT with `public_repo` scope, or org-wide secret on `dev-centr`) so every subsequent `v*` tag submits to `microsoft/winget-pkgs` automatically via `.github/workflows/release.yml`.
+. `WINGET_TOKEN` is configured at the `dev-centr` organization level and is inherited automatically by public repos (such as `dev-centr/rundock`). Every subsequent `v*` tag submits to `microsoft/winget-pkgs` automatically via `.github/workflows/release.yml`. (Note: on GitHub Free org plans, org-level secrets cannot be used by private repos; private repos need a repo-level `WINGET_TOKEN`.)
