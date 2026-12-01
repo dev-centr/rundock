@@ -67,6 +67,11 @@ command "rundock" {
             content "rundock engine status [-json]\nrundock engine stop [--stop-cards]\n\nThe engine starts on first use and exits after two minutes with no running card and no connected client. Spawned servers run detached in named Job Objects (Windows) or sessions (POSIX) so stopping or restarting the engine leaves them running and re-attaches on startup; pass --stop-cards to tear down live cards too. Local API: named pipe \\\\.\\pipe\\rundock-v1-<user> on Windows, a Unix domain socket elsewhere, and http://127.0.0.1:17360/v1/ (mutating requests need the X-Rundock-Client header). Environment overrides: RUNDOCK_STATE_DIR, RUNDOCK_PIPE, RUNDOCK_HTTP_PORT (0 turns HTTP off), RUNDOCK_WORKTREE_ROOT, RUNDOCK_DISCOVERY (0 turns process discovery off), RUNDOCK_DISCONNECT_SEC, RUNDOCK_OFFER_SEC, RUNDOCK_ENGINE_IDLE_EXIT_SEC."
         }
 
+        section "mcp" {
+            summary "Run the Model Context Protocol (MCP) server over stdio for coding agents"
+            content "rundock mcp\n\nSpeaks newline-delimited JSON-RPC 2.0 over stdin/stdout so AI coding agents (Claude Code, Cursor, Codex, Antigravity, VS Code, Gemini CLI, and peers) can dock servers, serve static folders, run CLI batteries, inspect logs, participate in push hand-offs, read the agent and .devcentr.sdl manifest guides, and validate .devcentr.sdl files. Starts the Rundock engine on demand."
+        }
+
         section "version" {
             summary "Print the version"
             content "rundock version"
