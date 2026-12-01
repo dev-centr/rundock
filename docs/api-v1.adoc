@@ -52,13 +52,14 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 |===
 | RPC method | HTTP | Purpose
 
-| `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, live card count
+| `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, stateDir, exePath, live card count
 | `engine.stop` | -- | stop the engine; running cards stop, cards are kept
 | `state.get` `{refresh?}` | `GET /v1/state[?refresh=true]` | every card plus `seq`; `refresh` re-checks run cards for staleness
 | `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting
 | `events.since` `{since, waitMs?}` | `GET /v1/events?since=N` (SSE) | events after `seq`; the pipe call long-polls up to `waitMs` (max 60000); SSE streams and honours `Last-Event-ID`
 | `card.get` `{card}` | `GET /v1/cards/{card}` | one card
 | `card.output` `{card, tail?}` | `GET /v1/cards/{card}/output?tail=N` | last lines of the card's log, plain and colorized (see <<card-output>>)
+| `card.context` `{card}` | `GET /v1/cards/{card}/context` | profile-driven stacks (`project-map`), environment links, and schema-matched settings (`uniconfig-core`) for this run
 | -- | `GET /v1/theme/output.css` | `--tok-<role>` CSS tokens for the output palette and the hover-only reveal rules
 | `cards.ensure` | `POST /v1/cards/ensure` | reuse, wake, or start; subscribes `as`
 | `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)

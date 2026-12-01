@@ -16,6 +16,7 @@ import std.string : replace, splitLines, strip;
 
 import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
+import rundock.engine.context : discoverCardContext;
 import rundock.engine.identity : probe;
 import rundock.engine.model;
 import rundock.engine.proc;
@@ -1151,6 +1152,32 @@ final class Registry
 		{
 		}
 		return r;
+	}
+
+	/// Discover profile-driven environment links and schema-matched settings for a card.
+	JSONValue cardContext(string ref_)
+	{
+		auto snap = new Card;
+		string id;
+		string key;
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			id = c.shortId;
+			key = c.key;
+			snap.kind = c.kind;
+			snap.cwd = c.cwd;
+			snap.serveDir = c.serveDir;
+			snap.worktree = c.worktree;
+			snap.command = c.command.dup;
+			foreach (k, v; c.env)
+				snap.env[k] = v;
+		}
+		auto ctx = discoverCardContext(snap, dir_);
+		auto j = ctx.toJson();
+		j["id"] = id;
+		j["key"] = key;
+		return j;
 	}
 
 	/// Number of cards with a live process.

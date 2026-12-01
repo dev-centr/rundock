@@ -108,6 +108,8 @@ string[2] route(string method, string path)
 			return ["card.get", rest[1]];
 		if (rest.length == 3 && rest[0] == "cards" && rest[2] == "output")
 			return ["card.output", rest[1]];
+		if (rest.length == 3 && rest[0] == "cards" && rest[2] == "context")
+			return ["card.context", rest[1]];
 		return ["", ""];
 	}
 	if (method == "POST")
@@ -367,4 +369,5 @@ unittest
 	assert(route("GET", "/v1/events") == ["events.sse", ""]);
 	assert(route("GET", "/v1/theme/output.css") == ["theme.css", ""]);
 	assert(route("GET", "/v1/cards/run%201/output") == ["card.output", "run 1"]);
+	assert(route("GET", "/v1/cards/run%201/context") == ["card.context", "run 1"]);
 }

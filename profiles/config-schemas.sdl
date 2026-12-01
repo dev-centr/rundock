@@ -1,0 +1,311 @@
+// Embedded config-schema catalog in uniconfig-core SDLang format.
+// User-registered catalogs from UniConfig's catalog-index.sdl are merged on top.
+
+profile "devcentr-manifest" {
+    title "DevCentr / Rundock manifest"
+    glob ".devcentr.sdl"
+    format "sdlang"
+    schema "devcentr.schema.json"
+    description "Project and Rundock card configuration"
+}
+
+profile "package-json" {
+    title "package.json"
+    glob "package.json"
+    format "json"
+    schema "package.schema.json"
+    description "Node.js package manifest and scripts"
+}
+
+profile "pnpm-workspace" {
+    title "pnpm workspace"
+    glob "pnpm-workspace.yaml"
+    format "yaml"
+    schema "pnpm-workspace.schema.json"
+    description "pnpm monorepo workspace packages"
+}
+
+profile "tsconfig" {
+    title "TypeScript config"
+    glob "tsconfig.json"
+    glob "tsconfig.*.json"
+    format "json"
+    schema "tsconfig.schema.json"
+    description "TypeScript compiler options"
+}
+
+profile "vite-config" {
+    title "Vite config"
+    glob "vite.config.ts"
+    glob "vite.config.js"
+    glob "vite.config.mjs"
+    glob "vite.config.mts"
+    format "unknown"
+    schema "vite-config"
+    description "Vite dev server, plugins, and build settings"
+}
+
+profile "next-config" {
+    title "Next.js config"
+    glob "next.config.mjs"
+    glob "next.config.js"
+    glob "next.config.ts"
+    format "unknown"
+    schema "next-config"
+    description "Next.js application configuration"
+}
+
+profile "astro-config" {
+    title "Astro config"
+    glob "astro.config.mjs"
+    glob "astro.config.ts"
+    glob "astro.config.js"
+    format "unknown"
+    schema "astro-config"
+    description "Astro site and integration settings"
+}
+
+profile "svelte-config" {
+    title "Svelte config"
+    glob "svelte.config.js"
+    glob "svelte.config.ts"
+    format "unknown"
+    schema "svelte-config"
+    description "Svelte / SvelteKit configuration"
+}
+
+profile "nuxt-config" {
+    title "Nuxt config"
+    glob "nuxt.config.ts"
+    glob "nuxt.config.js"
+    format "unknown"
+    schema "nuxt-config"
+    description "Nuxt application configuration"
+}
+
+profile "tailwind-config" {
+    title "Tailwind config"
+    glob "tailwind.config.js"
+    glob "tailwind.config.ts"
+    glob "tailwind.config.cjs"
+    glob "tailwind.config.mjs"
+    format "unknown"
+    schema "tailwind-config"
+    description "Tailwind CSS theme and content configuration"
+}
+
+profile "postcss-config" {
+    title "PostCSS config"
+    glob "postcss.config.js"
+    glob "postcss.config.cjs"
+    glob "postcss.config.mjs"
+    format "unknown"
+    schema "postcss-config"
+    description "PostCSS plugin pipeline"
+}
+
+profile "ui-config" {
+    title "UI components config"
+    glob "ui.config.json"
+    glob "components.json"
+    format "json"
+    schema "components.schema.json"
+    description "solid-ui / shadcn component configuration"
+}
+
+profile "biome-config" {
+    title "Biome config"
+    glob "biome.json"
+    glob "biome.jsonc"
+    format "json"
+    schema "biome.schema.json"
+    description "Biome formatter and linter settings"
+}
+
+profile "dprint-config" {
+    title "dprint config"
+    glob "dprint.json"
+    glob "dprint.jsonc"
+    format "json"
+    schema "dprint.schema.json"
+    description "dprint code formatter configuration"
+}
+
+profile "eslint-config" {
+    title "ESLint config"
+    glob "eslint.config.js"
+    glob "eslint.config.mjs"
+    glob "eslint.config.ts"
+    glob ".eslintrc.json"
+    glob ".eslintrc.yml"
+    format "json"
+    schema "eslintrc.schema.json"
+    description "ESLint linting rules"
+}
+
+profile "prettier-config" {
+    title "Prettier config"
+    glob ".prettierrc"
+    glob ".prettierrc.json"
+    glob ".prettierrc.yml"
+    glob "prettier.config.js"
+    format "json"
+    schema "prettierrc.schema.json"
+    description "Prettier formatting rules"
+}
+
+profile "tauri-conf" {
+    title "Tauri config"
+    glob "tauri.conf.json"
+    glob "src-tauri/tauri.conf.json"
+    format "json"
+    schema "tauri.conf.schema.json"
+    description "Tauri desktop window, build, and bundler settings"
+}
+
+profile "wrangler-config" {
+    title "Wrangler config"
+    glob "wrangler.toml"
+    glob "wrangler.json"
+    glob "wrangler.jsonc"
+    format "toml"
+    schema "wrangler.schema.json"
+    description "Cloudflare Workers bindings and deployment config"
+}
+
+profile "vercel-json" {
+    title "Vercel config"
+    glob "vercel.json"
+    format "json"
+    schema "vercel.schema.json"
+    description "Vercel routes, headers, and build configuration"
+}
+
+profile "netlify-toml" {
+    title "Netlify config"
+    glob "netlify.toml"
+    format "toml"
+    schema "netlify.schema.json"
+    description "Netlify build, redirects, and functions configuration"
+}
+
+profile "pyproject-toml" {
+    title "pyproject.toml"
+    glob "pyproject.toml"
+    format "toml"
+    schema "pyproject.schema.json"
+    description "Python project metadata, dependencies, and tool settings"
+}
+
+profile "ruff-toml" {
+    title "Ruff config"
+    glob "ruff.toml"
+    glob ".ruff.toml"
+    format "toml"
+    schema "ruff.schema.json"
+    description "Ruff Python linter and formatter settings"
+}
+
+profile "pytest-ini" {
+    title "pytest config"
+    glob "pytest.ini"
+    format "ini"
+    schema "pytest.schema.json"
+    description "pytest test runner configuration"
+}
+
+profile "alembic-ini" {
+    title "Alembic config"
+    glob "alembic.ini"
+    format "ini"
+    schema "alembic.schema.json"
+    description "Alembic database migration configuration"
+}
+
+profile "dub-sdl" {
+    title "DUB recipe"
+    glob "dub.sdl"
+    format "sdlang"
+    schema "dub.schema.json"
+    description "D package and build recipe (SDLang)"
+}
+
+profile "dub-json" {
+    title "DUB recipe (JSON)"
+    glob "dub.json"
+    format "json"
+    schema "dub.schema.json"
+    description "D package and build recipe (JSON)"
+}
+
+profile "cargo-toml" {
+    title "Cargo manifest"
+    glob "Cargo.toml"
+    glob "src-tauri/Cargo.toml"
+    format "toml"
+    schema "cargo.schema.json"
+    description "Rust crate and workspace manifest"
+}
+
+profile "cargo-config" {
+    title "Cargo config"
+    glob ".cargo/config.toml"
+    format "toml"
+    schema "cargo-config.schema.json"
+    description "Cargo build and target settings"
+}
+
+profile "go-mod" {
+    title "Go module"
+    glob "go.mod"
+    format "unknown"
+    schema "go.mod"
+    description "Go module path and dependencies"
+}
+
+profile "docker-compose" {
+    title "Docker Compose"
+    glob "compose.yaml"
+    glob "compose.yml"
+    glob "docker-compose.yml"
+    glob "docker-compose.yaml"
+    format "yaml"
+    schema "compose-spec.schema.json"
+    description "Multi-container Docker service definition"
+}
+
+profile "antora-playbook" {
+    title "Antora playbook"
+    glob "antora-playbook.yml"
+    glob "antora-playbook*.yml"
+    glob "antora-playbook*.yaml"
+    format "yaml"
+    schema "antora-playbook.schema.json"
+    description "Antora documentation site playbook"
+}
+
+profile "antora-component" {
+    title "Antora component"
+    glob "antora.yml"
+    glob "docs/antora.yml"
+    format "yaml"
+    schema "antora-component.schema.json"
+    description "Antora documentation component descriptor"
+}
+
+profile "tfvars" {
+    title "Terraform variables"
+    glob "*.tfvars"
+    glob "*.tfvars.json"
+    format "hcl"
+    schema "tfvars.schema.json"
+    description "Terraform / OpenTofu variable assignments"
+}
+
+profile "editorconfig" {
+    title "EditorConfig"
+    glob ".editorconfig"
+    format "ini"
+    schema "editorconfig.schema.json"
+    description "Cross-editor indentation and encoding defaults"
+}

@@ -1,0 +1,401 @@
+// Declarative run-context profiles for Rundock Details toolbars (SDLang).
+// Inspired by DevCentr interaction-layouts: command routing, environment probes
+// (Level 2 toolbar), and schema-matched settings bindings (Level 3 toolbar).
+// Users may add override/extension *.sdl files under <stateDir>/profiles/.
+
+// ---------------------------------------------------------------------------
+// Command routing: infer target directory, explicit config, env file, mode,
+// and script delegation from the card's launch command.
+// ---------------------------------------------------------------------------
+commandProfile "pnpm" {
+    commands "pnpm" "pnpm.cmd" "pnpm.exe"
+    scriptRunner "package-json"
+    dirFlag "-C" "--dir"
+    workspaceFilterFlag "--filter" "-F"
+    activates "Node.js" "pnpm workspace"
+}
+
+commandProfile "npm" {
+    commands "npm" "npm.cmd" "npm.exe"
+    scriptRunner "package-json"
+    dirFlag "--prefix"
+    workspaceFilterFlag "-w" "--workspace"
+    activates "Node.js"
+}
+
+commandProfile "yarn" {
+    commands "yarn" "yarn.cmd" "yarn.exe"
+    scriptRunner "package-json"
+    dirFlag "--cwd"
+    activates "Node.js"
+}
+
+commandProfile "bun" {
+    commands "bun" "bun.exe"
+    scriptRunner "package-json"
+    dirFlag "--cwd"
+    envFileFlag "--env-file"
+    activates "Node.js"
+}
+
+commandProfile "node" {
+    commands "node" "node.exe" "tsx" "ts-node" "npx"
+    envFileFlag "--env-file" "--env-file-if-exists"
+    positionalScriptDir true
+    activates "Node.js"
+}
+
+commandProfile "vite" {
+    commands "vite" "vitest"
+    configFlag "-c" "--config"
+    modeFlag "-m" "--mode"
+    activates "Node.js" "Vite"
+}
+
+commandProfile "next" {
+    commands "next"
+    activates "Node.js" "Next.js" "React"
+}
+
+commandProfile "astro" {
+    commands "astro"
+    dirFlag "--root"
+    configFlag "-c" "--config"
+    activates "Node.js" "Astro"
+}
+
+commandProfile "svelte" {
+    commands "svelte-kit"
+    activates "Node.js" "Svelte" "Vite"
+}
+
+commandProfile "nuxt" {
+    commands "nuxt" "nuxi"
+    activates "Node.js" "Nuxt"
+}
+
+commandProfile "tauri" {
+    commands "tauri" "cargo-tauri"
+    configFlag "-c" "--config"
+    activates "Tauri" "Rust" "Node.js" "Vite"
+}
+
+commandProfile "wrangler" {
+    commands "wrangler"
+    configFlag "-c" "--config"
+    modeFlag "-e" "--env"
+    activates "Cloudflare Workers" "Node.js"
+}
+
+commandProfile "python" {
+    commands "python" "python3" "py" "python.exe" "python3.exe" "uvicorn" "gunicorn" "flask" "pytest"
+    envFileFlag "--env-file"
+    dirFlag "--app-dir"
+    positionalScriptDir true
+    activates "Python"
+}
+
+commandProfile "uv" {
+    commands "uv" "uv.exe"
+    dirFlag "--project" "--directory"
+    envFileFlag "--env-file"
+    activates "Python"
+}
+
+commandProfile "poetry" {
+    commands "poetry"
+    dirFlag "-C" "--directory"
+    activates "Python"
+}
+
+commandProfile "dub" {
+    commands "dub" "dub.exe"
+    dirFlag "--root"
+    activates "D"
+}
+
+commandProfile "cargo" {
+    commands "cargo" "cargo.exe"
+    manifestFileFlag "--manifest-path"
+    activates "Rust"
+}
+
+commandProfile "go" {
+    commands "go" "go.exe"
+    dirFlag "-C"
+    activates "Go"
+}
+
+commandProfile "docker" {
+    commands "docker" "docker.exe" "docker-compose" "podman" "podman-compose"
+    configFlag "-f" "--file"
+    envFileFlag "--env-file"
+    dirFlag "--project-directory"
+    activates "Docker"
+}
+
+commandProfile "antora" {
+    commands "antora"
+    positionalConfigExt ".yml" ".yaml"
+    activates "Antora"
+}
+
+// ---------------------------------------------------------------------------
+// Environment probes (Level 2 toolbar): hidden when inapplicable or not found.
+// ---------------------------------------------------------------------------
+envProfile "dotenv" {
+    title "Dotenv files"
+    kind "dotenv"
+    stacks "*"
+    glob ".env"
+    glob ".env.local"
+    glob ".env.*"
+}
+
+envProfile "direnv-and-mise" {
+    title "Shell / tool environment"
+    kind "dev-shell"
+    stacks "*"
+    glob ".envrc"
+    glob "mise.toml"
+    glob ".mise.toml"
+    glob ".tool-versions"
+}
+
+envProfile "python-venv" {
+    title "Python virtual environment"
+    kind "venv"
+    stacks "Python" "FastAPI" "Flask"
+    commands "python" "python3" "py" "uv" "pytest" "uvicorn" "flask" "poetry"
+    venvDir ".venv" marker="pyvenv.cfg"
+    venvDir "venv" marker="pyvenv.cfg"
+    venvDir ".conda" marker="conda-meta"
+    venvEnvVar "VIRTUAL_ENV" "CONDA_PREFIX"
+}
+
+envProfile "python-runtime" {
+    title "Python version pin"
+    kind "runtime-pin"
+    stacks "Python" "FastAPI" "Flask"
+    commands "python" "python3" "py" "uv" "poetry"
+    glob ".python-version"
+    glob "runtime.txt"
+}
+
+envProfile "node-runtime" {
+    title "Node runtime & package config"
+    kind "runtime-pin"
+    stacks "Node.js" "Vite" "Next.js" "Astro" "Solid" "React" "Svelte" "Nuxt" "pnpm workspace"
+    commands "node" "pnpm" "npm" "yarn" "bun" "vite" "next" "astro"
+    glob ".nvmrc"
+    glob ".node-version"
+    glob ".npmrc"
+}
+
+envProfile "cloudflare-dev-vars" {
+    title "Cloudflare local secrets"
+    kind "dotenv"
+    stacks "Cloudflare Workers"
+    commands "wrangler"
+    glob ".dev.vars"
+    glob ".dev.vars.*"
+}
+
+envProfile "docker-env" {
+    title "Docker containers & Compose"
+    kind "container"
+    stacks "Docker"
+    commands "docker" "docker-compose" "podman" "podman-compose"
+    glob "compose.yaml"
+    glob "compose.yml"
+    glob "docker-compose.yml"
+    glob "docker-compose.yaml"
+    glob "Dockerfile"
+    glob "Dockerfile.*"
+    glob ".devcontainer/devcontainer.json"
+    action "docker-browse" label="Docker" description="Browse Docker containers for this project"
+}
+
+envProfile "rust-runtime" {
+    title "Rust toolchain pin"
+    kind "runtime-pin"
+    stacks "Rust" "Tauri"
+    commands "cargo" "tauri"
+    glob "rust-toolchain.toml"
+    glob "rust-toolchain"
+}
+
+envProfile "d-selections" {
+    title "DUB selections"
+    kind "runtime-pin"
+    stacks "D"
+    commands "dub"
+    glob "dub.selections.json"
+}
+
+envProfile "go-workspace" {
+    title "Go workspace"
+    kind "runtime-pin"
+    stacks "Go"
+    commands "go"
+    glob "go.work"
+}
+
+envProfile "nix-shell" {
+    title "Nix dev environment"
+    kind "dev-shell"
+    stacks "Nix"
+    commands "nix"
+    glob "flake.nix"
+    glob "shell.nix"
+    glob "devbox.json"
+}
+
+envProfile "platform-local-env" {
+    title "Local platform environment"
+    kind "platform-env"
+    stacks "*"
+    glob "supabase/config.toml"
+    glob ".vercel/project.json"
+    glob ".netlify/state.json"
+}
+
+// ---------------------------------------------------------------------------
+// Settings bindings (Level 3 toolbar): maps uniconfig-core profile IDs to
+// the stacks & commands that make them relevant for the current run.
+// User-registered UniConfig catalogs match automatically in launch/target dirs.
+// ---------------------------------------------------------------------------
+settingsBinding "devcentr-manifest" priority=10 {
+    stacks "*"
+}
+settingsBinding "package-json" priority=20 {
+    stacks "Node.js" "pnpm workspace" "Vite" "Next.js" "Astro" "Solid" "React" "Svelte" "Nuxt"
+    commands "pnpm" "npm" "yarn" "bun" "node" "vite" "next" "astro" "tauri"
+}
+settingsBinding "pnpm-workspace" priority=25 {
+    stacks "pnpm workspace"
+    commands "pnpm"
+}
+settingsBinding "vite-config" priority=15 {
+    stacks "Vite" "Solid" "Svelte"
+    commands "vite" "vitest" "tauri"
+}
+settingsBinding "next-config" priority=15 {
+    stacks "Next.js"
+    commands "next"
+}
+settingsBinding "astro-config" priority=15 {
+    stacks "Astro"
+    commands "astro"
+}
+settingsBinding "svelte-config" priority=15 {
+    stacks "Svelte"
+    commands "svelte-kit"
+}
+settingsBinding "nuxt-config" priority=15 {
+    stacks "Nuxt"
+    commands "nuxt" "nuxi"
+}
+settingsBinding "tauri-conf" priority=15 {
+    stacks "Tauri"
+    commands "tauri" "cargo-tauri"
+}
+settingsBinding "tsconfig" priority=30 {
+    stacks "Node.js" "Vite" "Next.js" "Astro" "Solid" "React" "Svelte" "Nuxt"
+    commands "pnpm" "npm" "yarn" "bun" "vite" "next" "astro" "tsc"
+}
+settingsBinding "tailwind-config" priority=35 {
+    stacks "Tailwind CSS" "Vite" "Next.js" "Astro" "Solid" "React" "Svelte" "Nuxt"
+    commands "vite" "next" "astro" "tailwindcss"
+}
+settingsBinding "postcss-config" priority=40 {
+    stacks "Tailwind CSS" "Vite" "Next.js"
+    commands "vite" "next"
+}
+settingsBinding "ui-config" priority=45 {
+    stacks "Solid" "React" "Next.js" "Vite"
+    commands "vite" "next"
+}
+settingsBinding "wrangler-config" priority=15 {
+    stacks "Cloudflare Workers"
+    commands "wrangler"
+}
+settingsBinding "vercel-json" priority=40 {
+    stacks "Node.js" "Next.js" "Vite" "Astro" "Svelte" "Nuxt"
+    commands "vercel" "next" "vite" "astro"
+}
+settingsBinding "netlify-toml" priority=40 {
+    stacks "Node.js" "Next.js" "Vite" "Astro" "Svelte" "Nuxt"
+    commands "netlify" "next" "vite" "astro"
+}
+settingsBinding "biome-config" priority=50 {
+    stacks "Node.js"
+    commands "biome"
+}
+settingsBinding "dprint-config" priority=55 {
+    stacks "*"
+    commands "dprint"
+}
+settingsBinding "eslint-config" priority=55 {
+    stacks "Node.js"
+    commands "eslint"
+}
+settingsBinding "prettier-config" priority=60 {
+    stacks "Node.js"
+    commands "prettier"
+}
+settingsBinding "pyproject-toml" priority=15 {
+    stacks "Python" "FastAPI" "Flask"
+    commands "python" "python3" "py" "uv" "pytest" "uvicorn" "flask" "poetry"
+}
+settingsBinding "ruff-toml" priority=45 {
+    stacks "Python"
+    commands "ruff"
+}
+settingsBinding "pytest-ini" priority=30 {
+    stacks "Python"
+    commands "pytest"
+}
+settingsBinding "alembic-ini" priority=35 {
+    stacks "Python" "FastAPI" "Flask"
+    commands "alembic" "uvicorn" "flask"
+}
+settingsBinding "dub-sdl" priority=15 {
+    stacks "D"
+    commands "dub"
+}
+settingsBinding "dub-json" priority=15 {
+    stacks "D"
+    commands "dub"
+}
+settingsBinding "cargo-toml" priority=15 {
+    stacks "Rust" "Tauri"
+    commands "cargo" "tauri"
+}
+settingsBinding "cargo-config" priority=35 {
+    stacks "Rust" "Tauri"
+    commands "cargo" "tauri"
+}
+settingsBinding "go-mod" priority=15 {
+    stacks "Go"
+    commands "go"
+}
+settingsBinding "docker-compose" priority=15 {
+    stacks "Docker"
+    commands "docker" "docker-compose" "podman"
+}
+settingsBinding "antora-playbook" priority=15 {
+    stacks "Antora"
+    commands "antora"
+}
+settingsBinding "antora-component" priority=25 {
+    stacks "Antora"
+    commands "antora"
+}
+settingsBinding "tfvars" priority=15 {
+    stacks "Terraform"
+    commands "terraform" "tofu"
+}
+settingsBinding "editorconfig" priority=90 {
+    stacks "*"
+}

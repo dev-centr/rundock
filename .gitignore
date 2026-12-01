@@ -21,6 +21,8 @@
 !schema/**
 !examples/
 !examples/**
+!profiles/
+!profiles/**
 !desktop/
 !desktop/**
 desktop/node_modules/

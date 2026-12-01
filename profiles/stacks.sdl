@@ -1,0 +1,183 @@
+// Embedded fallback stack profiles in openshellorg/project-map SDLang format.
+// On-disk profiles from PROJECT_MAP_PROFILES, <stateDir>/profiles/stacks, or the
+// project-map package override entries with the same name.
+rules {
+	stack {
+		name "Node.js"
+		description "JavaScript / TypeScript project managed with Node.js."
+		anyOfFiles "**/package.json" "**/pnpm-lock.yaml" "**/package-lock.json" "**/yarn.lock" "**/bun.lock" "**/bun.lockb"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				dependencyFields "dependencies" "devDependencies" "optionalDependencies"
+			}
+		}
+	}
+	stack {
+		name "pnpm workspace"
+		parent "Node.js"
+		description "pnpm monorepo with workspace packages listed in pnpm-workspace.yaml."
+		anyOfFiles "**/pnpm-workspace.yaml"
+	}
+	stack {
+		name "Vite"
+		parent "Node.js"
+		description "Vite dev server and bundler."
+		anyOfFiles "**/vite.config.ts" "**/vite.config.js" "**/vite.config.mjs" "**/vite.config.mts"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "vite"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "Solid"
+		parent "Node.js"
+		description "SolidJS application."
+		anyOfFiles "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "solid-js"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "React"
+		parent "Node.js"
+		description "React UI project."
+		anyOfFiles "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "react"
+				dependencyFields "dependencies" "devDependencies" "peerDependencies"
+			}
+		}
+	}
+	stack {
+		name "Next.js"
+		parent "Node.js"
+		description "Next.js full-stack web application."
+		anyOfFiles "**/next.config.js" "**/next.config.mjs" "**/next.config.ts" "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "next"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "Astro"
+		parent "Node.js"
+		description "Astro web framework."
+		anyOfFiles "**/astro.config.mjs" "**/astro.config.ts" "**/astro.config.js" "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "astro"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "Svelte"
+		parent "Node.js"
+		description "Svelte / SvelteKit application."
+		anyOfFiles "**/svelte.config.js" "**/svelte.config.ts" "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "svelte"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "Nuxt"
+		parent "Node.js"
+		description "Nuxt application."
+		anyOfFiles "**/nuxt.config.ts" "**/nuxt.config.js" "**/package.json"
+		manifests {
+			manifest pathPattern="**/package.json" format="json" {
+				required "nuxt"
+				dependencyFields "dependencies" "devDependencies"
+			}
+		}
+	}
+	stack {
+		name "Tailwind CSS"
+		parent "Node.js"
+		description "Tailwind CSS styling."
+		anyOfFiles "**/tailwind.config.js" "**/tailwind.config.ts" "**/tailwind.config.cjs" "**/tailwind.config.mjs"
+	}
+	stack {
+		name "Tauri"
+		description "Tauri desktop application."
+		anyOfFiles "**/tauri.conf.json" "**/src-tauri/tauri.conf.json"
+	}
+	stack {
+		name "Cloudflare Workers"
+		description "Cloudflare Workers / Wrangler project."
+		anyOfFiles "**/wrangler.toml" "**/wrangler.json" "**/wrangler.jsonc"
+	}
+	stack {
+		name "Python"
+		description "Python project managed via pyproject.toml or requirements.txt."
+		anyOfFiles "**/pyproject.toml" "**/requirements.txt" "**/setup.py" "**/Pipfile"
+	}
+	stack {
+		name "FastAPI"
+		parent "Python"
+		description "FastAPI Python web API."
+		anyOfFiles "**/pyproject.toml" "**/requirements.txt"
+		manifests {
+			manifest pathPattern="**/requirements.txt" format="text" {
+				anyOf "fastapi"
+			}
+		}
+	}
+	stack {
+		name "Flask"
+		parent "Python"
+		description "Flask Python web app."
+		anyOfFiles "**/pyproject.toml" "**/requirements.txt"
+		manifests {
+			manifest pathPattern="**/requirements.txt" format="text" {
+				anyOf "flask"
+			}
+		}
+	}
+	stack {
+		name "D"
+		description "D language project managed with DUB."
+		anyOfFiles "**/dub.sdl" "**/dub.json" "**/dub.selections.json"
+	}
+	stack {
+		name "Rust"
+		description "Rust project managed with Cargo."
+		anyOfFiles "**/Cargo.toml" "**/Cargo.lock"
+	}
+	stack {
+		name "Go"
+		description "Go module project."
+		anyOfFiles "**/go.mod" "**/go.work"
+	}
+	stack {
+		name "Docker"
+		description "Docker images and Compose services."
+		anyOfFiles "**/Dockerfile" "**/Dockerfile.*" "**/compose.yaml" "**/compose.yml" "**/docker-compose.yml" "**/docker-compose.yaml" "**/.devcontainer/devcontainer.json"
+	}
+	stack {
+		name "Antora"
+		description "Antora documentation site or component."
+		anyOfFiles "**/antora-playbook.yml" "**/antora-playbook*.yml" "**/antora.yml"
+	}
+	stack {
+		name "Terraform"
+		description "Terraform / OpenTofu infrastructure."
+		anyOfFiles "**/*.tf" "**/*.tfvars"
+	}
+	stack {
+		name "Nix"
+		description "Nix flake or shell environment."
+		anyOfFiles "**/flake.nix" "**/shell.nix"
+	}
+}

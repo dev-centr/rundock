@@ -56,6 +56,7 @@ int runEngine()
 	info.pid = thisProcessID;
 	info.pipe = ipcAddress();
 	info.stateDir = dir;
+	info.exePath = thisExePath();
 	info.startedAt = nowMs();
 	auto d = new Dispatcher(reg, info);
 	d.onStop = () { atomicStore(stopRequested, true); };

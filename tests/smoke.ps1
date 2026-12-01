@@ -69,6 +69,8 @@ try {
 	# --- fixture: a repo on main with a fix-nav branch -------------------------
 	New-Item -ItemType Directory -Force (Join-Path $main 'site') | Out-Null
 	[IO.File]::WriteAllText((Join-Path $main 'site\index.html'), "<html><body>hello from FTN-solid</body></html>`n")
+	[IO.File]::WriteAllText((Join-Path $main '.env'), "SMOKE_FLAG=1`n")
+	[IO.File]::WriteAllText((Join-Path $main '.editorconfig'), "root = true`n")
 	Push-Location $main
 	GitOut init -q -b main | Out-Null
 	GitOut add . | Out-Null
@@ -106,6 +108,11 @@ try {
 	Write-Host "== HTTP API guard"
 	Check ((HttpStatus 'GET' "$api/v1/state" $null $null) -eq 200) "GET /v1/state -> 200"
 	Check ((HttpStatus 'GET' "$api/v1/indicators" $null $null) -eq 200) "GET /v1/indicators -> 200"
+	$eng = (Invoke-WebRequest -Uri "$api/v1/engine" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+	Check ($eng.exePath -and $eng.exePath.Length -gt 0) "GET /v1/engine returns exePath ($($eng.exePath))"
+	$ctx = (Invoke-WebRequest -Uri "$api/v1/cards/server-1/context" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+	Check (@($ctx.environment | Where-Object { $_.label -eq '.env' }).Count -ge 1) "GET /v1/cards/server-1/context discovers .env"
+	Check (@($ctx.settings | Where-Object { $_.label -eq '.editorconfig' }).Count -ge 1) "GET /v1/cards/server-1/context discovers schema-matched .editorconfig"
 	Check ((HttpStatus 'POST' "$api/v1/cards/server-1/stop" $null '{}') -eq 403) "POST without X-Rundock-Client -> 403"
 	Check ((HttpStatus 'POST' "$api/v1/cards/server-1/heartbeat" @{ 'X-Rundock-Client' = 'smoke' } '{}') -eq 404) "unknown action route -> 404"
 	Check ((HttpStatus 'GET' "$api/v1/state" @{ 'Origin' = 'https://evil.example' } $null) -eq 403) "foreign Origin -> 403"

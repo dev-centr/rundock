@@ -15,6 +15,7 @@ struct EngineInfo
 	string pipe;
 	ushort httpPort;
 	string stateDir;
+	string exePath;
 	long startedAt;
 }
 
@@ -57,6 +58,7 @@ final class Dispatcher
 			r["pipe"] = info.pipe;
 			r["httpPort"] = info.httpPort;
 			r["stateDir"] = info.stateDir;
+			r["exePath"] = info.exePath;
 			r["startedAt"] = iso(info.startedAt);
 			r["liveCards"] = reg.liveCount();
 			r["seq"] = reg.currentSeq();
@@ -82,6 +84,8 @@ final class Dispatcher
 			return reg.card(card);
 		case "card.output":
 			return reg.output(card, getLong(params, "tail", 200));
+		case "card.context":
+			return reg.cardContext(card);
 		case "cards.ensure":
 			return reg.upsert(resolveSpec(params), actorOf(params, via), "ensure");
 		case "cards.start":
