@@ -212,6 +212,27 @@ export interface InstallResult {
   url: string;
 }
 
+export interface McpSetupInfo {
+  command: string;
+  args: string[];
+  onPath: boolean;
+  pathBinary: string | null;
+  resolvedBinary: string | null;
+}
+
+export interface McpTestResult {
+  ok: boolean;
+  command: string;
+  serverName: string | null;
+  serverVersion: string | null;
+  protocolVersion: string | null;
+  toolCount: number;
+  resourceCount: number;
+  tools: string[];
+  resources: string[];
+  error: string | null;
+}
+
 export const DEVCENTR_SITE = "https://devcentr.org";
 export const DEVCENTR_DOWNLOAD = "https://devcentr.org/download";
 
@@ -317,6 +338,8 @@ export const notifyService = (title: string, body: string) =>
 export const autostartStatus = () => invoke<boolean>("autostart_status");
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
 export const quitApp = () => invoke<void>("quit_app");
+export const mcpSetupInfo = () => invoke<McpSetupInfo>("mcp_setup_info");
+export const testMcpServer = () => invoke<McpTestResult>("test_mcp_server");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });

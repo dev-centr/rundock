@@ -8,6 +8,7 @@
 
 mod devcentr;
 mod engine;
+mod mcp;
 mod tools;
 mod widget;
 
@@ -233,6 +234,8 @@ pub fn run() {
             reveal_path,
             load_icon,
             engine::ensure_engine,
+            mcp::mcp_setup_info,
+            mcp::test_mcp_server,
             devcentr::devcentr_status,
             devcentr::open_in_devcentr,
             devcentr::install_devcentr,

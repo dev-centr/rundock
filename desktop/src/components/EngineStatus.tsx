@@ -57,6 +57,7 @@ function joinPath(dir: string, file: string): string {
 /** Engine status and diagnostics page opened from the top-bar status pill. */
 export default function EngineStatusPage(props: {
   onSelectCard: (c: Card) => void;
+  onOpenAgentSetup?: () => void;
   onError: (m: string) => void;
 }) {
   const [info, setInfo] = createSignal<EngineInfo | null>(engine()?.info ?? null);
@@ -258,6 +259,11 @@ export default function EngineStatusPage(props: {
             Show registry
           </Button>
         </Show>
+        <Show when={props.onOpenAgentSetup}>
+          <Button size="sm" variant="outline" onClick={() => props.onOpenAgentSetup?.()}>
+            Connect agent (MCP)
+          </Button>
+        </Show>
       </div>
 
       <Show when={lastError()}>
@@ -303,6 +309,14 @@ export default function EngineStatusPage(props: {
                 <Show when={exePath()} fallback="—">
                   <span class="break-all">{exePath()}</span>
                 </Show>
+              </MetaRow>
+              <MetaRow label="MCP server" mono>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span>rundock mcp</span>
+                  <Button variant="link" size="xs" class="font-sans" onClick={() => void copyText("mcp", "rundock mcp")}>
+                    {copied() === "mcp" ? "Copied" : "Copy"}
+                  </Button>
+                </div>
               </MetaRow>
               <MetaRow label="State folder" mono>
                 <Show when={stateDir()} fallback="—">

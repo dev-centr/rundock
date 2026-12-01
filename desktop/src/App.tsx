@@ -8,6 +8,7 @@ import CardTile from "./components/CardTile";
 import Details from "./components/Details";
 import DiscoveryDialog from "./components/DiscoveryDialog";
 import DockModal from "./components/DockModal";
+import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
@@ -31,6 +32,7 @@ export default function App() {
   const [query, setQuery] = createSignal("");
   const [showArchived, setShowArchived] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
+  const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
   let toastTimer: number | undefined;
 
@@ -146,8 +148,31 @@ export default function App() {
           <TextFieldInput type="search" placeholder="Filter runs…" class="h-9" />
         </TextField>
         <Button
+          variant="outline"
           size="sm"
-          class="h-9"
+          class="h-9 shrink-0"
+          title="Connect a coding agent via MCP (Claude Code, Cursor, Codex, Antigravity, VS Code)"
+          onClick={() => setAgentSetupOpen(true)}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 22v-5" />
+            <path d="M9 8V2" />
+            <path d="M15 8V2" />
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+          </svg>
+          Connect agent
+        </Button>
+        <Button
+          size="sm"
+          class="h-9 shrink-0"
           aria-disabled={conn() !== "connected" ? "true" : undefined}
           title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
           onClick={() => conn() === "connected" && setDockOpen(true)}
@@ -163,7 +188,11 @@ export default function App() {
       <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
         <Switch>
           <Match when={view().kind === "engine"}>
-            <EngineStatusPage onSelectCard={selectCard} onError={showError} />
+            <EngineStatusPage
+              onSelectCard={selectCard}
+              onOpenAgentSetup={() => setAgentSetupOpen(true)}
+              onError={showError}
+            />
           </Match>
           <Match when={view().kind === "card" && currentCard()}>
             <Details card={currentCard()!} onBack={goHome} onError={showError} />
@@ -196,19 +225,47 @@ export default function App() {
               <Show
                 when={active().length}
                 fallback={
-                  <div class="rounded-lg border border-dashed border-border-strong/50 px-5 py-6 text-sm text-muted-foreground">
-                    <Show
-                      when={cards().length}
-                      fallback={
-                        <>
-                          Nothing is docked yet. Use <strong class="text-foreground">Dock</strong>, or let an agent run{" "}
-                          <code class="font-mono">rundock ensure</code>.
-                        </>
-                      }
-                    >
+                  <Show
+                    when={cards().length}
+                    fallback={
+                      <div class="rounded-lg border border-border-subtle bg-surface-1 p-6 shadow-tile">
+                        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div class="flex items-start gap-4">
+                            <div class="grid size-12 flex-none place-items-center rounded-[12px] border border-border-subtle bg-surface-2">
+                              <RundockMark size={30} />
+                            </div>
+                            <div class="min-w-0 space-y-1">
+                              <h3 class="font-display text-base font-semibold text-foreground">Nothing is docked yet</h3>
+                              <p class="max-w-xl text-sm text-muted-foreground">
+                                Connect your coding agent via <strong class="font-medium text-foreground">MCP</strong> so it docks
+                                dev servers, static builds, and CLI runs here automatically — and follows Rundock's{" "}
+                                <code class="font-mono text-xs">.devcentr.sdl</code> format — instead of leaving stray terminals
+                                behind.
+                              </p>
+                            </div>
+                          </div>
+                          <div class="flex shrink-0 flex-wrap items-center gap-2 sm:pl-4">
+                            <Button size="sm" onClick={() => setAgentSetupOpen(true)}>
+                              Connect an agent
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-disabled={conn() !== "connected" ? "true" : undefined}
+                              title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
+                              onClick={() => conn() === "connected" && setDockOpen(true)}
+                            >
+                              Dock manually
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <div class="rounded-lg border border-dashed border-border-strong/50 px-5 py-6 text-sm text-muted-foreground">
                       No active runs{query() ? " match this filter" : ""}.
-                    </Show>
-                  </div>
+                    </div>
+                  </Show>
                 }
               >
                 <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
@@ -278,6 +335,8 @@ export default function App() {
       />
 
       <DiscoveryDialog onError={showError} />
+
+      <AgentSetupModal open={agentSetupOpen()} onOpenChange={setAgentSetupOpen} onError={showError} />
 
       <Show when={toast()}>
         <div
