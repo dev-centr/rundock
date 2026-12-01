@@ -3,6 +3,13 @@
 
 == Unreleased
 
+=== Multi-step execution batteries and transient archiving
+
+* Add multi-step execution batteries on `cli-run` cards (`steps[]`, `continueOnError`, `currentStep`, `stepSummary`), so a sequence of test or benchmark commands runs silently under a single card with per-step status, duration, exit code, and colorized output slices (`GET /v1/cards/{card}/output?step=I`).
+* Add `transient`, `archiveOnExit`, `archived`, and `archivedAt` plus `cards.archive` / `cards.unarchive` (`POST /v1/cards/{card}/archive` and `/unarchive`). Default `state.get` / `rundock status` omits archived runs and reports `archivedCount`; pass `includeArchived=true` or `--archived` / `--all` to inspect them.
+* Add CLI flags `--step`, `--steps-json`, `--steps-file`, `--continue-on-error`, `--transient`, `--archive-on-exit`, and `rundock archive` / `rundock unarchive`.
+* Update Rundock desktop with a multi-step battery builder and transient/auto-archive toggles in *+ Dock*, compact step progress bars on tiles, a clickable *Execution battery* panel in *Details* that slices live output per step, *Archive* / *Unarchive* toolbar actions, and a collapsed-by-default *Archived* section on the home page.
+
 === Multi-level Details toolbars, top-bar breadcrumbs, and Engine status page
 
 * Add profile-driven run-context discovery (`card.context` / `GET /v1/cards/{card}/context`) reusing `openshellorg/project-map` for stack recognition and `dev-centr/uniconfig-core` (including user-registered UniConfig catalogs) for config-schema matching, driven by declarative SDLang profiles (`profiles/stacks.sdl`, `profiles/config-schemas.sdl`, `profiles/run-context.sdl`, plus user extensions in `<stateDir>/profiles/`).

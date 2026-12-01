@@ -11,8 +11,15 @@ const kinds: { kind: Kind; label: string; hint: string }[] = [
   { kind: "server", label: "Server", hint: "A dev server: pnpm dev, dub run, flutter run…" },
   { kind: "folder-server", label: "Folder", hint: "Serve a built folder (Antora, static output) with live reload." },
   { kind: "gui", label: "GUI app", hint: "A desktop app session you want to keep around." },
-  { kind: "cli-run", label: "CLI run", hint: "A one-shot command: tests, a build, a script." },
+  { kind: "cli-run", label: "CLI run", hint: "A one-shot command or a silent multi-step test/benchmark battery." },
 ];
+
+interface DraftStep {
+  id: number;
+  label: string;
+  command: string;
+  cwd: string;
+}
 
 function FolderField(props: { label: string; value: string; onChange: (v: string) => void; placeholder: string; description?: string }) {
   const browse = async () => {
@@ -39,6 +46,15 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
   const [kind, setKind] = createSignal<Kind>("server");
   const [cwd, setCwd] = createSignal("");
   const [command, setCommand] = createSignal("");
+  const [batteryMode, setBatteryMode] = createSignal(false);
+  const [steps, setSteps] = createSignal<DraftStep[]>([
+    { id: 1, label: "", command: "", cwd: "" },
+    { id: 2, label: "", command: "", cwd: "" },
+  ]);
+  let nextStepId = 3;
+  const [continueOnError, setContinueOnError] = createSignal(false);
+  const [transient, setTransient] = createSignal(false);
+  const [archiveOnExit, setArchiveOnExit] = createSignal(false);
   const [serveDir, setServeDir] = createSignal("");
   const [liveReload, setLiveReload] = createSignal(true);
   const [port, setPort] = createSignal("auto");
@@ -46,6 +62,12 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
   const [name, setName] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
+
+  const updateStep = (id: number, patch: Partial<DraftStep>) =>
+    setSteps((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const addStep = () => setSteps((list) => [...list, { id: nextStepId++, label: "", command: "", cwd: "" }]);
+  const removeStep = (id: number) =>
+    setSteps((list) => (list.length > 1 ? list.filter((s) => s.id !== id) : list));
 
   const submit = async (e?: Event) => {
     e?.preventDefault();
@@ -56,13 +78,34 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
     const dir = cwd().trim() || folder;
     if (!dir) return setErr(k === "folder-server" ? "Pick the folder to serve." : "Pick the working folder.");
     params.cwd = dir;
+
     if (k === "folder-server") {
       params.serveDir = folder || dir;
       params.liveReload = liveReload();
+    } else if (k === "cli-run" && batteryMode()) {
+      const built = steps()
+        .map((s) => {
+          const argv = splitCommand(s.command);
+          if (!argv.length) return null;
+          return {
+            label: s.label.trim() || argv[0],
+            command: argv,
+            ...(s.cwd.trim() ? { cwd: s.cwd.trim() } : {}),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      if (!built.length) return setErr("Add at least one step command to the battery.");
+      params.steps = built;
+      if (continueOnError()) params.continueOnError = true;
     } else {
       const argv = splitCommand(command());
       if (!argv.length) return setErr("Enter the command to run.");
       params.command = argv;
+    }
+
+    if (k === "cli-run") {
+      if (transient()) params.transient = true;
+      if (transient() && archiveOnExit()) params.archiveOnExit = true;
     }
     if (k === "server" || k === "folder-server") {
       const p = port().trim();
@@ -87,7 +130,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-2xl">
+      <DialogContent class="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Dock something</DialogTitle>
           <DialogDescription>{kinds.find((k) => k.kind === kind())!.hint}</DialogDescription>
@@ -99,20 +142,83 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
             </TabsList>
           </Tabs>
 
+          <Show when={kind() === "cli-run"}>
+            <div class="flex flex-wrap items-center gap-4">
+              <Checkbox checked={batteryMode()} onChange={setBatteryMode} label="Multi-step battery" />
+              <Checkbox
+                checked={transient()}
+                onChange={(v) => {
+                  setTransient(v);
+                  if (!v) setArchiveOnExit(false);
+                }}
+                label="Transient (one-off)"
+              />
+              <Show when={transient()}>
+                <Checkbox checked={archiveOnExit()} onChange={setArchiveOnExit} label="Archive when finished" />
+              </Show>
+            </div>
+          </Show>
+
           <Show
             when={kind() === "folder-server"}
             fallback={
-              <TextField value={command()} onChange={setCommand}>
-                <TextFieldLabel>Command</TextFieldLabel>
-                <TextFieldInput
-                  class="font-mono text-sm"
-                  spellcheck={false}
-                  placeholder={kind() === "server" ? "pnpm dev --port {port}" : kind() === "gui" ? "dub run" : "pnpm test"}
-                />
-                <Show when={kind() === "server"}>
-                  <TextFieldDescription>{"{port}"} becomes the card's port; the process also gets PORT.</TextFieldDescription>
-                </Show>
-              </TextField>
+              <Show
+                when={kind() === "cli-run" && batteryMode()}
+                fallback={
+                  <TextField value={command()} onChange={setCommand}>
+                    <TextFieldLabel>Command</TextFieldLabel>
+                    <TextFieldInput
+                      class="font-mono text-sm"
+                      spellcheck={false}
+                      placeholder={kind() === "server" ? "pnpm dev --port {port}" : kind() === "gui" ? "dub run" : "pnpm test"}
+                    />
+                    <Show when={kind() === "server"}>
+                      <TextFieldDescription>{"{port}"} becomes the card's port; the process also gets PORT.</TextFieldDescription>
+                    </Show>
+                  </TextField>
+                }
+              >
+                <div class="space-y-2 rounded-md border border-border-subtle bg-surface-2/40 p-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Battery steps</span>
+                    <Button type="button" variant="outline" size="xs" onClick={addStep}>
+                      + Add step
+                    </Button>
+                  </div>
+                  <div class="space-y-2">
+                    <For each={steps()}>
+                      {(st, idx) => (
+                        <div class="grid grid-cols-1 gap-2 rounded-md border border-border-subtle bg-surface-1 p-2 sm:grid-cols-[10rem_1fr_9rem_auto]">
+                          <TextField value={st.label} onChange={(v) => updateStep(st.id, { label: v })}>
+                            <TextFieldLabel class="sr-only">Step {idx() + 1} label</TextFieldLabel>
+                            <TextFieldInput class="h-8 text-xs" placeholder={`Step ${idx() + 1} label`} />
+                          </TextField>
+                          <TextField value={st.command} onChange={(v) => updateStep(st.id, { command: v })}>
+                            <TextFieldLabel class="sr-only">Step {idx() + 1} command</TextFieldLabel>
+                            <TextFieldInput class="h-8 font-mono text-xs" spellcheck={false} placeholder="dub test" />
+                          </TextField>
+                          <TextField value={st.cwd} onChange={(v) => updateStep(st.id, { cwd: v })}>
+                            <TextFieldLabel class="sr-only">Step {idx() + 1} subfolder</TextFieldLabel>
+                            <TextFieldInput class="h-8 font-mono text-xs" spellcheck={false} placeholder="subfolder (opt)" />
+                          </TextField>
+                          <Button
+                            type="button"
+                            variant="quiet"
+                            size="xs"
+                            class="h-8 px-2"
+                            disabled={steps().length <= 1}
+                            title="Remove step"
+                            onClick={() => removeStep(st.id)}
+                          >
+                            ×
+                          </Button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                  <Checkbox checked={continueOnError()} onChange={setContinueOnError} label="Continue running remaining steps if one fails" />
+                </div>
+              </Show>
             }
           >
             <FolderField label="Folder to serve" value={serveDir()} onChange={setServeDir} placeholder="Z:\code\site\build\site" />
@@ -134,7 +240,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
             </TextField>
             <TextField value={name()} onChange={setName}>
               <TextFieldLabel>Name (optional)</TextFieldLabel>
-              <TextFieldInput placeholder="web" />
+              <TextFieldInput placeholder={kind() === "cli-run" && batteryMode() ? "verify" : "web"} />
             </TextField>
             <Show when={kind() === "server" || kind() === "folder-server"}>
               <TextField value={port()} onChange={setPort}>
@@ -158,7 +264,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
               Cancel
             </Button>
             <Button type="submit" disabled={busy()}>
-              {busy() ? "Docking…" : kind() === "cli-run" ? "Run" : "Dock and start"}
+              {busy() ? "Docking…" : kind() === "cli-run" ? (batteryMode() ? "Run battery" : "Run") : "Dock and start"}
             </Button>
           </DialogFooter>
         </form>

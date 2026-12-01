@@ -1,8 +1,8 @@
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, fmtDuration, isLive, isRun, openUrl } from "../api";
+import { Card, cardAction, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
 import { liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -23,7 +23,22 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
   };
   const variantPill = () =>
     [c().variant, c().worktree?.label || c().worktree?.branch].filter((p, i, a) => p && a.indexOf(p) === i).join(" · ");
-  const unused = () => c().section === "unused";
+  const unused = () => c().section === "unused" || !!c().archived;
+  const battery = () => isBattery(c());
+  const stepColor = (status: string) => {
+    switch (status) {
+      case "succeeded":
+        return "bg-status-running";
+      case "running":
+        return "bg-status-push animate-pulse-dot";
+      case "failed":
+        return "bg-status-error";
+      case "stopped":
+        return "bg-status-paused";
+      default:
+        return "bg-border-subtle";
+    }
+  };
 
   return (
     <CardBox
@@ -67,12 +82,42 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
       <div class="flex flex-wrap gap-1.5">
         <StatusBadge card={c()} />
         <SubsBadge card={c()} />
+        <Show when={battery()}>
+          <Badge round variant="outline" class="font-mono">
+            {c().stepSummary
+              ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
+              : `${c().steps?.length ?? 0} steps`}
+          </Badge>
+        </Show>
+        <Show when={c().transient}>
+          <Badge round variant="subtle">
+            Transient
+          </Badge>
+        </Show>
+        <Show when={c().archived}>
+          <Badge round variant="subtle">
+            Archived
+          </Badge>
+        </Show>
         <Show when={isLive(c()) || c().elapsedSec > 0}>
           <Badge round variant="subtle" class="font-mono" title="Elapsed">
             {fmtDuration(liveElapsed(c()))}
           </Badge>
         </Show>
       </div>
+
+      <Show when={battery() && c().steps?.length}>
+        <div class="flex gap-1" aria-label="Battery step progress">
+          <For each={c().steps}>
+            {(st) => (
+              <span
+                class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
+                title={`${st.index + 1}. ${st.label}: ${st.status}`}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
 
       <div class="mt-auto">
         <Separator class="mb-3 bg-border-subtle" />

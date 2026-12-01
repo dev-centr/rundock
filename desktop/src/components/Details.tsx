@@ -20,6 +20,7 @@ import {
   getOutput,
   outputLines,
   type OutputLine,
+  isBattery,
   isLive,
   isRun,
   joinCommand,
@@ -55,6 +56,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [lines, setLines] = createSignal<OutputLine[]>([]);
   const [outErr, setOutErr] = createSignal<string | null>(null);
   const [follow, setFollow] = createSignal(true);
+  const [selectedStep, setSelectedStep] = createSignal<number | undefined>(undefined);
   const [context, setContext] = createSignal<CardContext | null>(null);
   let outEl: HTMLPreElement | undefined;
 
@@ -73,7 +75,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
   const loadOutput = async () => {
     try {
-      const o = await getOutput(c(), 500);
+      const o = await getOutput(c(), 500, selectedStep());
       setLines(outputLines(o));
       setOutErr(null);
       if (follow() && outEl) queueMicrotask(() => outEl && (outEl.scrollTop = outEl.scrollHeight));
@@ -96,11 +98,13 @@ export default function Details(props: { card: Card; onBack: () => void; onError
     on(
       () => `${c().key}|${c().cwd}|${c().command?.join("\0") ?? ""}`,
       () => {
+        setSelectedStep(undefined);
         void loadOutput();
         void loadContext();
       },
     ),
   );
+  createEffect(on(selectedStep, () => void loadOutput(), { defer: true }));
   createEffect(on(eventTick, () => void loadOutput(), { defer: true }));
   const poll = window.setInterval(() => {
     if (isLive(c())) void loadOutput();
@@ -151,6 +155,23 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             </Badge>
             <StatusBadge card={c()} />
             <SubsBadge card={c()} />
+            <Show when={isBattery(c())}>
+              <Badge round variant="outline" class="font-mono">
+                {c().stepSummary
+                  ? `Battery ${c().stepSummary!.passed}/${c().stepSummary!.total}`
+                  : `Battery (${c().steps?.length ?? 0})`}
+              </Badge>
+            </Show>
+            <Show when={c().transient}>
+              <Badge round variant="subtle">
+                Transient
+              </Badge>
+            </Show>
+            <Show when={c().archived}>
+              <Badge round variant="subtle">
+                Archived
+              </Badge>
+            </Show>
           </div>
           <Show when={c().url}>
             <a
@@ -232,6 +253,18 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             Request push
           </ActionButton>
           <span class="flex-1" />
+          <ActionButton
+            variant="outline"
+            reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
+            tip={
+              c().archived
+                ? "Restore this card back to your main dock"
+                : "Move this finished card out of Active/Unused into Archived; logs stay"
+            }
+            onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
+          >
+            {c().archived ? "Unarchive" : "Archive"}
+          </ActionButton>
           <ActionButton
             variant="delete"
             reason={busyReason()}
@@ -396,9 +429,113 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         </Panel>
       </div>
 
+      <Show when={isBattery(c()) && c().steps?.length}>
+        <Panel>
+          <CardHeader class="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+            <div class="flex items-center gap-2">
+              <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Execution battery</CardTitle>
+              <Show when={c().stepSummary}>
+                <Badge round variant="subtle" class="font-mono text-[11px]">
+                  {c().stepSummary!.passed} passed
+                  <Show when={c().stepSummary!.failed > 0}> · {c().stepSummary!.failed} failed</Show>
+                  <Show when={c().stepSummary!.skipped > 0}> · {c().stepSummary!.skipped} skipped</Show>
+                  {" / "}
+                  {c().stepSummary!.total}
+                </Badge>
+              </Show>
+              <Show when={c().continueOnError}>
+                <Badge round variant="outline" class="text-[11px]">
+                  continue on error
+                </Badge>
+              </Show>
+            </div>
+            <Show when={selectedStep() !== undefined}>
+              <Button variant="link" size="xs" onClick={() => setSelectedStep(undefined)}>
+                Show all steps output
+              </Button>
+            </Show>
+          </CardHeader>
+          <CardContent class="space-y-1.5">
+            <For each={c().steps}>
+              {(st) => {
+                const active = () => selectedStep() === st.index;
+                const badgeVariant = () => {
+                  switch (st.status) {
+                    case "succeeded":
+                      return "running" as const;
+                    case "running":
+                      return "push" as const;
+                    case "failed":
+                      return "error" as const;
+                    case "stopped":
+                      return "paused" as const;
+                    default:
+                      return "stopped" as const;
+                  }
+                };
+                return (
+                  <button
+                    type="button"
+                    class={cn(
+                      "flex w-full flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                      active()
+                        ? "border-primary/60 bg-surface-2"
+                        : "border-border-subtle bg-surface-0 hover:border-border-strong/60 hover:bg-surface-2/60",
+                    )}
+                    onClick={() => setSelectedStep((cur) => (cur === st.index ? undefined : st.index))}
+                  >
+                    <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span class="w-5 shrink-0 font-mono text-xs text-muted-foreground">{st.index + 1}.</span>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="font-medium text-foreground">{st.label}</span>
+                          <Show when={st.cwd}>
+                            <span class="font-mono text-[11px] text-muted-foreground">in {st.cwd}</span>
+                          </Show>
+                        </div>
+                        <div class="truncate font-mono text-xs text-muted-foreground">{joinCommand(st.command)}</div>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <Show when={st.elapsedSec > 0 || st.status === "running"}>
+                        <span class="font-mono text-xs text-muted-foreground">{fmtDuration(st.elapsedSec)}</span>
+                      </Show>
+                      <Show when={st.status === "failed" || (st.status === "succeeded" && st.exitCode !== 0)}>
+                        <span class="font-mono text-xs text-status-error">exit {st.exitCode}</span>
+                      </Show>
+                      <Badge round variant={badgeVariant()}>
+                        <span
+                          class={cn("size-1.5 rounded-full bg-current", st.status === "running" && "animate-pulse-dot")}
+                          aria-hidden="true"
+                        />
+                        {st.status}
+                      </Badge>
+                    </div>
+                  </button>
+                );
+              }}
+            </For>
+          </CardContent>
+        </Panel>
+      </Show>
+
       <Panel>
         <CardHeader class="flex-row items-center justify-between space-y-0 pb-3">
-          <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live output</CardTitle>
+          <div class="flex items-center gap-2">
+            <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Show
+                when={selectedStep() !== undefined && c().steps?.[selectedStep()!]}
+                fallback="Live output"
+              >
+                {(st) => `Step ${st().index + 1} output · ${st().label}`}
+              </Show>
+            </CardTitle>
+            <Show when={selectedStep() !== undefined}>
+              <Button variant="link" size="xs" onClick={() => setSelectedStep(undefined)}>
+                All steps
+              </Button>
+            </Show>
+          </div>
           <Checkbox checked={follow()} onChange={setFollow} label="Follow" />
         </CardHeader>
         <CardContent>

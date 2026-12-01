@@ -43,6 +43,34 @@ export interface PushInfo {
   reason: string;
 }
 
+export interface BatteryStep {
+  index: number;
+  label: string;
+  command: string[];
+  cwd: string;
+  env?: Record<string, string>;
+  continueOnError: boolean;
+  status: "pending" | "running" | "succeeded" | "failed" | "skipped" | "stopped" | string;
+  exitCode: number;
+  startedAt: string;
+  endedAt: string;
+  elapsedSec: number;
+  logOffset: number;
+  logEndOffset: number;
+  pid: number;
+}
+
+export interface StepSummary {
+  total: number;
+  completed: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  running: number;
+  pending: number;
+  stopped: number;
+}
+
 export interface Card {
   id: string;
   num: number;
@@ -60,6 +88,15 @@ export interface Card {
   command: string[];
   cwd: string;
   env?: Record<string, string>;
+  steps?: BatteryStep[];
+  isBattery?: boolean;
+  continueOnError?: boolean;
+  currentStep?: number;
+  stepSummary?: StepSummary;
+  transient?: boolean;
+  archiveOnExit?: boolean;
+  archived?: boolean;
+  archivedAt?: string;
   initiator: Initiator;
   subscribers: Subscriber[];
   connectedSubscribers: number;
@@ -182,7 +219,11 @@ export function api<T = any>(method: "GET" | "POST", path: string, body?: unknow
 
 export const ref = (c: Card) => encodeURIComponent(c.key);
 
-export const getState = () => api<{ seq: number; cards: Card[] }>("GET", "/v1/state");
+export const getState = (includeArchived = true) =>
+  api<{ seq: number; cards: Card[]; archivedCount?: number }>(
+    "GET",
+    includeArchived ? "/v1/state?includeArchived=true" : "/v1/state",
+  );
 export const getEngineInfo = () => api<EngineInfo>("GET", "/v1/engine");
 export const getCardContext = (c: Card) => api<CardContext>("GET", `/v1/cards/${ref(c)}/context`);
 /** A role span from shell-colorizer; `start16` / `end16` are UTF-16 offsets into `text`. */
@@ -203,18 +244,19 @@ export interface OutputLine {
 export interface CardOutput {
   id: string;
   logPath: string;
+  step?: number;
   lines: string[];
   text: string;
   /** Present on engines with shell-colorizer; older engines send only `lines`. */
   colorized?: OutputLine[];
 }
-export const getOutput = (c: Card, tail = 400) =>
-  api<CardOutput>("GET", `/v1/cards/${ref(c)}/output?tail=${tail}`);
+export const getOutput = (c: Card, tail = 400, step?: number) =>
+  api<CardOutput>("GET", `/v1/cards/${ref(c)}/output?tail=${tail}${step !== undefined ? `&step=${step}` : ""}`);
 
 /** Colorized lines when the engine sends them, else the plain lines with no spans. */
 export const outputLines = (o: CardOutput): OutputLine[] =>
   Array.isArray(o.colorized) ? o.colorized : (o.lines ?? []).map((text) => ({ text, spans: [] }));
-export const cardAction = (c: Card, action: "stop" | "wake" | "freeze" | "rerun" | "push") =>
+export const cardAction = (c: Card, action: "stop" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive") =>
   api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
 export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
 export const ensureCard = (params: Record<string, unknown>) =>
@@ -266,6 +308,7 @@ export function joinCommand(argv: string[]): string {
 
 export const isLive = (c: Card) => c.status === "running" || c.status === "starting";
 export const isRun = (c: Card) => c.kind === "cli-run";
+export const isBattery = (c: Card) => !!(c.isBattery || (c.steps && c.steps.length > 0));
 
 export function fmtDuration(sec: number): string {
   if (!isFinite(sec) || sec < 0) sec = 0;

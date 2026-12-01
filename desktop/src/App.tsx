@@ -28,6 +28,7 @@ function SectionHead(props: { title: string; count: number; note?: string }) {
 export default function App() {
   const [view, setView] = createSignal<PageView>({ kind: "home" });
   const [query, setQuery] = createSignal("");
+  const [showArchived, setShowArchived] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
   let toastTimer: number | undefined;
@@ -48,8 +49,10 @@ export default function App() {
       [c.key, c.id, c.url, c.kind, c.status, c.worktree?.branch, c.cwd].some((v) => v && String(v).toLowerCase().includes(q)),
     );
   });
-  const active = () => filtered().filter((c) => c.section !== "unused");
-  const unused = () => filtered().filter((c) => c.section === "unused");
+  const active = () => filtered().filter((c) => !c.archived && c.section !== "unused");
+  const unused = () => filtered().filter((c) => !c.archived && c.section === "unused");
+  const archived = () => filtered().filter((c) => !!c.archived);
+  const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
 
   const currentCard = createMemo(() => {
     const v = view();
@@ -219,6 +222,44 @@ export default function App() {
                 <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
                   <For each={unused()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
+              </section>
+            </Show>
+
+            <Show when={archived().length}>
+              <section class="mt-8">
+                <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-2 rounded-md px-1.5 py-1 -ml-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-expanded={archivedVisible()}
+                    onClick={() => setShowArchived((v) => !v)}
+                  >
+                    <svg
+                      class={cn("size-3.5 transition-transform", archivedVisible() && "rotate-90")}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 18l6-6-6-6" />
+                    </svg>
+                    Archived
+                    <span class="rounded-full border border-border-subtle bg-surface-2 px-2 font-normal text-muted-foreground">
+                      {archived().length}
+                    </span>
+                  </button>
+                  <span class="text-xs text-muted-foreground">
+                    Completed one-off and archived runs kept out of your active dock. Logs stay available.
+                  </span>
+                </div>
+                <Show when={archivedVisible()}>
+                  <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                    <For each={archived()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                  </div>
+                </Show>
               </section>
             </Show>
           </Match>
