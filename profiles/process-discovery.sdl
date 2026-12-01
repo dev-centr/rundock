@@ -81,6 +81,7 @@ excludeExes {
     exe "RiotClientUx.exe"
     exe "RiotClientUxRender.exe"
     exe "RiotClientCrashHandler.exe"
+    exe "language_server.exe"
     exe "language_server_windows_x64.exe"
     exe "hive-watch.exe"
     exe "wait-hub.exe"

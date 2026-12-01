@@ -345,8 +345,8 @@ export const testMcpServer = () => invoke<McpTestResult>("test_mcp_server");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
-export const loadIcon = (icon: string, cwd: string, url: string, live: boolean) =>
-  invoke<string | null>("load_icon", { icon, cwd, url, live });
+export const loadIcon = (icon: string, cwd: string, worktree: string, url: string, live: boolean) =>
+  invoke<string | null>("load_icon", { icon, cwd, worktree, url, live });
 export const devcentrStatus = () => invoke<DevCentrStatus>("devcentr_status");
 export const openInDevCentr = (path: string) => invoke<void>("open_in_devcentr", { path });
 export const installDevCentr = () => invoke<InstallResult>("install_devcentr");

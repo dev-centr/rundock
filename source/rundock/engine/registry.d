@@ -18,7 +18,8 @@ import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
 import rundock.engine.context : discoverCardContext;
 import rundock.engine.discovery;
-import rundock.engine.identity : probe;
+import rundock.engine.identity : probe, samePath;
+import rundock.engine.manifest : loadManifest, Manifest, ManifestCard;
 import rundock.engine.model;
 import rundock.engine.proc;
 
@@ -223,6 +224,8 @@ final class Registry
 						}
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
 							c.push.offeredAt = nowMs(); // fresh offer window after restart
+						if (c.observed && !c.icon.length)
+							backfillObservedManifestLocked(c);
 						cards ~= c;
 					}
 			}
@@ -1752,14 +1755,78 @@ final class Registry
 			initialDiscoveryDone = true;
 	}
 
+	private static Manifest loadManifestQuiet(string worktreePath, string cwd)
+	{
+		Manifest m;
+		auto primary = worktreePath.length ? worktreePath : cwd;
+		try
+		{
+			if (primary.length)
+				m = loadManifest(primary);
+			if (!m.found && cwd.length && (!primary.length || !samePath(cwd, primary)))
+				m = loadManifest(cwd);
+		}
+		catch (Exception)
+		{
+		}
+		return m;
+	}
+
+	private static const(ManifestCard)* pickObservedManifestCard(const ref Manifest m, ushort port)
+	{
+		if (!m.found || !m.cards.length)
+			return null;
+		auto portStr = port ? port.to!string : "";
+		if (portStr.length)
+			foreach (ref mc; m.cards)
+				if (mc.kind == Kind.server && mc.port == portStr)
+					return &mc;
+		foreach (ref mc; m.cards)
+			if (mc.kind == Kind.server && mc.icon.length)
+				return &mc;
+		foreach (ref mc; m.cards)
+			if (mc.kind == Kind.server)
+				return &mc;
+		foreach (ref mc; m.cards)
+			if (mc.icon.length)
+				return &mc;
+		return &m.cards[0];
+	}
+
+	private void backfillObservedManifestLocked(Card c)
+	{
+		auto m = loadManifestQuiet(c.worktree.path, c.cwd);
+		if (!m.found)
+			return;
+		auto mc = pickObservedManifestCard(m, c.port);
+		auto mIcon = (mc !is null && mc.icon.length) ? mc.icon : m.icon;
+		if (!c.icon.length && mIcon.length)
+		{
+			c.icon = mIcon;
+			c.provenance["icon"] = "devcentr.sdl";
+			dirty = true;
+		}
+		if (!c.groupId.length && m.groupId.length)
+		{
+			c.groupId = m.groupId;
+			c.provenance["groupId"] = "devcentr.sdl";
+			dirty = true;
+		}
+	}
+
 	private Card adoptObservedLocked(const ObservedProcess op, const DiscoveryConfig cfg)
 	{
 		import std.path : baseName, dirName, stripExtension;
 		import std.string : toLower;
 
 		auto wt = probe(op.cwd);
+		auto m = loadManifestQuiet(wt.path, op.cwd);
+		auto mc = pickObservedManifestCard(m, op.port);
+
 		string proj;
-		if (wt.repoCommonDir.length)
+		if (m.found && m.project.length)
+			proj = m.project;
+		else if (wt.repoCommonDir.length)
 		{
 			auto main = baseName(wt.repoCommonDir) == ".git" ? dirName(wt.repoCommonDir) : wt.repoCommonDir;
 			proj = baseName(main);
@@ -1771,10 +1838,15 @@ final class Registry
 		if (!proj.length)
 			proj = "local";
 
+		string variant = m.found ? m.variant : "";
+		string groupId = m.found ? m.groupId : "";
+		string mIcon = (mc !is null && mc.icon.length) ? mc.icon : (m.found ? m.icon : "");
+		string mReadiness = mc !is null ? mc.readinessHttp : "";
+
 		auto exeStem = stripExtension(op.exeName).toLower;
 		auto rtName = cfg.runtimeLabels.get(exeStem, exeStem.length ? exeStem : "web");
 		auto cardName = sanitize(rtName) ~ "-" ~ op.port.to!string;
-		auto key = cardKey(proj, "", wt.label, cardName);
+		auto key = cardKey(proj, variant, wt.label, cardName);
 
 		auto existing = byKey(key);
 		bool isNew = existing is null;
@@ -1793,8 +1865,15 @@ final class Registry
 		}
 
 		c.project = proj;
+		c.variant = variant;
 		c.name = cardName;
 		c.kind = Kind.server;
+		if (groupId.length)
+			c.groupId = groupId;
+		if (mIcon.length)
+			c.icon = mIcon;
+		if (mReadiness.length)
+			c.readinessHttp = mReadiness;
 		c.worktree = wt;
 		c.cwd = op.cwd;
 		c.command = op.command.dup;
@@ -1813,7 +1892,13 @@ final class Registry
 		c.exitCode = 0;
 		c.status = "running";
 		c.initiator = Initiator("", "", "auto-detected (" ~ op.exeName ~ ")", "discovery", nowMs());
-		c.provenance["project"] = "discovered";
+		c.provenance["project"] = (m.found && m.project.length) ? "devcentr.sdl" : "discovered";
+		if (variant.length)
+			c.provenance["variant"] = "devcentr.sdl";
+		if (groupId.length)
+			c.provenance["groupId"] = "devcentr.sdl";
+		if (mIcon.length)
+			c.provenance["icon"] = "devcentr.sdl";
 		c.provenance["command"] = "discovered";
 
 		if (launcher !is null)

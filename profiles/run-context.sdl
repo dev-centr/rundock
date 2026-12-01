@@ -46,7 +46,7 @@ commandProfile "node" {
 }
 
 commandProfile "vite" {
-    commands "vite" "vitest"
+    commands "vite" "vitest" "vinxi"
     configFlag "-c" "--config"
     modeFlag "-m" "--mode"
     activates "Node.js" "Vite"

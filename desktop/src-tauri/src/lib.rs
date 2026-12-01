@@ -127,33 +127,223 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
 }
 
 const ICON_CAP: u64 = 1024 * 1024;
+const HTML_HEAD_CAP: u64 = 64 * 1024;
 
-fn icon_from_file(icon: &str, cwd: &str) -> Option<String> {
-    let mut p = PathBuf::from(icon);
-    if p.is_relative() && !cwd.is_empty() {
-        p = Path::new(cwd).join(p);
-    }
-    let mime = mime_for(&p)?;
-    let meta = std::fs::metadata(&p).ok()?;
+const LOCAL_ICON_CANDIDATES: &[&str] = &[
+    "public/favicon.svg",
+    "public/favicon.png",
+    "public/favicon.ico",
+    "public/icon.svg",
+    "public/icon.png",
+    "public/logo.svg",
+    "public/logo.png",
+    "public/apple-touch-icon.png",
+    "public/icon-192.png",
+    "static/favicon.svg",
+    "static/favicon.png",
+    "static/favicon.ico",
+    "static/icon.svg",
+    "static/logo.svg",
+    "src/app/icon.svg",
+    "src/app/icon.png",
+    "src/app/favicon.ico",
+    "app/icon.svg",
+    "app/icon.png",
+    "app/favicon.ico",
+    "src/favicon.svg",
+    "src/favicon.png",
+    "src/favicon.ico",
+    "assets/favicon.svg",
+    "assets/favicon.png",
+    "assets/favicon.ico",
+    "assets/logo.svg",
+    "assets/icon.svg",
+    "favicon.svg",
+    "favicon.png",
+    "favicon.ico",
+    "src-tauri/icons/128x128.png",
+    "src-tauri/icons/icon.png",
+    "src-tauri/icons/32x32.png",
+];
+
+fn icon_from_path(p: &Path) -> Option<String> {
+    let mime = mime_for(p)?;
+    let meta = std::fs::metadata(p).ok()?;
     if !meta.is_file() || meta.len() > ICON_CAP {
         return None;
     }
-    Some(data_url(mime, &std::fs::read(&p).ok()?))
+    Some(data_url(mime, &std::fs::read(p).ok()?))
 }
 
-fn icon_from_web(url: &str) -> Option<String> {
-    let r = agent(Duration::from_millis(1500)).get(url).call().ok()?;
+fn icon_from_file(icon: &str, base: &str) -> Option<String> {
+    let mut p = PathBuf::from(icon);
+    if p.is_relative() && !base.is_empty() {
+        p = Path::new(base).join(p);
+    }
+    icon_from_path(&p)
+}
+
+fn search_roots(cwd: &str, worktree: Option<&str>) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let mut push_unique = |raw: &str| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let norm = trimmed.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
+        let dup = roots.iter().any(|existing: &PathBuf| {
+            existing
+                .to_string_lossy()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+                == norm
+        });
+        if !dup {
+            roots.push(PathBuf::from(trimmed));
+        }
+    };
+    push_unique(cwd);
+    if let Some(wt) = worktree {
+        push_unique(wt);
+    }
+    roots
+}
+
+fn icon_from_project_dir(dir: &Path) -> Option<String> {
+    if !dir.is_dir() {
+        return None;
+    }
+    for rel in LOCAL_ICON_CANDIDATES {
+        let candidate = dir.join(rel);
+        if let Some(v) = icon_from_path(&candidate) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+enum WebIcon {
+    Found(String),
+    NotFound,
+    Unreachable,
+}
+
+fn icon_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_millis(600))
+        .timeout_read(Duration::from_millis(1000))
+        .build()
+}
+
+fn fetch_web_icon(url: &str) -> WebIcon {
+    match icon_agent().get(url).call() {
+        Ok(r) => {
+            let ct = r.content_type().to_ascii_lowercase();
+            let mut bytes = Vec::new();
+            use std::io::Read;
+            if r.into_reader().take(ICON_CAP).read_to_end(&mut bytes).is_err() || bytes.is_empty() {
+                return WebIcon::NotFound;
+            }
+            if ct.starts_with("image/") {
+                return WebIcon::Found(data_url(&ct, &bytes));
+            }
+            if url.to_ascii_lowercase().ends_with(".ico") && bytes.starts_with(&[0, 0, 1, 0]) {
+                return WebIcon::Found(data_url("image/x-icon", &bytes));
+            }
+            WebIcon::NotFound
+        }
+        Err(ureq::Error::Status(_, _)) => WebIcon::NotFound,
+        Err(ureq::Error::Transport(_)) => WebIcon::Unreachable,
+    }
+}
+
+fn html_attr_value(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{name}=");
+    let mut pos = 0;
+    while let Some(found) = lower[pos..].find(&needle) {
+        let start = pos + found;
+        let boundary_ok = start == 0
+            || lower.as_bytes()[start - 1].is_ascii_whitespace()
+            || lower.as_bytes()[start - 1] == b'<';
+        pos = start + needle.len();
+        if !boundary_ok {
+            continue;
+        }
+        let rest = tag[pos..].trim_start();
+        if let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let inner = &rest[quote.len_utf8()..];
+            if let Some(end) = inner.find(quote) {
+                return Some(inner[..end].trim().to_string());
+            }
+        } else {
+            let end = rest
+                .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+                .unwrap_or(rest.len());
+            if end > 0 {
+                return Some(rest[..end].trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_html_icon_href(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(idx) = lower[pos..].find("<link") {
+        let start = pos + idx;
+        let Some(end_rel) = html[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..=start + end_rel];
+        pos = start + end_rel + 1;
+        if let Some(rel) = html_attr_value(tag, "rel") {
+            let rel_low = rel.to_ascii_lowercase();
+            let is_icon = rel_low
+                .split_whitespace()
+                .any(|tok| tok == "icon" || tok == "apple-touch-icon");
+            if is_icon {
+                if let Some(href) = html_attr_value(tag, "href") {
+                    if !href.is_empty() {
+                        return Some(href);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn icon_from_html_page(root: &str) -> Option<String> {
+    let r = icon_agent().get(&format!("{root}/")).call().ok()?;
     let ct = r.content_type().to_ascii_lowercase();
-    if !ct.starts_with("image/") {
+    if !ct.contains("html") {
         return None;
     }
     let mut bytes = Vec::new();
     use std::io::Read;
-    r.into_reader().take(ICON_CAP).read_to_end(&mut bytes).ok()?;
-    if bytes.is_empty() {
-        return None;
+    r.into_reader().take(HTML_HEAD_CAP).read_to_end(&mut bytes).ok()?;
+    let html = String::from_utf8_lossy(&bytes);
+    let href = extract_html_icon_href(&html)?;
+    if href.starts_with("data:image/") {
+        return Some(href);
     }
-    Some(data_url(&ct, &bytes))
+    let resolved = if is_web_url(&href) {
+        if !is_loopback(&href) {
+            return None;
+        }
+        href
+    } else if href.starts_with('/') {
+        format!("{root}{href}")
+    } else {
+        format!("{root}/{href}")
+    };
+    match fetch_web_icon(&resolved) {
+        WebIcon::Found(v) => Some(v),
+        _ => None,
+    }
 }
 
 fn is_loopback(url: &str) -> bool {
@@ -164,35 +354,66 @@ fn is_loopback(url: &str) -> bool {
         || l.split("://").nth(1).map(|h| h.split(['/', ':']).next().unwrap_or("").ends_with(".localhost")).unwrap_or(false)
 }
 
-/// Resolve a card icon as a data URL: the card's icon (file or URL), then the
-/// live site's favicon (loopback only), else nothing (the UI draws a kind glyph).
-#[tauri::command]
-async fn load_icon(icon: String, cwd: String, url: String, live: bool) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !icon.is_empty() {
-            if is_web_url(&icon) {
-                if is_loopback(&icon) {
-                    if let Some(v) = icon_from_web(&icon) {
-                        return Some(v);
-                    }
-                }
-            } else if let Some(v) = icon_from_file(&icon, &cwd) {
-                return Some(v);
-            }
-        }
-        if live && is_loopback(&url) {
-            let root = url.trim_end_matches('/');
-            for p in ["/favicon.svg", "/favicon.ico", "/favicon.png"] {
-                if let Some(v) = icon_from_web(&format!("{root}{p}")) {
+fn resolve_icon(icon: &str, cwd: &str, worktree: Option<&str>, url: &str, live: bool) -> Option<String> {
+    let roots = search_roots(cwd, worktree);
+
+    if !icon.is_empty() {
+        if is_web_url(icon) {
+            if is_loopback(icon) {
+                if let WebIcon::Found(v) = fetch_web_icon(icon) {
                     return Some(v);
                 }
             }
+        } else {
+            for root in &roots {
+                if let Some(v) = icon_from_file(icon, &root.to_string_lossy()) {
+                    return Some(v);
+                }
+            }
+            if let Some(v) = icon_from_file(icon, "") {
+                return Some(v);
+            }
         }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
+    }
+
+    if live && is_loopback(url) {
+        let root = url.trim_end_matches('/');
+        let mut reachable = true;
+        for p in ["/favicon.svg", "/favicon.ico", "/favicon.png"] {
+            match fetch_web_icon(&format!("{root}{p}")) {
+                WebIcon::Found(v) => return Some(v),
+                WebIcon::NotFound => {}
+                WebIcon::Unreachable => {
+                    reachable = false;
+                    break;
+                }
+            }
+        }
+        if reachable {
+            if let Some(v) = icon_from_html_page(root) {
+                return Some(v);
+            }
+        }
+    }
+
+    for root in &roots {
+        if let Some(v) = icon_from_project_dir(root) {
+            return Some(v);
+        }
+    }
+
+    None
+}
+
+/// Resolve a card icon as a data URL: the card's icon (file or URL), then the
+/// live site's favicon (loopback only), then conventional local project favicons,
+/// else nothing (the UI draws a kind glyph).
+#[tauri::command]
+async fn load_icon(icon: String, cwd: String, worktree: Option<String>, url: String, live: bool) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || resolve_icon(&icon, &cwd, worktree.as_deref(), &url, live))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -253,4 +474,41 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rundock");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_html_link_icon_both_attr_orders() {
+        let html1 = r#"<html><head><link rel="icon" type="image/svg+xml" href="/brand/mark.svg"></head></html>"#;
+        assert_eq!(extract_html_icon_href(html1).as_deref(), Some("/brand/mark.svg"));
+
+        let html2 = r#"<html><head><link href='/assets/logo.png' rel='shortcut icon' /></head></html>"#;
+        assert_eq!(extract_html_icon_href(html2).as_deref(), Some("/assets/logo.png"));
+    }
+
+    #[test]
+    fn resolves_local_project_favicon_and_worktree_fallback() {
+        let root = std::env::temp_dir().join(format!("rundock-icon-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let sub = root.join("packages").join("api");
+        std::fs::create_dir_all(root.join("public")).unwrap();
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(root.join("public").join("favicon.svg"), "<svg></svg>").unwrap();
+
+        let cwd_str = sub.to_string_lossy().into_owned();
+        let wt_str = root.to_string_lossy().into_owned();
+
+        // Explicit relative icon declared at worktree root resolves even when cwd is a subfolder.
+        let explicit = resolve_icon("public/favicon.svg", &cwd_str, Some(&wt_str), "", false);
+        assert!(explicit.as_deref().unwrap_or("").starts_with("data:image/svg+xml;base64,"));
+
+        // Empty icon with non-live or non-HTTP service falls back to public/favicon.svg in worktree.
+        let fallback = resolve_icon("", &cwd_str, Some(&wt_str), "http://localhost:1/", false);
+        assert!(fallback.as_deref().unwrap_or("").starts_with("data:image/svg+xml;base64,"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -611,6 +611,71 @@ private string normalizeCmdToken(string tok)
 	return b;
 }
 
+private string stripToolScriptExt(string name)
+{
+	auto b = name.toLower;
+	foreach (ext; [".exe", ".cmd", ".bat", ".ps1", ".mjs", ".cjs", ".js", ".mts", ".cts", ".ts", ".py"])
+		if (b.endsWith(ext) && b.length > ext.length)
+			return b[0 .. $ - ext.length];
+	return b;
+}
+
+private bool isRuntimeVendorScriptPath(string p)
+{
+	if (!p.length)
+		return false;
+	auto norm = p.replace("\\", "/").toLower;
+	foreach (seg; norm.split("/"))
+	{
+		switch (seg)
+		{
+		case "node_modules", ".pnpm", ".yarn", "corepack", "site-packages", "dist-packages", ".venv", "venv", "nvm":
+			return true;
+		default:
+			break;
+		}
+	}
+	return norm.canFind("/appdata/roaming/npm/") || norm.canFind("/program files/nodejs/");
+}
+
+private string unwrapRuntimeToolCommand(const RunContextCatalog cat, string resolvedScript)
+{
+	if (!resolvedScript.length)
+		return "";
+	auto stem = stripToolScriptExt(baseName(resolvedScript));
+	if (stem.length && findCommandProfile(cat, stem) !is null)
+		return stem;
+
+	auto parts = resolvedScript.replace("\\", "/").split("/");
+	ptrdiff_t nmIdx = -1;
+	foreach (idx, seg; parts)
+		if (seg.toLower == "node_modules")
+			nmIdx = cast(ptrdiff_t) idx;
+	if (nmIdx >= 0 && cast(size_t) nmIdx + 1 < parts.length)
+	{
+		auto pkg = parts[cast(size_t) nmIdx + 1].toLower;
+		if (pkg.startsWith("@") && cast(size_t) nmIdx + 2 < parts.length)
+		{
+			auto sub = parts[cast(size_t) nmIdx + 2].toLower;
+			auto scoped = pkg ~ "/" ~ sub;
+			if (scoped == "@sveltejs/kit" && findCommandProfile(cat, "svelte-kit") !is null)
+				return "svelte-kit";
+			if (scoped == "@tauri-apps/cli" && findCommandProfile(cat, "tauri") !is null)
+				return "tauri";
+			if (scoped == "@astrojs/cli" && findCommandProfile(cat, "astro") !is null)
+				return "astro";
+			if (findCommandProfile(cat, sub) !is null)
+				return sub;
+		}
+		else if (pkg.length && pkg != ".bin" && pkg != ".pnpm")
+		{
+			if (findCommandProfile(cat, pkg) !is null)
+				return pkg;
+		}
+	}
+	return "";
+}
+
 private void appendUnique(ref string[] arr, string val)
 {
 	if (!val.length)
@@ -794,7 +859,7 @@ RunRouting inferRunRouting(const Card c, const RunContextCatalog cat)
 
 	void processTokens(const string[] argv, string baseDir, int depth)
 	{
-		if (!argv.length || depth > 2)
+		if (!argv.length || depth > 4)
 			return;
 
 		// Skip common shell / runner prefixes (`cmd /c`, `pwsh -c`, `env`, `npx`, `uv run`, `pnpm exec`).
@@ -948,7 +1013,14 @@ RunRouting inferRunRouting(const Card c, const RunContextCatalog cat)
 				if (cp !is null && cp.positionalScriptDir && !arg.startsWith("-"))
 				{
 					auto resolved = resolveAgainst(baseDir, arg);
-					if (resolved.length && exists(resolved) && isFile(resolved))
+					auto vendor = isRuntimeVendorScriptPath(resolved);
+					auto unwrapped = unwrapRuntimeToolCommand(cat, resolved);
+					if (unwrapped.length)
+					{
+						processTokens([unwrapped] ~ argv[i + 1 .. $], r.targetDir.length ? r.targetDir : baseDir, depth + 1);
+						return;
+					}
+					if (!vendor && resolved.length && exists(resolved) && isFile(resolved))
 					{
 						auto parent = normPath(dirName(resolved));
 						if (parent.length && exists(parent) && isDir(parent))
@@ -1768,4 +1840,40 @@ unittest // Python + venv + Docker discovery
 	assert(ctx.environment.any!(e => e.kind == "action" && e.actionId == "docker-browse"));
 	assert(ctx.settings.any!(s => s.profileId == "pyproject-toml"));
 	assert(ctx.settings.any!(s => s.profileId == "docker-compose"));
+}
+
+unittest // Node running node_modules/.bin/../vite/bin/vite.js unwraps Vite without hijacking targetDir into node_modules
+{
+	import std.file : mkdirRecurse, rmdirRecurse, tempDir, write;
+	import std.process : thisProcessID;
+	import std.conv : to;
+
+	auto root = buildPath(tempDir(), "rundock-ctx-node-vite-bin-" ~ thisProcessID.to!string);
+	if (exists(root))
+		rmdirRecurse(root);
+	scope (exit)
+		if (exists(root))
+			rmdirRecurse(root);
+
+	auto viteBinDir = buildPath(root, "node_modules", "vite", "bin");
+	mkdirRecurse(viteBinDir);
+	mkdirRecurse(buildPath(root, "node_modules", ".bin"));
+	write(buildPath(viteBinDir, "vite.js"), "// vite bin\n");
+	write(buildPath(root, "package.json"), `{"name":"jobtangent","devDependencies":{"vite":"^6.0.0"}}`);
+	write(buildPath(root, "vite.config.ts"), "export default {};\n");
+	write(buildPath(root, "tsconfig.json"), "{}\n");
+	write(buildPath(root, ".env"), "PORT=3000\n");
+
+	auto c = new Card;
+	c.kind = Kind.server;
+	c.cwd = root;
+	c.worktree.path = root;
+	c.command = ["node", buildPath(root, "node_modules", ".bin") ~ `\\..\vite\bin\vite.js`, "dev", "--port", "3000"];
+
+	auto ctx = discoverCardContext(c);
+	assert(ctx.targetDir.toLower == normPath(root).toLower, "targetDir must stay at project root, got " ~ ctx.targetDir);
+	assert(ctx.activeCommands.canFind("node"));
+	assert(ctx.activeCommands.canFind("vite"), "should unwrap vite from node_modules/vite/bin/vite.js");
+	assert(ctx.activeStacks.canFind("Vite"));
+	assert(ctx.settings.any!(s => s.profileId == "vite-config" && s.activeForRun));
 }

@@ -617,3 +617,61 @@ unittest
 	assert(dsGone["pending"][0]["id"].str != firstId);
 	assert(reg.currentSeq() > seqAfterFirst);
 }
+
+unittest
+{
+	// Observed external services read `.devcentr.sdl` from their process root (project, variant,
+	// groupId, and icon) on adoption, and backfill missing icons on engine restart.
+	import std.file : write;
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto stateDir = freshDir("discovery-manifest");
+	auto projDir = freshDir("discovery-manifest-proj");
+	scope (exit)
+	{
+		if (exists(stateDir))
+			rmdirRecurse(stateDir);
+		if (exists(projDir))
+			rmdirRecurse(projDir);
+	}
+
+	write(buildPath(projDir, ".devcentr.sdl"), `
+rundock {
+  project "JobTangent"
+  variant "solidstart"
+  group-id "jobtangent"
+  card "web" kind="server" port="3000" icon="public/favicon.svg" {
+    command "pnpm" "dev" "--port" "{port}"
+  }
+}
+`);
+
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(stateDir, fl, "rundock");
+	reg.decideDiscovery("", "include", projDir);
+
+	auto extProc = new FakeProc(61234);
+	extProc.created = 555_666_777UL;
+	fl.launched ~= extProc;
+
+	ObservedProcess op;
+	op.pid = 61234;
+	op.processCreateTime = 555_666_777UL;
+	op.processStartEpochMs = 500_000;
+	op.port = 3000;
+	op.exePath = "C:/Program Files/nodejs/node.exe";
+	op.exeName = "node.exe";
+	op.cwd = projDir;
+	op.command = ["node", buildPath(projDir, "node_modules", ".bin") ~ `\\..\vite\bin\vite.js`, "dev", "--port", "3000"];
+
+	reg.processDiscoveredProcesses([op], 100_000);
+	auto st = reg.state();
+	assert(st["cards"].array.length == 1);
+	auto c = st["cards"][0];
+	assert(c["observed"].boolean);
+	assert(c["project"].str == "JobTangent");
+	assert(c["variant"].str == "solidstart");
+	assert(c["groupId"].str == "jobtangent");
+	assert(c["icon"].str == "public/favicon.svg");
+	assert(c["provenance"]["icon"].str == "devcentr.sdl");
+}

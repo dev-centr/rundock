@@ -84,23 +84,29 @@ export function KindGlyph(props: { kind: string; size?: number }) {
 
 const iconCache = new Map<string, string | null>();
 
-/** The card's own icon (file or URL), else the live site's favicon, else a kind glyph. */
+/** The card's own icon (file or URL), else the live site's favicon, else a local project favicon, else a kind glyph. */
 export function CardIcon(props: { card: Card; size?: number }) {
   const size = () => props.size ?? 40;
   const [src] = createResource(
     () => {
       const c = props.card;
-      return { key: `${c.key}|${c.icon}|${isLive(c) ? c.url : ""}`, c };
+      const ready = c.status === "running";
+      return {
+        key: `${c.key}|${c.icon}|${c.cwd}|${c.worktree?.path ?? ""}|${isLive(c) ? c.url : ""}|${ready ? "ready" : c.status}`,
+        c,
+      };
     },
     async ({ key, c }) => {
       if (iconCache.has(key)) return iconCache.get(key) ?? null;
       let v: string | null = null;
       try {
-        v = await loadIcon(c.icon ?? "", c.worktree?.path || c.cwd || "", c.url ?? "", isLive(c));
+        v = await loadIcon(c.icon ?? "", c.cwd ?? "", c.worktree?.path ?? "", c.url ?? "", isLive(c));
       } catch {
         v = null;
       }
-      iconCache.set(key, v);
+      if (v !== null || c.status !== "starting") {
+        iconCache.set(key, v);
+      }
       return v;
     },
   );
