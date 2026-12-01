@@ -847,6 +847,8 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 	assert(cfg.excludePorts.canFind(17360));
 	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.unknown);
 	assert(evaluateDiscoveryPath(cfg, `C:\Windows\System32\svchost.exe`, `C:\Windows\System32`, 5173) == PathVerdict.excluded);
+	assert(evaluateDiscoveryPath(cfg, `C:\Riot Games\Riot Client\RiotClientServices.exe`, `C:\Riot Games\Riot Client`, 51234) == PathVerdict.excluded);
+	assert(evaluateDiscoveryPath(cfg, `C:\Riot Games\VALORANT\live\Engine\Binaries\Win64\Helper.exe`, `C:\Riot Games\VALORANT\live`, 51235) == PathVerdict.excluded);
 	assert(evaluateDiscoveryPath(cfg, `C:\Users\me\AppData\Local\Rundock\engine\rundock.exe`, `Z:\code\my-app`, 17360) == PathVerdict.excluded);
 
 	// User includes `Z:\code` and excludes `Z:\code\scratch` -> longest prefix wins!
