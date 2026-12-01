@@ -9,6 +9,7 @@
 mod devcentr;
 mod engine;
 mod tools;
+mod widget;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -195,15 +196,35 @@ async fn load_icon(icon: String, cwd: String, url: String, live: bool) -> Option
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let background = std::env::args().any(|a| a == "--background");
+    widget::set_started_in_background(background);
+    let Some(wake_handle) = widget::acquire_single_instance(background) else {
+        return;
+    };
+    widget::ensure_toast_aumid();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             engine::start_event_relay(app.handle().clone());
+            widget::start_wake_listener(app.handle().clone(), wake_handle);
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Rundock");
+                if background {
+                    let _ = w.set_skip_taskbar(true);
+                    let _ = w.hide();
+                }
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !widget::allow_exit() {
+                    api.prevent_close();
+                    widget::hide_to_background(window.app_handle());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             api,
@@ -219,6 +240,13 @@ pub fn run() {
             tools::open_in_uniconfig,
             tools::docker_browse,
             tools::open_docker_desktop,
+            widget::started_in_background,
+            widget::is_fullscreen_active,
+            widget::set_widget_presence,
+            widget::notify_service,
+            widget::autostart_status,
+            widget::set_autostart,
+            widget::quit_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rundock");

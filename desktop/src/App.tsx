@@ -6,6 +6,7 @@ import { Card } from "./api";
 import { cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
+import DiscoveryDialog from "./components/DiscoveryDialog";
 import DockModal from "./components/DockModal";
 import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
@@ -275,6 +276,8 @@ export default function App() {
           selectCard(c);
         }}
       />
+
+      <DiscoveryDialog onError={showError} />
 
       <Show when={toast()}>
         <div

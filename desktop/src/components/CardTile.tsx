@@ -89,6 +89,11 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               : `${c().steps?.length ?? 0} steps`}
           </Badge>
         </Show>
+        <Show when={c().observed}>
+          <Badge round variant="outline" title="Auto-detected external process; open details to Take over for live logs">
+            Observed
+          </Badge>
+        </Show>
         <Show when={c().transient}>
           <Badge round variant="subtle">
             Transient

@@ -97,6 +97,8 @@ export interface Card {
   archiveOnExit?: boolean;
   archived?: boolean;
   archivedAt?: string;
+  observed?: boolean;
+  exePath?: string;
   initiator: Initiator;
   subscribers: Subscriber[];
   connectedSubscribers: number;
@@ -219,12 +221,53 @@ export function api<T = any>(method: "GET" | "POST", path: string, body?: unknow
 
 export const ref = (c: Card) => encodeURIComponent(c.key);
 
+export interface DiscoveryRuleEntry {
+  action: "include" | "exclude" | string;
+  path: string;
+  expandedPath: string;
+  source: string;
+}
+
+export interface PendingDiscovery {
+  id: string;
+  pid: number;
+  port: number;
+  url: string;
+  exePath: string;
+  exeName: string;
+  cwd: string;
+  command: string[];
+  commandLine: string;
+  pathSegments: string[];
+  detectedAt: string;
+}
+
+export interface DiscoveryState {
+  pending: PendingDiscovery[];
+  rules: DiscoveryRuleEntry[];
+  userRules: DiscoveryRuleEntry[];
+  userRulesPath: string;
+  pollIntervalSec: number;
+  bootGraceSec: number;
+}
+
+export interface PresenceResult {
+  visible: boolean;
+  skipTaskbar: boolean;
+  deferredFullscreen: boolean;
+}
+
 export const getState = (includeArchived = true) =>
-  api<{ seq: number; cards: Card[]; archivedCount?: number }>(
+  api<{ seq: number; cards: Card[]; archivedCount?: number; pendingDiscoveryCount?: number }>(
     "GET",
     includeArchived ? "/v1/state?includeArchived=true" : "/v1/state",
   );
 export const getEngineInfo = () => api<EngineInfo>("GET", "/v1/engine");
+export const getDiscovery = () => api<DiscoveryState>("GET", "/v1/discovery");
+export const decideDiscovery = (id: string, action: "include" | "exclude" | "dismiss", pathPrefix = "") =>
+  api<DiscoveryState>("POST", "/v1/discovery/decide", { id, action, pathPrefix });
+export const removeDiscoveryRule = (path: string) =>
+  api<DiscoveryState>("POST", "/v1/discovery/rules/remove", { path });
 export const getCardContext = (c: Card) => api<CardContext>("GET", `/v1/cards/${ref(c)}/context`);
 /** A role span from shell-colorizer; `start16` / `end16` are UTF-16 offsets into `text`. */
 export interface OutputSpan {
@@ -256,13 +299,24 @@ export const getOutput = (c: Card, tail = 400, step?: number) =>
 /** Colorized lines when the engine sends them, else the plain lines with no spans. */
 export const outputLines = (o: CardOutput): OutputLine[] =>
   Array.isArray(o.colorized) ? o.colorized : (o.lines ?? []).map((text) => ({ text, spans: [] }));
-export const cardAction = (c: Card, action: "stop" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive") =>
-  api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
+export const cardAction = (
+  c: Card,
+  action: "stop" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive" | "takeover",
+) => api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
 export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
 export const ensureCard = (params: Record<string, unknown>) =>
   api<{ action: string; card: Card }>("POST", "/v1/cards/ensure", params);
 
 export const ensureEngine = () => invoke<EngineStatus>("ensure_engine");
+export const startedInBackground = () => invoke<boolean>("started_in_background");
+export const isFullscreenActive = () => invoke<boolean>("is_fullscreen_active");
+export const setWidgetPresence = (visible: boolean, skipTaskbar: boolean, activate = false) =>
+  invoke<PresenceResult>("set_widget_presence", { visible, skipTaskbar, activate });
+export const notifyService = (title: string, body: string) =>
+  invoke<boolean>("notify_service", { title, body });
+export const autostartStatus = () => invoke<boolean>("autostart_status");
+export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
+export const quitApp = () => invoke<void>("quit_app");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });

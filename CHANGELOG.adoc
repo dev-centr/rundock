@@ -3,6 +3,14 @@
 
 == Unreleased
 
+=== Persistent desktop widget, detached re-attachment, and declarative process discovery
+
+* Keep spawned servers alive across engine restarts and crashes: Windows cards now run in named Job Objects (`Local\Rundock-...`) without `KILL_ON_JOB_CLOSE`, restrict handle inheritance strictly to stdout/stderr/stdin (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`) so detached children never pin engine ports or pipes, and re-attach automatically by PID + process creation time + Job Object on startup. `rundock engine stop` now preserves running cards by default (pass `--stop-cards` to tear down live cards too).
+* Add declarative, profile-driven local process discovery (`profiles/process-discovery.sdl`, `<stateDir>/profiles/*.sdl`, and `<stateDir>/discovery-rules.sdl`): zero-admin Windows listener discovery (`GetExtendedTcpTable`) + same-user PEB working-directory/command interrogation + boot-grace suppression + longest-prefix-wins `includePath` / `excludePath` matching.
+* Add `GET /v1/discovery`, `POST /v1/discovery/decide`, `POST /v1/discovery/rules/remove`, and `POST /v1/cards/{card}/takeover` (plus matching JSON-RPC methods) so auto-detected external processes appear as *Observed* cards with Stop, Pause, Exclude folder, and 1-click *Take over* (restart inside Rundock for full colorized logs).
+* Add the interactive *Folder-Prefix Disambiguation Dialog* for newly detected services in unrecognized locations: a flat 2D conjoined rectangular horizontal folder-segment queue (none selected by default, clicking segment `i` highlights `0..i`, live constructed path readout, and bottom-right green *Include* / red *Exclude* buttons that persist rules to `discovery-rules.sdl`).
+* Turn Rundock desktop into a persistent desktop widget without a system tray icon: closing the window hides it to the background, taskbar presence modulates when idle, new or auto-detected services reveal politely with a Windows toast notification without ever interrupting fullscreen apps (`SHQueryUserNotificationState`), single-instance wake-up brings back a hidden window on relaunch, and the *Engine* status page adds *Desktop widget* settings (sign-in autostart, auto-hide when idle, *Hide to background*, *Quit Rundock*) and *Process discovery rules* management.
+
 === Multi-step execution batteries and transient archiving
 
 * Add multi-step execution batteries on `cli-run` cards (`steps[]`, `continueOnError`, `currentStep`, `stepSummary`), so a sequence of test or benchmark commands runs silently under a single card with per-step status, duration, exit code, and colorized output slices (`GET /v1/cards/{card}/output?step=I`).

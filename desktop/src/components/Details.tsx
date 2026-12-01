@@ -11,6 +11,7 @@ import {
   Card,
   CardContext,
   cardAction,
+  decideDiscovery,
   destroyCard,
   devcentrStatus,
   fmtAgo,
@@ -162,6 +163,11 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                   : `Battery (${c().steps?.length ?? 0})`}
               </Badge>
             </Show>
+            <Show when={c().observed}>
+              <Badge round variant="outline" title="Detected automatically from a listening port; use Take over to restart inside Rundock for live logs">
+                Observed
+              </Badge>
+            </Show>
             <Show when={c().transient}>
               <Badge round variant="subtle">
                 Transient
@@ -244,6 +250,26 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               Pause
             </ActionButton>
           </Show>
+          <Show when={c().observed}>
+            <ActionButton
+              variant="outline"
+              reason={busyReason() || (!c().command?.length && "No command line was captured for this process")}
+              tip="Stop the external process and relaunch it inside Rundock for live colorized logs"
+              onClick={() => run("takeover", () => cardAction(c(), "takeover"))}
+            >
+              Take over
+            </ActionButton>
+            <Show when={c().cwd}>
+              <ActionButton
+                variant="outline"
+                reason={busyReason()}
+                tip={`Add ${c().cwd} to discovery exclude rules so future processes here are ignored`}
+                onClick={() => run("exclude", () => decideDiscovery("", "exclude", c().cwd))}
+              >
+                Exclude folder
+              </ActionButton>
+            </Show>
+          </Show>
           <ActionButton
             variant="outline"
             reason={busyReason() || (pushing() && "A push hand-off is already in progress")}
@@ -277,6 +303,13 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
         <ContextToolbars card={c()} context={context()} onError={props.onError} />
       </div>
+
+      <Show when={c().observed}>
+        <div role="status" class="rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground">
+          <strong class="text-foreground">Externally detected process.</strong> Rundock adopted this service from its listening port (PID {c().pid}). Stop and Pause work immediately; click{" "}
+          <strong class="text-foreground">Take over</strong> to restart it inside Rundock for full colorized output capture.
+        </div>
+      </Show>
 
       <Show when={c().pushState && c().pushState !== "idle"}>
         <div
