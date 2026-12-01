@@ -32,26 +32,62 @@ function buildPrefixPath(segments: string[], upToIndex: number, originalPath: st
  * - Clicking segment `i` highlights all segments `0..i` inclusively.
  * - Displays the constructed path string clearly above the queue.
  * - Bottom-right green Include & red Exclude overlay buttons enabled once a segment is selected.
+ * - Preserves the user's selected folder segment across background discovery/state polls;
+ *   only resets when the displayed runtime actually disappears or changes to a different process.
  */
 export default function DiscoveryDialog(props: { onError: (m: string) => void }) {
-  const current = createMemo<PendingDiscovery | null>(() => pendingDiscoveries()[0] ?? null);
-  const queueCount = createMemo(() => pendingDiscoveries().length);
+  const [pinnedId, setPinnedId] = createSignal<string | null>(null);
   const [selectedIdx, setSelectedIdx] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  // Reset selection to NONE whenever a different pending process enters the dialog.
+  // Pin to the currently displayed pending process so background polls and queue
+  // additions never jump or reset the dialog while that runtime is still present.
+  const current = createMemo<PendingDiscovery | null>(() => {
+    const list = pendingDiscoveries();
+    if (!list.length) return null;
+    const pinned = pinnedId();
+    if (pinned) {
+      const match = list.find((p) => p.id === pinned);
+      if (match) return match;
+    }
+    return list[0];
+  });
+
+  // Equality-checked primitive id: only notifies when the displayed runtime actually
+  // disappears or advances to a different process — never on object-identity poll refreshes.
+  const activeId = createMemo(() => current()?.id ?? "");
+
   createEffect(
-    on(
-      () => current()?.id ?? "",
-      () => setSelectedIdx(null),
-    ),
+    on(activeId, (id, prevId) => {
+      setPinnedId(id || null);
+      if (id !== prevId) {
+        setSelectedIdx(null);
+      }
+    }),
   );
+
+  // Value-compared segments so segment buttons never remount on background polls.
+  const pathSegments = createMemo<string[]>(
+    () => current()?.pathSegments ?? [],
+    [],
+    {
+      equals: (a, b) => a.length === b.length && a.every((v, idx) => v === b[idx]),
+    },
+  );
+
+  const queueCount = createMemo(() => pendingDiscoveries().length);
+  const activePosition = createMemo(() => {
+    const id = activeId();
+    if (!id) return 1;
+    const idx = pendingDiscoveries().findIndex((p) => p.id === id);
+    return idx >= 0 ? idx + 1 : 1;
+  });
 
   const selectedPath = createMemo(() => {
     const item = current();
     const idx = selectedIdx();
     if (!item || idx === null) return "";
-    return buildPrefixPath(item.pathSegments, idx, item.cwd);
+    return buildPrefixPath(pathSegments(), idx, item.cwd);
   });
 
   const decide = async (action: "include" | "exclude" | "dismiss") => {
@@ -62,6 +98,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
     try {
       await decideDiscovery(item.id, action, action === "dismiss" ? "" : selectedPath());
       setSelectedIdx(null);
+      setPinnedId(null);
       await refresh();
     } catch (e) {
       props.onError(String(e));
@@ -71,7 +108,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
   };
 
   return (
-    <Dialog open={!!current()} onOpenChange={(open) => { if (!open) void decide("dismiss"); }}>
+    <Dialog open={activeId().length > 0} onOpenChange={(open) => { if (!open) void decide("dismiss"); }}>
       <DialogContent class="max-w-2xl">
         <Show when={current()}>
           {(item) => (
@@ -90,7 +127,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                   </Badge>
                   <Show when={queueCount() > 1}>
                     <Badge round variant="subtle">
-                      1 of {queueCount()}
+                      {activePosition()} of {queueCount()}
                     </Badge>
                   </Show>
                 </div>
@@ -152,7 +189,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                     aria-label="Folder path segments"
                     class="inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded border border-border-strong bg-surface-0"
                   >
-                    <For each={item().pathSegments}>
+                    <For each={pathSegments()}>
                       {(seg, i) => {
                         const highlighted = () => selectedIdx() !== null && i() <= selectedIdx()!;
                         return (

@@ -1854,16 +1854,27 @@ final class Registry
 					activePorts[c.port] = true;
 			}
 
-			// Prune pending discoveries whose PID is no longer listening or was adopted.
+			// Prune pending discoveries only when their runtime actually disappears or was adopted.
+			// Match by PID or stable `cwd|exeName` id so worker PID rotations under the same
+			// folder/executable update in place without churning or reordering the dialog queue.
+			import std.string : toLower;
+
 			bool[int] liveObsPids;
+			bool[string] liveObsIds;
 			foreach (op; observed)
+			{
 				liveObsPids[op.pid] = true;
+				if (op.cwd.length && op.pid !in activePids && op.port !in activePorts)
+					liveObsIds[op.cwd.toLower ~ "|" ~ op.exeName.toLower] = true;
+			}
 
 			PendingDiscovery[] keptPending;
 			bool pendingChanged;
 			foreach (pd; pendingDiscoveries)
 			{
-				if (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
+				auto stillPresent = (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
+					|| (pd.id in liveObsIds);
+				if (stillPresent)
 					keptPending ~= pd;
 				else
 					pendingChanged = true;
@@ -1891,8 +1902,6 @@ final class Registry
 				if (bootMs > 0 && cfg.bootGraceSec > 0 && op.processStartEpochMs > 0
 						&& op.processStartEpochMs <= bootMs + cast(long) cfg.bootGraceSec * 1000)
 					continue;
-
-				import std.string : toLower;
 
 				auto id = op.cwd.toLower ~ "|" ~ op.exeName.toLower;
 				if (id in dismissedDiscoveryIds)

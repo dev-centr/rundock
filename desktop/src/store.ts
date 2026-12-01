@@ -70,6 +70,16 @@ let deferredReveal = false;
 let deferredToast: { title: string; body: string } | null = null;
 let bgMode = false;
 let initialPresenceSynced = false;
+let lastPresenceKey = "";
+
+async function applyPresence(visible: boolean, skipTaskbar: boolean, activate = false) {
+  const key = `${visible ? 1 : 0}:${skipTaskbar ? 1 : 0}`;
+  if (!activate && key === lastPresenceKey) return;
+  const r = await setWidgetPresence(visible, skipTaskbar, activate);
+  if (!r.deferredFullscreen) {
+    lastPresenceKey = `${r.visible ? 1 : 0}:${r.skipTaskbar ? 1 : 0}`;
+  }
+}
 
 async function revealPolite(toast?: { title: string; body: string }) {
   try {
@@ -104,16 +114,16 @@ async function syncIdlePresence() {
       if (!windowVisible() || !initialPresenceSynced) {
         await revealPolite();
       } else {
-        await setWidgetPresence(true, false, false);
+        await applyPresence(true, false, false);
       }
     } else if (autoHideWhenEmpty()) {
       // Nothing active: drop from taskbar when idle/backgrounded; if launched explicitly
       // by the user on a visible desktop, only hide from taskbar once closed or started with --background.
       if (bgMode || !windowVisible()) {
-        await setWidgetPresence(false, true, false);
+        await applyPresence(false, true, false);
         setWindowVisible(false);
       } else {
-        await setWidgetPresence(true, true, false);
+        await applyPresence(true, true, false);
       }
     }
     initialPresenceSynced = true;
@@ -262,11 +272,13 @@ export async function startLive(): Promise<void> {
 
   await listen("rundock://hidden", () => {
     setWindowVisible(false);
+    lastPresenceKey = "0:1";
   });
 
   await listen("rundock://revealed", () => {
     setWindowVisible(true);
     deferredReveal = false;
+    lastPresenceKey = "1:0";
   });
 
   await listen<{ connected: boolean; error?: string }>("rundock://connection", (e) => {

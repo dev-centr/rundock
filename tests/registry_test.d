@@ -543,3 +543,60 @@ unittest
 	reg.processDiscoveredProcesses([afterDestroy], 100_000);
 	assert(reg.discoveryState()["pending"].array.length == 1, "destroyed session cwd is no longer auto-whitelisted");
 }
+
+unittest
+{
+	// Pending discovery stays pinned in place across repeated polls and PID rotations
+	// under the same cwd|exeName, and is only pruned when the runtime actually disappears.
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery-stability");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto reg = new Registry(dir, new FakeLauncher, "rundock");
+
+	ObservedProcess a;
+	a.pid = 50001;
+	a.processStartEpochMs = 500_000;
+	a.port = 5173;
+	a.exePath = "C:/Program Files/nodejs/node.exe";
+	a.exeName = "node.exe";
+	a.cwd = "Z:/sandbox/proj-a";
+	a.command = ["node", "dev.js"];
+
+	ObservedProcess b;
+	b.pid = 50002;
+	b.processStartEpochMs = 500_100;
+	b.port = 5174;
+	b.exePath = "C:/Program Files/nodejs/node.exe";
+	b.exeName = "node.exe";
+	b.cwd = "Z:/sandbox/proj-b";
+	b.command = ["node", "api.js"];
+
+	reg.processDiscoveredProcesses([a, b], 100_000);
+	auto seqAfterFirst = reg.currentSeq();
+	assert(reg.discoveryState()["pending"].array.length == 2);
+	auto firstId = reg.discoveryState()["pending"][0]["id"].str;
+
+	// Re-polling with identical processes must not emit discovery.updated or reorder.
+	reg.processDiscoveredProcesses([a, b], 100_000);
+	assert(reg.currentSeq() == seqAfterFirst, "no spurious discovery.updated on unchanged poll");
+	assert(reg.discoveryState()["pending"][0]["id"].str == firstId);
+
+	// Worker PID rotation for `a` updates PID/port in place without reordering or pruning.
+	a.pid = 50099;
+	a.port = 5180;
+	reg.processDiscoveredProcesses([a, b], 100_000);
+	assert(reg.currentSeq() == seqAfterFirst, "in-place PID rotation must not churn pending queue");
+	auto dsRot = reg.discoveryState();
+	assert(dsRot["pending"].array.length == 2);
+	assert(dsRot["pending"][0]["id"].str == firstId);
+	assert(cast(int) dsRot["pending"][0]["pid"].integer == 50099);
+
+	// Only when runtime `a` actually disappears is it pruned from pending.
+	reg.processDiscoveredProcesses([b], 100_000);
+	auto dsGone = reg.discoveryState();
+	assert(dsGone["pending"].array.length == 1);
+	assert(dsGone["pending"][0]["id"].str != firstId);
+	assert(reg.currentSeq() > seqAfterFirst);
+}
