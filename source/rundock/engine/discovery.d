@@ -424,6 +424,33 @@ DiscoveryConfig loadDiscoveryConfig(string stateDir)
 	return cfg;
 }
 
+/// Dynamically merge registered Rundock session paths as implicit `include` rules
+/// (for the duration of each session's lifetime in the registry).
+/// Existing rules at the exact same canonical path (e.g. an explicit user exclude) take precedence.
+void mergeSessionIncludePaths(ref DiscoveryConfig cfg, const(string)[] sessionPaths)
+{
+	foreach (raw; sessionPaths)
+	{
+		auto trimmed = raw.strip;
+		if (!trimmed.length)
+			continue;
+		auto normExp = canonicalForMatch(trimmed);
+		if (!normExp.length)
+			continue;
+		bool existsExact;
+		foreach (existing; cfg.pathRules)
+		{
+			if (canonicalForMatch(existing.expandedPath) == normExp)
+			{
+				existsExact = true;
+				break;
+			}
+		}
+		if (!existsExact)
+			cfg.pathRules ~= DiscoveryRuleEntry("include", trimmed, trimmed, "session");
+	}
+}
+
 private string escapeSdlStr(string s)
 {
 	return s.replace(`\`, `\\`).replace(`"`, `\"`);

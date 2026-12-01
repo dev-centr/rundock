@@ -23,6 +23,8 @@ interface ProcHandle
 {
 	/// Root process id.
 	int pid();
+	/// All live PIDs belonging to this process tree (root + Job Object / descendants).
+	int[] treePids();
 	/// Kernel process creation timestamp (Win32 FILETIME 100ns ticks; 0 if unavailable).
 	ulong createTime();
 	/// Named Job Object handle name (Windows) for re-attachment after engine restarts.
@@ -100,7 +102,9 @@ version (Windows)
 		CREATE_UNICODE_ENVIRONMENT_ = 0x00000400,
 		CREATE_NO_WINDOW_ = 0x08000000,
 		EXTENDED_STARTUPINFO_PRESENT_ = 0x00080000,
+		STARTF_USESHOWWINDOW_ = 0x00000001,
 		STARTF_USESTDHANDLES_ = 0x00000100,
+		SW_HIDE_ = 0,
 		FILE_APPEND_DATA_ = 0x0004,
 		OPEN_ALWAYS_ = 4,
 		OPEN_EXISTING_ = 3,
@@ -348,7 +352,11 @@ version (Windows)
 			else
 				siEx.StartupInfo.cb = STARTUPINFOW.sizeof;
 			if (!spec.gui)
+			{
 				flags |= CREATE_NO_WINDOW_;
+				siEx.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW_;
+				siEx.StartupInfo.wShowWindow = SW_HIDE_;
+			}
 			PROCESS_INFORMATION pi;
 			auto cwdW = spec.cwd.length ? spec.cwd.toUTF16z : null;
 			if (!CreateProcessW(null, cmdW.ptr, null, null, TRUE, flags, env.ptr, cwdW, &siEx.StartupInfo, &pi))
@@ -443,6 +451,25 @@ version (Windows)
 		int pid()
 		{
 			return cast(int) pid_;
+		}
+
+		int[] treePids()
+		{
+			bool[uint] seen;
+			int[] out_;
+			void add(uint id)
+			{
+				if (id == 0 || id in seen)
+					return;
+				seen[id] = true;
+				out_ ~= cast(int) id;
+			}
+			add(pid_);
+			foreach (id; jobPids())
+				add(id);
+			foreach (id; collectProcessTreePids(pid_))
+				add(id);
+			return out_;
 		}
 
 		ulong createTime()
@@ -605,6 +632,7 @@ else version (Posix)
 
 		this(int pid) { pid_ = pid; }
 		int pid() { return pid_; }
+		int[] treePids() { return pid_ > 0 ? [pid_] : null; }
 		ulong createTime() { return 0; }
 		string jobName() { return ""; }
 		bool alive()
@@ -650,6 +678,12 @@ else version (Posix)
 		int pid()
 		{
 			return p.processID;
+		}
+
+		int[] treePids()
+		{
+			auto id = pid();
+			return id > 0 ? [id] : null;
 		}
 
 		ulong createTime()

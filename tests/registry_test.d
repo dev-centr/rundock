@@ -16,6 +16,7 @@ import rundock.engine.registry;
 final class FakeProc : ProcHandle
 {
 	int id;
+	int[] childPids;
 	ulong created = 123456;
 	string job;
 	bool running = true;
@@ -31,6 +32,11 @@ final class FakeProc : ProcHandle
 	int pid()
 	{
 		return id;
+	}
+
+	int[] treePids()
+	{
+		return id > 0 ? ([id] ~ childPids) : childPids.dup;
 	}
 
 	ulong createTime()
@@ -457,4 +463,83 @@ unittest
 	assert(afterEx["userRules"].array.length == 2);
 	auto afterRm = reg.removeDiscoveryRule("Z:/custom-sandbox/ignore-me");
 	assert(afterRm["userRules"].array.length == 1);
+}
+
+unittest
+{
+	// 1) Descendant PIDs inside a live managed card's process tree (e.g. pnpm -> node on a secondary
+	//    port like Vite HMR) must never trigger a discovery prompt or create a duplicate card.
+	// 2) Registered non-observed sessions dynamically auto-whitelist their cwd for the duration
+	//    of their lifetime in the registry (even while stopped), and stop whitelisting once destroyed.
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery-session-whitelist");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	auto s = serverSpec("main");
+	s.cwd = "Z:/unlisted-workspace/jobtangent";
+	s.portSpec = "3000";
+	auto started = reg.upsert(s, agent("A"));
+	auto rootCardId = started["card"]["id"].str;
+	// Simulate child node.exe (PID 22222) spawned inside pnpm's Job Object listening on secondary port 56214.
+	fl.launched[0].childPids ~= 22222;
+
+	ObservedProcess childOp;
+	childOp.pid = 22222;
+	childOp.processCreateTime = 111_222_333UL;
+	childOp.processStartEpochMs = 500_000;
+	childOp.port = 56214;
+	childOp.exePath = "C:/Program Files/nodejs/node.exe";
+	childOp.exeName = "node.exe";
+	childOp.cwd = "Z:/unlisted-workspace/jobtangent";
+	childOp.command = ["node", "vite.js", "dev", "--port", "3000"];
+	childOp.commandLine = "node vite.js dev --port 3000";
+
+	reg.processDiscoveredProcesses([childOp], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 0, "descendant PID must not prompt");
+	assert(reg.state()["cards"].array.length == 1, "descendant PID must not create duplicate card");
+
+	// Dynamic session rule shows up in effective discovery rules without polluting userRules.
+	bool foundSessionRule;
+	foreach (r; reg.discoveryState()["rules"].array)
+		if (r["source"].str == "session" && r["action"].str == "include")
+			foundSessionRule = true;
+	assert(foundSessionRule, "registered session path should appear in dynamic session rules");
+	assert(reg.discoveryState()["userRules"].array.length == 0, "session rule must not pollute userRules");
+
+	// Stop the managed session (still lives in registry): an external listener in the same cwd
+	// is auto-whitelisted without prompting.
+	reg.stop(rootCardId);
+	auto extProc = new FakeProc(33333);
+	extProc.created = 444_555_666UL;
+	fl.launched ~= extProc;
+
+	ObservedProcess extOp;
+	extOp.pid = 33333;
+	extOp.processCreateTime = 444_555_666UL;
+	extOp.processStartEpochMs = 600_000;
+	extOp.port = 4173;
+	extOp.exePath = "C:/Program Files/nodejs/node.exe";
+	extOp.exeName = "node.exe";
+	extOp.cwd = "Z:/unlisted-workspace/jobtangent";
+	extOp.command = ["node", "preview.js"];
+	extOp.commandLine = "node preview.js";
+
+	reg.processDiscoveredProcesses([extOp], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 0, "stopped session cwd remains auto-whitelisted");
+	assert(reg.state()["cards"].array.length == 2, "auto-whitelisted external process adopted immediately");
+
+	// Clean up observed card and destroy the managed session -> dynamic auto-whitelist expires.
+	auto obsId = reg.state()["cards"][1]["id"].str;
+	reg.destroy(obsId, true);
+	reg.destroy(rootCardId, true);
+
+	ObservedProcess afterDestroy = extOp;
+	afterDestroy.pid = 33334;
+	afterDestroy.port = 4174;
+	reg.processDiscoveredProcesses([afterDestroy], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 1, "destroyed session cwd is no longer auto-whitelisted");
 }

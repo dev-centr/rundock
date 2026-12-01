@@ -1685,9 +1685,28 @@ final class Registry
 			return discoveryStateLocked();
 	}
 
-	private JSONValue discoveryStateLocked()
+	/// Build the effective discovery config: persisted profiles + user rules + dynamic
+	/// auto-whitelist for every managed session currently in the registry.
+	private DiscoveryConfig effectiveDiscoveryConfigLocked()
 	{
 		auto cfg = loadDiscoveryConfig(dir_);
+		string[] sessionPaths;
+		foreach (c; cards)
+		{
+			if (c.observed)
+				continue;
+			if (c.cwd.length)
+				sessionPaths ~= c.cwd;
+			if (c.worktree.path.length)
+				sessionPaths ~= c.worktree.path;
+		}
+		mergeSessionIncludePaths(cfg, sessionPaths);
+		return cfg;
+	}
+
+	private JSONValue discoveryStateLocked()
+	{
+		auto cfg = effectiveDiscoveryConfigLocked();
 		auto userRules = loadUserDiscoveryRules(dir_);
 		JSONValue r = JSONValue.emptyObject;
 		JSONValue[] pend;
@@ -1814,11 +1833,11 @@ final class Registry
 	/// Process a snapshot of observed listening processes against declarative discovery profiles.
 	void processDiscoveredProcesses(const(ObservedProcess)[] observed, long bootMs = 0)
 	{
-		auto cfg = loadDiscoveryConfig(dir_);
 		auto now = nowMs();
 
 		synchronized (mtx)
 		{
+			auto cfg = effectiveDiscoveryConfigLocked();
 			bool[int] activePids;
 			bool[ushort] activePorts;
 			foreach (c; cards)
@@ -1827,6 +1846,10 @@ final class Registry
 					continue;
 				if (c.pid > 0)
 					activePids[c.pid] = true;
+				if (auto h = c.key in procs)
+					foreach (tp; h.treePids())
+						if (tp > 0)
+							activePids[tp] = true;
 				if (c.port > 0)
 					activePorts[c.port] = true;
 			}
@@ -1936,7 +1959,7 @@ final class Registry
 				throw new RpcError(ErrCode.invalidParams, "pathPrefix is required for " ~ action);
 
 			upsertUserDiscoveryRule(dir_, action, pathPrefix);
-			auto cfg = loadDiscoveryConfig(dir_);
+			auto cfg = effectiveDiscoveryConfigLocked();
 
 			PendingDiscovery[] remaining;
 			foreach (pd; pendingDiscoveries)
