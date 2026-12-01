@@ -81,6 +81,7 @@ interface MenuState {
 export default function ContextToolbars(props: {
   card: Card;
   context: CardContext | null;
+  loading?: boolean;
   onError: (m: string) => void;
 }) {
   const [hasUniConfig, setHasUniConfig] = createSignal(false);
@@ -167,82 +168,110 @@ export default function ContextToolbars(props: {
     Object.entries(props.card.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
   );
 
+  const isInitialLoading = () => !!props.loading && props.context === null;
+
   return (
     <>
-      <Show when={envItems().length > 0}>
-        <div
-          role="toolbar"
-          aria-label="Environment"
-          class="flex flex-wrap items-center gap-1.5 rounded-lg border border-toolbar-2-border bg-toolbar-2 px-2.5 py-2 shadow-tile"
+      <div
+        role="toolbar"
+        aria-label="Environment"
+        class="flex min-h-[46px] flex-wrap items-center gap-1.5 rounded-lg border border-toolbar-2-border bg-toolbar-2 px-2.5 py-2 shadow-tile"
+      >
+        <span class="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-toolbar-2-accent">
+          Environment
+        </span>
+        <Show
+          when={!isInitialLoading()}
+          fallback={
+            <span class="inline-flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+              <span class="inline-block size-3 animate-spin rounded-full border-2 border-toolbar-2-accent/30 border-t-toolbar-2-accent" aria-hidden="true" />
+              <span>Detecting environment…</span>
+            </span>
+          }
         >
-          <span class="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-toolbar-2-accent">
-            Environment
-          </span>
-          <For each={envItems()}>
-            {(item) => (
-              <Tooltip>
-                <TooltipTrigger
-                  as={Button}
-                  size="xs"
-                  variant="outline"
-                  class={cn(
-                    "h-7 border-toolbar-2-border/90 bg-surface-1/85 font-mono text-xs hover:bg-surface-1",
-                    !item.activeForRun && "opacity-75 hover:opacity-100",
-                    item.actionId === "docker-browse" && "font-sans font-medium",
-                    item.actionId === "run-env" && "font-sans font-medium",
-                  )}
-                  onClick={() => openItem(item)}
-                  onContextMenu={(e: MouseEvent) => openContextMenu(e, item)}
-                >
-                  <EnvKindIcon kind={item.kind} actionId={item.actionId} />
-                  <span>{item.label}</span>
-                  <Show when={item.detail && (item.kind === "venv" || item.kind === "runtime-pin")}>
-                    <span class="rounded bg-toolbar-2 px-1 py-0.2 text-[10px] font-sans text-muted-foreground">
-                      {item.detail}
-                    </span>
-                  </Show>
-                </TooltipTrigger>
-                <TooltipContent class="max-w-sm whitespace-pre-line font-sans text-xs">
-                  {itemTooltip(item, hasUniConfig())}
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </For>
-        </div>
-      </Show>
+          <Show
+            when={envItems().length > 0}
+            fallback={<span class="text-xs text-muted-foreground">None detected</span>}
+          >
+            <For each={envItems()}>
+              {(item) => (
+                <Tooltip>
+                  <TooltipTrigger
+                    as={Button}
+                    size="xs"
+                    variant="outline"
+                    class={cn(
+                      "h-7 border-toolbar-2-border/90 bg-surface-1/85 font-mono text-xs hover:bg-surface-1",
+                      !item.activeForRun && "opacity-75 hover:opacity-100",
+                      item.actionId === "docker-browse" && "font-sans font-medium",
+                      item.actionId === "run-env" && "font-sans font-medium",
+                    )}
+                    onClick={() => openItem(item)}
+                    onContextMenu={(e: MouseEvent) => openContextMenu(e, item)}
+                  >
+                    <EnvKindIcon kind={item.kind} actionId={item.actionId} />
+                    <span>{item.label}</span>
+                    <Show when={item.detail && (item.kind === "venv" || item.kind === "runtime-pin")}>
+                      <span class="rounded bg-toolbar-2 px-1 py-0.2 text-[10px] font-sans text-muted-foreground">
+                        {item.detail}
+                      </span>
+                    </Show>
+                  </TooltipTrigger>
+                  <TooltipContent class="max-w-sm whitespace-pre-line font-sans text-xs">
+                    {itemTooltip(item, hasUniConfig())}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </For>
+          </Show>
+        </Show>
+      </div>
 
-      <Show when={settingItems().length > 0}>
-        <div
-          role="toolbar"
-          aria-label="Settings"
-          class="flex flex-wrap items-center gap-1.5 rounded-lg border border-toolbar-3-border bg-toolbar-3 px-2.5 py-2 shadow-tile"
+      <div
+        role="toolbar"
+        aria-label="Settings"
+        class="flex min-h-[46px] flex-wrap items-center gap-1.5 rounded-lg border border-toolbar-3-border bg-toolbar-3 px-2.5 py-2 shadow-tile"
+      >
+        <span class="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-toolbar-3-accent">
+          Settings
+        </span>
+        <Show
+          when={!isInitialLoading()}
+          fallback={
+            <span class="inline-flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+              <span class="inline-block size-3 animate-spin rounded-full border-2 border-toolbar-3-accent/30 border-t-toolbar-3-accent" aria-hidden="true" />
+              <span>Detecting settings…</span>
+            </span>
+          }
         >
-          <span class="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-toolbar-3-accent">
-            Settings
-          </span>
-          <For each={settingItems()}>
-            {(item) => (
-              <Tooltip>
-                <TooltipTrigger
-                  as={Button}
-                  size="xs"
-                  variant="outline"
-                  class={cn(
-                    "h-7 border-toolbar-3-border/90 bg-surface-1/85 font-mono text-xs hover:bg-surface-1",
-                    !item.activeForRun && "opacity-80 hover:opacity-100",
-                  )}
-                  onClick={() => openItem(item)}
-                  onContextMenu={(e: MouseEvent) => openContextMenu(e, item)}
-                >
-                  <EnvKindIcon kind="settings" />
-                  <span>{item.label}</span>
-                </TooltipTrigger>
-                <TooltipContent class="max-w-sm whitespace-pre-line font-sans text-xs">
-                  {itemTooltip(item, hasUniConfig())}
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </For>
+          <Show
+            when={settingItems().length > 0}
+            fallback={<span class="text-xs text-muted-foreground">None detected</span>}
+          >
+            <For each={settingItems()}>
+              {(item) => (
+                <Tooltip>
+                  <TooltipTrigger
+                    as={Button}
+                    size="xs"
+                    variant="outline"
+                    class={cn(
+                      "h-7 border-toolbar-3-border/90 bg-surface-1/85 font-mono text-xs hover:bg-surface-1",
+                      !item.activeForRun && "opacity-80 hover:opacity-100",
+                    )}
+                    onClick={() => openItem(item)}
+                    onContextMenu={(e: MouseEvent) => openContextMenu(e, item)}
+                  >
+                    <EnvKindIcon kind="settings" />
+                    <span>{item.label}</span>
+                  </TooltipTrigger>
+                  <TooltipContent class="max-w-sm whitespace-pre-line font-sans text-xs">
+                    {itemTooltip(item, hasUniConfig())}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </For>
+          </Show>
           <Show when={activeStacks().length > 0}>
             <span class="flex-1" />
             <div class="flex flex-wrap items-center gap-1" title="Detected project profiles for this run">
@@ -255,8 +284,8 @@ export default function ContextToolbars(props: {
               </For>
             </div>
           </Show>
-        </div>
-      </Show>
+        </Show>
+      </div>
 
       <Show when={menu()}>
         {(m) => (

@@ -48,6 +48,11 @@ function Meta(props: { label: string; children: JSX.Element; mono?: boolean }) {
   );
 }
 
+/** Remember discovered Environment / Settings context across Details mounts so bars never flash or unload. */
+const contextCache = new Map<string, CardContext>();
+
+const contextCacheKey = (c: Card) => `${c.key}|${c.cwd}|${c.command?.join("\0") ?? ""}`;
+
 /** The detailed status page for one card. */
 export default function Details(props: { card: Card; onBack: () => void; onError: (m: string) => void }) {
   const c = () => props.card;
@@ -58,8 +63,10 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [outErr, setOutErr] = createSignal<string | null>(null);
   const [follow, setFollow] = createSignal(true);
   const [selectedStep, setSelectedStep] = createSignal<number | undefined>(undefined);
-  const [context, setContext] = createSignal<CardContext | null>(null);
+  const [context, setContext] = createSignal<CardContext | null>(contextCache.get(contextCacheKey(props.card)) ?? null);
+  const [contextLoading, setContextLoading] = createSignal(!contextCache.has(contextCacheKey(props.card)));
   let outEl: HTMLPreElement | undefined;
+  let contextReqSeq = 0;
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -86,18 +93,38 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   };
 
   const loadContext = async () => {
-    try {
-      const ctx = await getCardContext(c());
-      setContext(ctx);
-    } catch {
-      // Older engines omit /context; hide optional context toolbars gracefully.
+    const card = c();
+    const key = contextCacheKey(card);
+    const cached = contextCache.get(key) ?? null;
+    const reqId = ++contextReqSeq;
+    if (cached) {
+      setContext(cached);
+      setContextLoading(false);
+    } else {
       setContext(null);
+      setContextLoading(true);
+    }
+    try {
+      const ctx = await getCardContext(card);
+      contextCache.set(key, ctx);
+      if (reqId === contextReqSeq) {
+        setContext(ctx);
+      }
+    } catch {
+      // Keep any previously cached context instead of unloading the bars.
+      if (reqId === contextReqSeq && !cached) {
+        setContext(null);
+      }
+    } finally {
+      if (reqId === contextReqSeq) {
+        setContextLoading(false);
+      }
     }
   };
 
   createEffect(
     on(
-      () => `${c().key}|${c().cwd}|${c().command?.join("\0") ?? ""}`,
+      () => contextCacheKey(c()),
       () => {
         setSelectedStep(undefined);
         void loadOutput();
@@ -301,7 +328,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           </ActionButton>
         </div>
 
-        <ContextToolbars card={c()} context={context()} onError={props.onError} />
+        <ContextToolbars card={c()} context={context()} loading={contextLoading()} onError={props.onError} />
       </div>
 
       <Show when={c().observed}>
@@ -381,9 +408,24 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               </Meta>
               <Meta label="Folder" mono>
                 <Show when={c().cwd} fallback="—">
-                  <a href="#" class="break-all" onClick={(e) => (e.preventDefault(), void openPath(c().cwd).catch((x) => props.onError(String(x))))}>
+                  <a
+                    href="#"
+                    class="break-all"
+                    title="Open folder on disk"
+                    onClick={(e) => (e.preventDefault(), void openPath(c().cwd).catch((x) => props.onError(String(x))))}
+                  >
                     {c().cwd}
                   </a>
+                  <div>
+                    <Button
+                      variant="link"
+                      size="xs"
+                      class="font-sans"
+                      onClick={() => void openPath(c().cwd).catch((x) => props.onError(String(x)))}
+                    >
+                      Open folder
+                    </Button>
+                  </div>
                 </Show>
               </Meta>
               <Meta label="Log file" mono>
@@ -417,7 +459,26 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                   <span class={dirty() ? "text-status-push" : "text-status-running"}>{dirty() ? "uncommitted changes" : "clean"}</span>
                 </Meta>
                 <Meta label="Path" mono>
-                  {wt()?.path}
+                  <Show when={wt()?.path} fallback="—">
+                    <a
+                      href="#"
+                      class="break-all"
+                      title="Open worktree folder on disk"
+                      onClick={(e) => (e.preventDefault(), void openPath(wt()!.path).catch((x) => props.onError(String(x))))}
+                    >
+                      {wt()?.path}
+                    </a>
+                    <div>
+                      <Button
+                        variant="link"
+                        size="xs"
+                        class="font-sans"
+                        onClick={() => void openPath(wt()!.path).catch((x) => props.onError(String(x)))}
+                      >
+                        Open folder
+                      </Button>
+                    </div>
+                  </Show>
                 </Meta>
                 <Meta label="Linked">{wt()?.linked ? "yes (linked worktree)" : "no (main checkout)"}</Meta>
               </dl>
