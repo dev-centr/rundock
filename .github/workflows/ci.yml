@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -13,15 +17,31 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout Rundock
+        uses: actions/checkout@v7
+        with:
+          path: github.com/dev-centr/rundock
+
+      - name: Checkout shell-colorizer
+        uses: actions/checkout@v7
+        with:
+          repository: dlang-supplemental/shell-colorizer
+          path: github.com/dlang-supplemental/shell-colorizer
+
       - uses: dlang-community/setup-dlang@v2
         with:
           compiler: ldc-latest
+
       - name: Test
-        run: dub test
+        working-directory: github.com/dev-centr/rundock
+        run: dub test --compiler=ldc2
+
       - name: Build
-        run: dub build --build=release
+        working-directory: github.com/dev-centr/rundock
+        run: dub build --build=release --compiler=ldc2
+
       - name: Smoke (Windows)
         if: runner.os == 'Windows'
-        shell: powershell
+        working-directory: github.com/dev-centr/rundock
+        shell: pwsh
         run: ./tests/smoke.ps1

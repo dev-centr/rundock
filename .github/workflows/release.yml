@@ -1,0 +1,182 @@
+# Tag v* (or Run workflow) to build Rundock Desktop + Engine installers,
+# publish the GitHub Release, and submit the new version to Winget (DevCentr.Rundock).
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version stamp when not running from a tag (e.g. 0.1.0)
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-desktop:
+    name: Windows x64 Desktop + Engine
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Rundock
+        uses: actions/checkout@v7
+        with:
+          path: github.com/dev-centr/rundock
+
+      - name: Checkout shell-colorizer
+        uses: actions/checkout@v7
+        with:
+          repository: dlang-supplemental/shell-colorizer
+          path: github.com/dlang-supplemental/shell-colorizer
+
+      - name: Checkout pathman (for immutable osh-shim dispatcher)
+        uses: actions/checkout@v7
+        with:
+          repository: dev-centr/pathman
+          path: github.com/dev-centr/pathman
+
+      - name: Install D compiler (LDC)
+        uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-latest
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: github.com/dev-centr/rundock/desktop/src-tauri
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: github.com/dev-centr/rundock/desktop/pnpm-lock.yaml
+
+      - name: Install Tauri CLI
+        shell: pwsh
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build osh-shim dispatcher
+        working-directory: github.com/dev-centr/pathman
+        shell: pwsh
+        run: |
+          dub build -c osh-shim --compiler=ldc2 --build=release
+          $stub = (Resolve-Path "osh-shim.exe").Path
+          "OSH_SHIM_STUB=$stub" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Stamp release version
+        working-directory: github.com/dev-centr/rundock
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.version }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          }
+          if (-not $ver) { $ver = "0.1.0" }
+          "RELEASE_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $tauriConf = "desktop/src-tauri/tauri.conf.json"
+          $json = [IO.File]::ReadAllText($tauriConf)
+          $json = [regex]::Replace($json, '"version"\s*:\s*"[^"]+"', ('"version": "' + $ver + '"'), 1)
+          [IO.File]::WriteAllText($tauriConf, $json, [Text.UTF8Encoding]::new($false))
+
+          $cargoToml = "desktop/src-tauri/Cargo.toml"
+          $toml = [IO.File]::ReadAllText($cargoToml)
+          $toml = [regex]::Replace($toml, '(?m)^version\s*=\s*"[^"]+"', ('version = "' + $ver + '"'), 1)
+          [IO.File]::WriteAllText($cargoToml, $toml, [Text.UTF8Encoding]::new($false))
+
+      - name: Run D unit tests
+        working-directory: github.com/dev-centr/rundock
+        shell: pwsh
+        run: dub test --compiler=ldc2
+
+      - name: Build Desktop NSIS + MSI installers (with bundled release engine)
+        working-directory: github.com/dev-centr/rundock/desktop
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -Bundles nsis,msi
+
+      - name: Collect release assets and checksums
+        working-directory: github.com/dev-centr/rundock
+        shell: pwsh
+        run: |
+          $ver = $env:RELEASE_VERSION
+          New-Item -ItemType Directory -Force -Path dist/upload | Out-Null
+
+          $bundleRoot = "desktop/src-tauri/target/release/bundle"
+          Get-ChildItem $bundleRoot -Recurse -Include *.exe, *.msi | ForEach-Object {
+            Copy-Item $_.FullName "dist/upload/$($_.Name)" -Force
+          }
+
+          # Also publish standalone headless engine + CLI zip
+          $engStage = "dist/engine-zip"
+          New-Item -ItemType Directory -Force -Path $engStage | Out-Null
+          Copy-Item "desktop/src-tauri/engine/rundock.exe", "LICENSE", "README.adoc" $engStage -Force
+          Compress-Archive -Path "$engStage/*" -DestinationPath "dist/upload/rundock-engine-$ver-windows-x64.zip" -Force
+
+          $sums = Get-ChildItem "dist/upload" -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          [IO.File]::WriteAllText((Resolve-Path "dist/upload").Path + "\SHA256SUMS.txt", ($sums -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+          Get-ChildItem "dist/upload" | Format-Table Name, Length -AutoSize
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: rundock-windows-x64
+          path: github.com/dev-centr/rundock/dist/upload/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: windows-desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: rundock-windows-x64
+          path: dist
+
+      - name: Attach assets to GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+
+  winget:
+    name: Submit to WinGet (DevCentr.Rundock)
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Warn if WINGET_TOKEN is not configured
+        if: ${{ env.WINGET_TOKEN == '' }}
+        shell: pwsh
+        run: |
+          Write-Host "::warning::WINGET_TOKEN secret is not set; skipping automatic winget-pkgs PR. Configure WINGET_TOKEN (public_repo scope) and see packaging/winget/README.adoc."
+
+      - name: Submit new version to microsoft/winget-pkgs
+        if: ${{ env.WINGET_TOKEN != '' }}
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: DevCentr.Rundock
+          installers-regex: '(_x64-setup\.exe|_x64_en-US\.msi)$'
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: AMDphreak
