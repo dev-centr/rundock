@@ -9,12 +9,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 import { ShellLines } from "~/components/ShellOutput";
 import {
   Card,
+  CardContext,
   cardAction,
   destroyCard,
   devcentrStatus,
   fmtAgo,
   fmtDuration,
   fmtTime,
+  getCardContext,
   getOutput,
   outputLines,
   type OutputLine,
@@ -30,6 +32,7 @@ import {
 import { eventTick, liveElapsed, now, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
+import ContextToolbars from "./ContextToolbars";
 import { CardIcon } from "./Icons";
 import { StatusBadge, SubsBadge } from "./Badges";
 import DevCentrModal from "./DevCentrModal";
@@ -52,6 +55,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [lines, setLines] = createSignal<OutputLine[]>([]);
   const [outErr, setOutErr] = createSignal<string | null>(null);
   const [follow, setFollow] = createSignal(true);
+  const [context, setContext] = createSignal<CardContext | null>(null);
   let outEl: HTMLPreElement | undefined;
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
@@ -78,7 +82,25 @@ export default function Details(props: { card: Card; onBack: () => void; onError
     }
   };
 
-  createEffect(on(() => c().key, () => void loadOutput()));
+  const loadContext = async () => {
+    try {
+      const ctx = await getCardContext(c());
+      setContext(ctx);
+    } catch {
+      // Older engines omit /context; hide optional context toolbars gracefully.
+      setContext(null);
+    }
+  };
+
+  createEffect(
+    on(
+      () => `${c().key}|${c().cwd}|${c().command?.join("\0") ?? ""}`,
+      () => {
+        void loadOutput();
+        void loadContext();
+      },
+    ),
+  );
   createEffect(on(eventTick, () => void loadOutput(), { defer: true }));
   const poll = window.setInterval(() => {
     if (isLive(c())) void loadOutput();
@@ -104,15 +126,6 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
   return (
     <section class="mx-auto flex max-w-6xl flex-col gap-4">
-      <div>
-        <Button variant="quiet" size="sm" class="-ml-3" onClick={props.onBack}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-          All runs
-        </Button>
-      </div>
-
       <header class="flex flex-wrap items-start gap-4">
         <CardIcon card={c()} size={56} />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -159,70 +172,78 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         </div>
       </header>
 
-      <Panel class="flex flex-wrap items-center gap-2 p-2.5">
-        <ActionButton
-          reason={busyReason() || (!c().url ? "This card has no URL" : !running() ? (paused() ? "Resume the card first" : "Start the card first") : false)}
-          onClick={() => run("open", () => openUrl(c().url))}
+      <div class="flex flex-col gap-2">
+        <div
+          role="toolbar"
+          aria-label="Run actions"
+          class="flex flex-wrap items-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile"
         >
-          Open URL
-        </ActionButton>
-        <Show
-          when={!isRun(c())}
-          fallback={
+          <ActionButton
+            reason={busyReason() || (!c().url ? "This card has no URL" : !running() ? (paused() ? "Resume the card first" : "Start the card first") : false)}
+            onClick={() => run("open", () => openUrl(c().url))}
+          >
+            Open URL
+          </ActionButton>
+          <Show
+            when={!isRun(c())}
+            fallback={
+              <ActionButton
+                variant="outline"
+                reason={busyReason() || (isLive(c()) && "This run is still going")}
+                onClick={() => run("rerun", () => cardAction(c(), "rerun"))}
+              >
+                Re-run
+              </ActionButton>
+            }
+          >
             <ActionButton
               variant="outline"
-              reason={busyReason() || (isLive(c()) && "This run is still going")}
-              onClick={() => run("rerun", () => cardAction(c(), "rerun"))}
+              reason={busyReason() || (running() && "Already running")}
+              tip={paused() ? "Resume the paused process tree" : "Start this card"}
+              onClick={() => run("wake", () => cardAction(c(), "wake"))}
             >
-              Re-run
+              {paused() ? "Resume" : "Start"}
             </ActionButton>
-          }
-        >
+          </Show>
           <ActionButton
             variant="outline"
-            reason={busyReason() || (running() && "Already running")}
-            tip={paused() ? "Resume the paused process tree" : "Start this card"}
-            onClick={() => run("wake", () => cardAction(c(), "wake"))}
+            reason={busyReason() || (!(isLive(c()) || paused()) && "Not running")}
+            tip="End the process tree. The card, subscribers, and log stay."
+            onClick={() => run("stop", () => cardAction(c(), "stop"))}
           >
-            {paused() ? "Resume" : "Start"}
+            Stop
           </ActionButton>
-        </Show>
-        <ActionButton
-          variant="outline"
-          reason={busyReason() || (!(isLive(c()) || paused()) && "Not running")}
-          tip="End the process tree. The card, subscribers, and log stay."
-          onClick={() => run("stop", () => cardAction(c(), "stop"))}
-        >
-          Stop
-        </ActionButton>
-        <Show when={!isRun(c())}>
+          <Show when={!isRun(c())}>
+            <ActionButton
+              variant="outline"
+              reason={busyReason() || (paused() ? "Already paused" : c().status !== "running" && "Only a running card can be paused")}
+              tip="Pause the process tree in place and trim its memory; Resume picks up where it left off."
+              onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
+            >
+              Pause
+            </ActionButton>
+          </Show>
           <ActionButton
             variant="outline"
-            reason={busyReason() || (paused() ? "Already paused" : c().status !== "running" && "Only a running card can be paused")}
-            tip="Pause the process tree in place and trim its memory; Resume picks up where it left off."
-            onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
+            reason={busyReason() || (pushing() && "A push hand-off is already in progress")}
+            tip="Hand the push to the most recently active connected agent chat"
+            onClick={() => run("push", () => cardAction(c(), "push"))}
           >
-            Pause
+            Request push
           </ActionButton>
-        </Show>
-        <ActionButton
-          variant="outline"
-          reason={busyReason() || (pushing() && "A push hand-off is already in progress")}
-          tip="Hand the push to the most recently active connected agent chat"
-          onClick={() => run("push", () => cardAction(c(), "push"))}
-        >
-          Request push
-        </ActionButton>
-        <span class="flex-1" />
-        <ActionButton
-          variant="delete"
-          reason={busyReason()}
-          tip="Stop the process if it is running and clear this card; logs and files stay"
-          onClick={() => setConfirmDelete(true)}
-        >
-          Delete
-        </ActionButton>
-      </Panel>
+          <span class="flex-1" />
+          <ActionButton
+            variant="delete"
+            reason={busyReason()}
+            tip="Stop the process if it is running and clear this card; logs and files stay"
+            onClick={() => setConfirmDelete(true)}
+          >
+            Delete
+          </ActionButton>
+        </div>
+
+        <ContextToolbars card={c()} context={context()} onError={props.onError} />
+      </div>
 
       <Show when={c().pushState && c().pushState !== "idle"}>
         <div

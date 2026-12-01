@@ -3,6 +3,13 @@
 
 == Unreleased
 
+=== Multi-level Details toolbars, top-bar breadcrumbs, and Engine status page
+
+* Add profile-driven run-context discovery (`card.context` / `GET /v1/cards/{card}/context`) reusing `openshellorg/project-map` for stack recognition and `dev-centr/uniconfig-core` (including user-registered UniConfig catalogs) for config-schema matching, driven by declarative SDLang profiles (`profiles/stacks.sdl`, `profiles/config-schemas.sdl`, `profiles/run-context.sdl`, plus user extensions in `<stateDir>/profiles/`).
+* Add `exePath` to `engine.info` (`GET /v1/engine`).
+* Upgrade the Details page with three distinct contrast-tinted toolbar levels in light and dark themes: Level 1 for primary run actions, Level 2 (*Environment*) for `.env*` files, virtual environments, Docker browse and Compose/Dockerfile links, runtime version pins, dev shells, and card env overrides (hidden when inapplicable), and Level 3 (*Settings*) for schema-matched config files relevant to the current run (with right-click *Open in UniConfig*, *Show in folder*, and *Copy path*).
+* Move breadcrumb navigation (*All runs* / card or *Engine*) into the top bar and relocate the compact *Connected* status pill right before the filter bar; clicking it opens a dedicated Engine status page with daemon, transport, path, and session details.
+
 === CLI shim registration
 
 * The Windows installers register the `rundock` command in the OpenShellOrg canonical shim directory instead of appending the private install folder to `PATH`: `%USERPROFILE%\.local\bin` for the per-user NSIS installer, and `%ProgramData%\osh\bin` for the per-machine MSI.

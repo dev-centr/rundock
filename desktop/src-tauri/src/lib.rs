@@ -8,6 +8,7 @@
 
 mod devcentr;
 mod engine;
+mod tools;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -214,6 +215,10 @@ pub fn run() {
             devcentr::devcentr_status,
             devcentr::open_in_devcentr,
             devcentr::install_devcentr,
+            tools::uniconfig_status,
+            tools::open_in_uniconfig,
+            tools::docker_browse,
+            tools::open_docker_desktop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rundock");

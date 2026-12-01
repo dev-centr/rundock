@@ -7,8 +7,11 @@ import { cards, conn, connect, engine, lastError, refresh, startLive } from "./s
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
 import DockModal from "./components/DockModal";
+import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
+
+type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" };
 
 function SectionHead(props: { title: string; count: number; note?: string }) {
   return (
@@ -23,7 +26,7 @@ function SectionHead(props: { title: string; count: number; note?: string }) {
 }
 
 export default function App() {
-  const [selected, setSelected] = createSignal<string | null>(null);
+  const [view, setView] = createSignal<PageView>({ kind: "home" });
   const [query, setQuery] = createSignal("");
   const [dockOpen, setDockOpen] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
@@ -47,15 +50,23 @@ export default function App() {
   });
   const active = () => filtered().filter((c) => c.section !== "unused");
   const unused = () => filtered().filter((c) => c.section === "unused");
-  const current = createMemo(() => cards().find((c) => c.key === selected()) ?? null);
-  const select = (c: Card) => setSelected(c.key);
+
+  const currentCard = createMemo(() => {
+    const v = view();
+    if (v.kind !== "card") return null;
+    return cards().find((c) => c.key === v.key) ?? null;
+  });
+
+  const goHome = () => setView({ kind: "home" });
+  const selectCard = (c: Card) => setView({ kind: "card", key: c.key });
+  const openEngineStatus = () => setView({ kind: "engine" });
 
   const connLabel = () =>
     ({
-      connecting: "Starting engine…",
-      connected: "Engine connected",
+      connecting: "Starting…",
+      connected: "Connected",
       reconnecting: "Reconnecting…",
-      offline: "Engine offline",
+      offline: "Offline",
     })[conn()];
   const dotClass = () =>
     ({
@@ -65,24 +76,68 @@ export default function App() {
       offline: "bg-status-error",
     })[conn()];
 
+  const onFilterChange = (val: string) => {
+    setQuery(val);
+    if (val.trim().length > 0 && view().kind !== "home") {
+      goHome();
+    }
+  };
+
   return (
     <div class="flex h-full flex-col" data-view-check-page="workspace">
       <header class="flex min-h-[56px] items-center gap-3 border-b border-border-subtle bg-surface-1 px-4 py-2">
-        <div
-          role="status"
-          class="inline-flex min-h-[28px] items-center gap-2 rounded-full border border-border-subtle bg-surface-0 px-3 text-xs text-muted-foreground"
-          title={engine()?.path ? `engine: ${engine()!.path}` : lastError() ?? ""}
+        <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-sm">
+          <Show
+            when={view().kind !== "home"}
+            fallback={<span class="font-display font-semibold tracking-tight text-foreground">All runs</span>}
+          >
+            <Button variant="quiet" size="sm" class="-ml-2 h-8 px-2 font-medium" onClick={goHome}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              All runs
+            </Button>
+            <span class="text-muted-foreground/70" aria-hidden="true">
+              /
+            </span>
+            <Switch>
+              <Match when={view().kind === "engine"}>
+                <span class="truncate font-medium text-foreground">Engine</span>
+              </Match>
+              <Match when={view().kind === "card" && currentCard()}>
+                <span class="truncate font-medium text-foreground" title={currentCard()!.key}>
+                  {currentCard()!.project}
+                  <Show when={currentCard()!.name && currentCard()!.name !== currentCard()!.project}>
+                    <span class="text-muted-foreground"> / {currentCard()!.name}</span>
+                  </Show>
+                </span>
+              </Match>
+              <Match when={view().kind === "card"}>
+                <span class="truncate font-medium text-muted-foreground">Missing card</span>
+              </Match>
+            </Switch>
+          </Show>
+        </nav>
+
+        <div class="flex-1" />
+
+        <button
+          type="button"
+          class={cn(
+            "inline-flex min-h-[32px] shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            view().kind === "engine"
+              ? "border-border-strong bg-surface-2 text-foreground"
+              : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
+          )}
+          aria-current={view().kind === "engine" ? "page" : undefined}
+          title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
+          onClick={openEngineStatus}
         >
           <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
           {connLabel()}
-        </div>
-        <Show when={conn() === "offline"}>
-          <Button variant="link" size="xs" onClick={() => void connect()}>
-            Retry
-          </Button>
-        </Show>
-        <div class="flex-1" />
-        <TextField class="w-full max-w-[260px]" value={query()} onChange={setQuery}>
+        </button>
+
+        <TextField class="w-full max-w-[240px]" value={query()} onChange={onFilterChange}>
           <TextFieldLabel class="sr-only">Filter runs</TextFieldLabel>
           <TextFieldInput type="search" placeholder="Filter runs…" class="h-9" />
         </TextField>
@@ -103,13 +158,16 @@ export default function App() {
 
       <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
         <Switch>
-          <Match when={selected() && current()}>
-            <Details card={current()!} onBack={() => setSelected(null)} onError={showError} />
+          <Match when={view().kind === "engine"}>
+            <EngineStatusPage onSelectCard={selectCard} onError={showError} />
           </Match>
-          <Match when={selected() && !current()}>
+          <Match when={view().kind === "card" && currentCard()}>
+            <Details card={currentCard()!} onBack={goHome} onError={showError} />
+          </Match>
+          <Match when={view().kind === "card" && !currentCard()}>
             <div class="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center">
               <p>That card is gone (deleted, or the engine forgot it).</p>
-              <Button variant="outline" onClick={() => setSelected(null)}>
+              <Button variant="outline" onClick={goHome}>
                 Back to all runs
               </Button>
             </div>
@@ -119,7 +177,12 @@ export default function App() {
               <RundockMark size={56} />
               <h2 class="font-display text-xl font-semibold">The Rundock engine isn't reachable</h2>
               <p class="max-w-md text-sm text-muted-foreground">{lastError()}</p>
-              <Button onClick={() => void connect()}>Retry</Button>
+              <div class="flex items-center gap-2">
+                <Button onClick={() => void connect()}>Retry</Button>
+                <Button variant="outline" onClick={openEngineStatus}>
+                  Engine details
+                </Button>
+              </div>
             </div>
           </Match>
           <Match when={true}>
@@ -145,7 +208,7 @@ export default function App() {
                 }
               >
                 <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
-                  <For each={active()}>{(c) => <CardTile card={c} onSelect={select} onError={showError} />}</For>
+                  <For each={active()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </Show>
             </section>
@@ -154,7 +217,7 @@ export default function App() {
               <section class="mt-8">
                 <SectionHead title="Unused" count={unused().length} note="No connected chat. Rundock never stops these for you." />
                 <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
-                  <For each={unused()}>{(c) => <CardTile card={c} onSelect={select} onError={showError} />}</For>
+                  <For each={unused()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </section>
             </Show>
@@ -168,7 +231,7 @@ export default function App() {
         onDocked={async (c) => {
           await refresh();
           setDockOpen(false);
-          setSelected(c.key);
+          selectCard(c);
         }}
       />
 

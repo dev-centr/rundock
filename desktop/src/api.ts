@@ -59,6 +59,7 @@ export interface Card {
   portAuto: boolean;
   command: string[];
   cwd: string;
+  env?: Record<string, string>;
   initiator: Initiator;
   subscribers: Subscriber[];
   connectedSubscribers: number;
@@ -77,12 +78,85 @@ export interface Card {
   serveDir?: string;
 }
 
+export interface EngineInfo {
+  name: string;
+  version: string;
+  apiVersion: number;
+  pid: number;
+  pipe: string;
+  httpPort: number;
+  stateDir: string;
+  exePath?: string;
+  startedAt: string;
+  liveCards: number;
+  seq: number;
+}
+
 export interface EngineStatus {
   running: boolean;
   started: boolean;
   path: string | null;
-  info: Record<string, unknown> | null;
+  info: EngineInfo | null;
   error: string | null;
+}
+
+export interface ContextItem {
+  id: string;
+  kind: "dotenv" | "venv" | "container" | "runtime-pin" | "dev-shell" | "platform-env" | "action" | "run-env" | "settings" | string;
+  label: string;
+  title: string;
+  detail?: string;
+  path?: string;
+  relPath?: string;
+  scope: "target" | "launch" | "worktree" | "env" | "action" | string;
+  profileId?: string;
+  schemaId?: string;
+  format?: string;
+  source?: string;
+  reason?: string;
+  actionId?: string;
+  isDirectory: boolean;
+  activeForRun: boolean;
+  uniConfigCompatible: boolean;
+}
+
+export interface CardContext {
+  id: string;
+  key: string;
+  launchDir: string;
+  targetDir: string;
+  worktreeDir: string;
+  envMode: string;
+  detectedStacks: string[];
+  activeStacks: string[];
+  activeCommands: string[];
+  environment: ContextItem[];
+  settings: ContextItem[];
+}
+
+export interface ToolStatus {
+  installed: boolean;
+  path: string | null;
+}
+
+export interface DockerContainer {
+  id: string;
+  names: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+  composeProject: string;
+  workingDir: string;
+  matchesCard: boolean;
+}
+
+export interface DockerBrowseResult {
+  installed: boolean;
+  running: boolean;
+  desktopInstalled: boolean;
+  error: string | null;
+  containers: DockerContainer[];
 }
 
 export interface DevCentrStatus {
@@ -109,6 +183,8 @@ export function api<T = any>(method: "GET" | "POST", path: string, body?: unknow
 export const ref = (c: Card) => encodeURIComponent(c.key);
 
 export const getState = () => api<{ seq: number; cards: Card[] }>("GET", "/v1/state");
+export const getEngineInfo = () => api<EngineInfo>("GET", "/v1/engine");
+export const getCardContext = (c: Card) => api<CardContext>("GET", `/v1/cards/${ref(c)}/context`);
 /** A role span from shell-colorizer; `start16` / `end16` are UTF-16 offsets into `text`. */
 export interface OutputSpan {
   start: number;
@@ -153,6 +229,11 @@ export const loadIcon = (icon: string, cwd: string, url: string, live: boolean) 
 export const devcentrStatus = () => invoke<DevCentrStatus>("devcentr_status");
 export const openInDevCentr = (path: string) => invoke<void>("open_in_devcentr", { path });
 export const installDevCentr = () => invoke<InstallResult>("install_devcentr");
+export const uniconfigStatus = () => invoke<ToolStatus>("uniconfig_status");
+export const openInUniConfig = (path: string) => invoke<void>("open_in_uniconfig", { path });
+export const dockerBrowse = (cwd: string, worktree: string) =>
+  invoke<DockerBrowseResult>("docker_browse", { cwd, worktree });
+export const openDockerDesktop = () => invoke<void>("open_docker_desktop");
 
 /** Split a command line into argv. Handles "double" and 'single' quotes. */
 export function splitCommand(line: string): string[] {

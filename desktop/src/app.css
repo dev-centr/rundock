@@ -20,6 +20,17 @@
     --surface-3: 36 20% 86%; /* pressed, selected */
     --border-subtle: 35 18% 84%;
     --border-strong: 32 12% 54%;
+
+    /* Details multi-level toolbars: three distinct, harmonious surfaces that
+       contrast gently against the parchment ground and against each other. */
+    --toolbar-1: 36 25% 89.5%; /* level 1: warm stone action rail */
+    --toolbar-1-border: 33 18% 79%;
+    --toolbar-2: 165 21% 90.5%; /* level 2: verdigris-tinted environment bar */
+    --toolbar-2-border: 165 18% 78%;
+    --toolbar-2-accent: 168 55% 24%;
+    --toolbar-3: 214 25% 91.5%; /* level 3: lapis-tinted settings bar */
+    --toolbar-3-border: 214 20% 80%;
+    --toolbar-3-accent: 212 44% 32%;
     --text-primary: 28 18% 14%; /* walnut ink */
     --text-muted: 30 10% 36%;
     --copper: 18 62% 38%;
@@ -75,6 +86,16 @@
     --surface-3: 27 9% 20%;
     --border-subtle: 27 9% 21%;
     --border-strong: 28 8% 44%;
+
+    /* Details multi-level toolbars (dark): lifted, distinct mineral tints. */
+    --toolbar-1: 26 12% 14.5%; /* level 1: lifted walnut rail */
+    --toolbar-1-border: 27 10% 24%;
+    --toolbar-2: 168 15% 13.5%; /* level 2: deep verdigris environment bar */
+    --toolbar-2-border: 168 16% 24%;
+    --toolbar-2-accent: 163 48% 64%;
+    --toolbar-3: 214 16% 14%; /* level 3: deep lapis settings bar */
+    --toolbar-3-border: 214 16% 25%;
+    --toolbar-3-accent: 210 54% 74%;
     --text-primary: 38 25% 90%; /* bone */
     --text-muted: 34 10% 66%;
     --copper: 22 72% 60%;
