@@ -486,6 +486,10 @@ int run(string[] argv)
 	case "-v":
 		writeln("rundock ", rundockVersion, " (api v", apiVersion, ")");
 		return 0;
+	case "mcp":
+		import rundock.mcp : serveMcp;
+
+		return serveMcp();
 	case "static-serve":
 		return cmdStaticServe(parseArgs(rest));
 	case "engine":

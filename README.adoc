@@ -113,8 +113,8 @@ Closing a client never stops what is running.
 | `rundock:client`
 | D library. Talks to the engine over a named pipe on Windows or a Unix domain socket elsewhere, so tools such as DevCentr use Rundock without shelling out to the CLI.
 
-| `rundock` CLI
-| For people and agents: `ensure`, `run`, `folder`, `app`, `subscribe`, `poll`, `push`, and the `serve` family.
+| `rundock` CLI & MCP
+| For people and agents: `ensure`, `run`, `folder`, `app`, `subscribe`, `poll`, `push`, the `serve` family, and `rundock mcp` (stdio MCP server with tools, guides, and `.devcentr.sdl` validation).
 
 | Local HTTP + SSE API
 | `http://127.0.0.1:17360/v1/...` for the desktop app, tray, and other UIs.
