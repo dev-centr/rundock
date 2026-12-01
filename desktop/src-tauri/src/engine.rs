@@ -59,7 +59,7 @@ fn candidates(app: &AppHandle) -> Vec<PathBuf> {
     v
 }
 
-fn find_engine(app: &AppHandle) -> Option<PathBuf> {
+pub(crate) fn find_engine(app: &AppHandle) -> Option<PathBuf> {
     candidates(app).into_iter().find(|p| p.is_file()).map(|p| dunce(p))
 }
 
