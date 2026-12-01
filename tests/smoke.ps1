@@ -157,6 +157,19 @@ try {
 	$r = @($st.cards | Where-Object { $_.id -eq 'run 1' })[0]
 	Check ($r.stale -eq $true) "editing the worktree marks run 1 stale"
 
+	Write-Host "== transient multi-step battery and archive"
+	$step1 = if ($isWin) { 'Step One::cmd.exe /c echo battery-one' } else { 'Step One::echo battery-one' }
+	$step2 = if ($isWin) { 'Step Two::cmd.exe /c echo battery-two' } else { 'Step Two::echo battery-two' }
+	$batOut = & $exe run --name verify --transient --archive-on-exit --wait --step $step1 --step $step2 | Out-String
+	$batCode = $LASTEXITCODE
+	Check ($batCode -eq 0 -and $batOut -match 'battery-one' -and $batOut -match 'battery-two') "transient battery ran both steps and exited 0"
+	$batCard = RdJson @('show') @('run 2')
+	Check ($batCard.isBattery -eq $true -and $batCard.transient -eq $true -and $batCard.archived -eq $true -and $batCard.stepSummary.passed -eq 2) "run 2 auto-archived with 2/2 steps passed"
+	$stDefault = RdJson @('status') @()
+	Check (@($stDefault.cards | Where-Object { $_.id -eq 'run 2' }).Count -eq 0 -and $stDefault.archivedCount -ge 1) "archived transient battery hidden from default status"
+	$stArch = RdJson @('status') @('--archived')
+	Check (@($stArch.cards | Where-Object { $_.id -eq 'run 2' }).Count -eq 1) "status --archived lists run 2"
+
 	Write-Host "== stop tears down the whole process tree (job object)"
 	$port2 = $s2.port
 	$before = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*static-serve*--port*$port2*" }).Count

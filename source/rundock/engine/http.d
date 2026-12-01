@@ -131,6 +131,8 @@ string[2] route(string method, string path)
 			case "wake":
 			case "freeze":
 			case "rerun":
+			case "archive":
+			case "unarchive":
 			case "destroy":
 				return ["cards." ~ action, rest[1]];
 			case "subscribe":
@@ -278,9 +280,19 @@ final class HttpApi
 			if (rt[1].length)
 				params["card"] = rt[1];
 			if (rt[0] == "card.output")
+			{
 				params["tail"] = r.param("tail", "200").to!long;
-			if (rt[0] == "state.get" && r.param("refresh") == "true")
-				params["refresh"] = true;
+				auto sp = r.param("step");
+				if (sp.length)
+					params["step"] = sp.to!long;
+			}
+			if (rt[0] == "state.get")
+			{
+				if (r.param("refresh") == "true")
+					params["refresh"] = true;
+				if (r.param("includeArchived") == "true")
+					params["includeArchived"] = true;
+			}
 			auto result = d.dispatch(rt[0], params, "http");
 			respond(s, 200, "application/json", result.toString(), cors(r));
 		}
@@ -370,4 +382,6 @@ unittest
 	assert(route("GET", "/v1/theme/output.css") == ["theme.css", ""]);
 	assert(route("GET", "/v1/cards/run%201/output") == ["card.output", "run 1"]);
 	assert(route("GET", "/v1/cards/run%201/context") == ["card.context", "run 1"]);
+	assert(route("POST", "/v1/cards/run-1/archive") == ["cards.archive", "run-1"]);
+	assert(route("POST", "/v1/cards/run-1/unarchive") == ["cards.unarchive", "run-1"]);
 }

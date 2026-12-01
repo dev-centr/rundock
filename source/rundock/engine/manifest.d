@@ -19,6 +19,16 @@ module rundock.engine.manifest;
 import std.file : exists, readText;
 import std.path : buildPath;
 
+/// One `step` inside a battery `card` entry.
+struct ManifestStep
+{
+	string label;
+	string[] command;
+	string cwd;
+	string[string] env;
+	bool continueOnError;
+}
+
 /// One `card` entry.
 struct ManifestCard
 {
@@ -29,6 +39,10 @@ struct ManifestCard
 	string serveDir;
 	string readinessHttp;
 	string[] command;
+	ManifestStep[] steps;
+	bool continueOnError;
+	bool transient;
+	bool archiveOnExit;
 	bool liveReload;
 	string[string] env;
 }
@@ -132,6 +146,11 @@ private ManifestCard parseCard(T)(T c)
 	mc.serveDir = attr(c, "serve-dir");
 	auto lr = attr(c, "live-reload");
 	mc.liveReload = lr == "true";
+	mc.continueOnError = attr(c, "continue-on-error") == "true";
+	mc.transient = attr(c, "transient") == "true";
+	mc.archiveOnExit = attr(c, "archive-on-exit") == "true";
+	if (mc.archiveOnExit)
+		mc.transient = true;
 	foreach (s; c.all.tags)
 	{
 		switch (s.name)
@@ -139,6 +158,23 @@ private ManifestCard parseCard(T)(T c)
 		case "command":
 			foreach (v; s.values)
 				mc.command ~= valueString(v);
+			break;
+		case "step":
+			ManifestStep ms;
+			ms.label = firstValue(s);
+			ms.cwd = attr(s, "cwd");
+			ms.continueOnError = attr(s, "continue-on-error") == "true";
+			foreach (st; s.all.tags)
+			{
+				if (st.name == "command")
+					foreach (v; st.values)
+						ms.command ~= valueString(v);
+				else if (st.name == "env")
+					foreach (a; st.all.attributes)
+						ms.env[a.name] = valueString(a.value);
+			}
+			if (ms.command.length)
+				mc.steps ~= ms;
 			break;
 		case "readiness":
 			mc.readinessHttp = attr(s, "http");

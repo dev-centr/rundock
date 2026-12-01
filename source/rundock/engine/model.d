@@ -95,7 +95,24 @@ struct PushInfo
 	string reason;
 }
 
-/// A docked thing: server, folder server, GUI session, or one-shot CLI run.
+/// One step inside a multi-step execution battery (`cli-run` card with `steps.length > 0`).
+struct BatteryStep
+{
+	string label;
+	string[] command;
+	string cwd; /// optional override (relative to card.cwd or absolute)
+	string[string] env;
+	bool continueOnError;
+	string status = "pending"; /// pending | running | succeeded | failed | skipped | stopped
+	int exitCode;
+	long startedAt;
+	long endedAt;
+	long logOffset;
+	long logEndOffset;
+	int pid;
+}
+
+/// A docked thing: server, folder server, GUI session, or one-shot CLI run (single or battery).
 final class Card
 {
 	long id;
@@ -117,6 +134,13 @@ final class Card
 	string[string] env;
 	string serveDir;
 	bool liveReload;
+	BatteryStep[] steps;
+	bool continueOnError;
+	int currentStep = -1;
+	bool transient;
+	bool archiveOnExit;
+	bool archived;
+	long archivedAt;
 	Initiator initiator;
 	Subscriber[] subscribers;
 	string status = "stopped"; /// starting | running | frozen | stopped | exited | succeeded | failed
@@ -149,10 +173,18 @@ final class Card
 		return status == "starting" || status == "running" || status == "frozen";
 	}
 
-	/// Derived section: `unused` when the card has subscribers and none is connected.
-	/// A card nobody subscribed to (started by a person) stays `active`.
+	/// True when this card runs an ordered battery of steps.
+	bool isBattery() const
+	{
+		return steps.length > 0;
+	}
+
+	/// Derived section: `archived` when archived, `unused` when the card has
+	/// subscribers and none is connected, else `active`.
 	string section() const
 	{
+		if (archived)
+			return "archived";
 		if (subscribers.length == 0)
 			return "active";
 		foreach (s; subscribers)
@@ -386,6 +418,47 @@ PushInfo pushFromJson(const JSONValue j)
 	return p;
 }
 
+JSONValue toJson(const BatteryStep s, size_t index, long now = 0)
+{
+	JSONValue o = JSONValue.emptyObject;
+	o["index"] = cast(long) index;
+	o["label"] = s.label;
+	o["command"] = strArr(s.command);
+	o["cwd"] = s.cwd;
+	o["env"] = strMap(s.env);
+	o["continueOnError"] = s.continueOnError;
+	o["status"] = s.status;
+	o["exitCode"] = s.exitCode;
+	o["startedAt"] = iso(s.startedAt);
+	o["endedAt"] = iso(s.endedAt);
+	long ref_ = s.status == "running" ? (now ? now : nowMs()) : s.endedAt;
+	o["elapsedSec"] = (s.startedAt > 0 && ref_ > s.startedAt) ? (ref_ - s.startedAt) / 1000 : 0;
+	o["logOffset"] = s.logOffset;
+	o["logEndOffset"] = s.logEndOffset;
+	o["pid"] = s.pid;
+	return o;
+}
+
+BatteryStep stepFromJson(const JSONValue j)
+{
+	BatteryStep s;
+	if (j.type != JSONType.object)
+		return s;
+	s.label = getStr(j, "label");
+	s.command = toStrArr("command" in j.object);
+	s.cwd = getStr(j, "cwd");
+	s.env = toStrMap("env" in j.object);
+	s.continueOnError = getBool(j, "continueOnError");
+	s.status = getStr(j, "status", "pending");
+	s.exitCode = cast(int) getLong(j, "exitCode");
+	s.startedAt = parseIso(getStr(j, "startedAt"));
+	s.endedAt = parseIso(getStr(j, "endedAt"));
+	s.logOffset = getLong(j, "logOffset");
+	s.logEndOffset = getLong(j, "logEndOffset");
+	s.pid = cast(int) getLong(j, "pid");
+	return s;
+}
+
 /// Full card JSON (the v1 wire shape). `now` feeds derived `elapsedSec`.
 JSONValue toJson(const Card c, long now = 0)
 {
@@ -411,6 +484,39 @@ JSONValue toJson(const Card c, long now = 0)
 	o["env"] = strMap(c.env);
 	o["serveDir"] = c.serveDir;
 	o["liveReload"] = c.liveReload;
+	JSONValue[] stepArr;
+	long stPassed, stFailed, stSkipped, stRunning, stPending, stStopped;
+	foreach (idx, st; c.steps)
+	{
+		stepArr ~= toJson(st, idx, now);
+		switch (st.status)
+		{
+		case "succeeded": stPassed++; break;
+		case "failed": stFailed++; break;
+		case "skipped": stSkipped++; break;
+		case "running": stRunning++; break;
+		case "stopped": stStopped++; break;
+		default: stPending++; break;
+		}
+	}
+	o["steps"] = JSONValue(stepArr);
+	o["isBattery"] = c.steps.length > 0;
+	o["continueOnError"] = c.continueOnError;
+	o["currentStep"] = c.currentStep;
+	JSONValue sum = JSONValue.emptyObject;
+	sum["total"] = cast(long) c.steps.length;
+	sum["completed"] = stPassed + stFailed + stSkipped + stStopped;
+	sum["passed"] = stPassed;
+	sum["failed"] = stFailed;
+	sum["skipped"] = stSkipped;
+	sum["running"] = stRunning;
+	sum["pending"] = stPending;
+	sum["stopped"] = stStopped;
+	o["stepSummary"] = sum;
+	o["transient"] = c.transient;
+	o["archiveOnExit"] = c.archiveOnExit;
+	o["archived"] = c.archived;
+	o["archivedAt"] = iso(c.archivedAt);
 	o["initiator"] = toJson(c.initiator);
 	JSONValue[] subs;
 	foreach (s; c.subscribers)
@@ -463,6 +569,16 @@ Card cardFromJson(const JSONValue j)
 	c.env = toStrMap("env" in j.object);
 	c.serveDir = getStr(j, "serveDir");
 	c.liveReload = getBool(j, "liveReload");
+	if (auto st = "steps" in j.object)
+		if (st.type == JSONType.array)
+			foreach (e; st.array)
+				c.steps ~= stepFromJson(e);
+	c.continueOnError = getBool(j, "continueOnError");
+	c.currentStep = cast(int) getLong(j, "currentStep", -1);
+	c.transient = getBool(j, "transient");
+	c.archiveOnExit = getBool(j, "archiveOnExit");
+	c.archived = getBool(j, "archived");
+	c.archivedAt = parseIso(getStr(j, "archivedAt"));
 	if (auto i = "initiator" in j.object)
 		c.initiator = initiatorFromJson(*i);
 	if (auto s = "subscribers" in j.object)

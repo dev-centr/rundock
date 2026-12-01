@@ -33,6 +33,7 @@ class UsageException : Exception
 struct Args
 {
 	string[string] opts;
+	string[][string] multiOpts;
 	bool[string] flags;
 	string[] positional;
 	string[] command;
@@ -46,6 +47,14 @@ struct Args
 		return def;
 	}
 
+	/// All values passed to a repeatable option.
+	const(string[]) optList(string name) const
+	{
+		if (auto p = name in multiOpts)
+			return *p;
+		return null;
+	}
+
 	/// True when a boolean flag was given.
 	bool flag(string name) const
 	{
@@ -54,7 +63,9 @@ struct Args
 }
 
 private immutable string[] boolFlags = [
-	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh", "help", "raw", "no-color"
+	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh",
+	"help", "raw", "no-color", "transient", "archive-on-exit", "continue-on-error",
+	"archived", "all"
 ];
 
 /// Split `args` (after the subcommand) into options, flags, positionals, and the trailing command.
@@ -106,6 +117,7 @@ Args parseArgs(string[] args)
 				value = args[++i];
 			}
 			a.opts[name] = value;
+			a.multiOpts[name] ~= value;
 			continue;
 		}
 		a.positional ~= s;
@@ -204,6 +216,80 @@ private void printStarted(const JSONValue c, string action)
 	writeln("  log:     ", getStr(c, "logPath"));
 }
 
+private string[] splitInlineCmd(string line)
+{
+	import std.string : strip;
+
+	string[] out_;
+	string cur;
+	char quote = 0;
+	bool has;
+	foreach (ch; line.strip)
+	{
+		if (quote != 0)
+		{
+			if (ch == quote)
+				quote = 0;
+			else
+				cur ~= ch;
+		}
+		else if (ch == '"' || ch == '\'')
+		{
+			quote = ch;
+			has = true;
+		}
+		else if (ch == ' ' || ch == '\t')
+		{
+			if (has || cur.length)
+				out_ ~= cur;
+			cur = "";
+			has = false;
+		}
+		else
+			cur ~= ch;
+	}
+	if (has || cur.length)
+		out_ ~= cur;
+	return out_;
+}
+
+private JSONValue parseInlineSteps(const string[] specs)
+{
+	import std.string : indexOf, strip;
+
+	JSONValue[] arr;
+	foreach (raw; specs)
+	{
+		auto s = raw.strip;
+		string label;
+		string cmdStr = s;
+		auto colon = s.indexOf("::");
+		if (colon > 0)
+		{
+			label = s[0 .. cast(size_t) colon].strip;
+			cmdStr = s[cast(size_t) colon + 2 .. $].strip;
+		}
+		else
+		{
+			auto c1 = s.indexOf('=');
+			if (c1 > 0 && !s[0 .. cast(size_t) c1].canFind(' '))
+			{
+				label = s[0 .. cast(size_t) c1].strip;
+				cmdStr = s[cast(size_t) c1 + 1 .. $].strip;
+			}
+		}
+		auto argv = splitInlineCmd(cmdStr);
+		if (!argv.length)
+			throw new UsageException("empty --step command: " ~ raw);
+		JSONValue st = JSONValue.emptyObject;
+		if (label.length)
+			st["label"] = label;
+		st["command"] = JSONValue(argv);
+		arr ~= st;
+	}
+	return JSONValue(arr);
+}
+
 private JSONValue specParams(const Args a, string kind)
 {
 	JSONValue p = JSONValue.emptyObject;
@@ -218,6 +304,38 @@ private JSONValue specParams(const Args a, string kind)
 		p["kind"] = a.opt("kind");
 	if (a.hasCommand)
 		p["command"] = JSONValue(a.command);
+	if (a.opt("steps-json").length)
+	{
+		try
+			p["steps"] = parseJSON(a.opt("steps-json"));
+		catch (Exception e)
+			throw new UsageException("invalid --steps-json: " ~ e.msg);
+	}
+	else if (a.opt("steps-file").length)
+	{
+		import std.file : readText;
+
+		auto path = a.opt("steps-file");
+		if (!exists(path))
+			throw new UsageException("steps file not found: " ~ path);
+		try
+			p["steps"] = parseJSON(readText(path));
+		catch (Exception e)
+			throw new UsageException("invalid JSON in " ~ path ~ ": " ~ e.msg);
+	}
+	else if (a.optList("step").length)
+	{
+		p["steps"] = parseInlineSteps(a.optList("step"));
+	}
+	if (a.flag("continue-on-error"))
+		p["continueOnError"] = true;
+	if (a.flag("transient"))
+		p["transient"] = true;
+	if (a.flag("archive-on-exit"))
+	{
+		p["archiveOnExit"] = true;
+		p["transient"] = true;
+	}
 	p["cwd"] = getcwd();
 	p["terminal"] = terminalHint();
 	auto as = asOf(a);
@@ -396,6 +514,8 @@ int run(string[] argv)
 	case "stop":
 	case "wake":
 	case "freeze":
+	case "archive":
+	case "unarchive":
 		return cmdCardAction(cmd, parseArgs(rest));
 	case "destroy":
 		return cmdDestroy(parseArgs(rest));
@@ -521,9 +641,9 @@ private int cmdStart(Args a, string kind)
 			throw new UsageException("folder needs one folder: rundock folder build/site --live-reload");
 		p["serveDir"] = buildNormalizedPath(absolutePath(a.positional[0]));
 	}
-	else if (!a.hasCommand && kind != "server")
+	else if (!a.hasCommand && kind != "server" && !("steps" in p.object))
 		throw new UsageException(kind == "gui" ? "app needs a command after --: rundock app -- code ."
-			: "run needs a command after --: rundock run --name test -- dub test");
+			: "run needs a command after -- or --step / --steps-json: rundock run --name test -- dub test");
 	auto rd = connect();
 	auto r = rd.call("cards.start", p);
 	auto c = r["card"];
@@ -766,10 +886,15 @@ private int cmdStatus(Args a, string onlySpace)
 	JSONValue p = JSONValue.emptyObject;
 	if (a.flag("refresh"))
 		p["refresh"] = true;
+	bool wantArchived = a.flag("archived") || a.flag("all");
+	if (wantArchived)
+		p["includeArchived"] = true;
 	auto st = rd.call("state.get", p);
 	JSONValue[] cards;
 	foreach (c; st["cards"].array)
 	{
+		if (a.flag("archived") && !a.flag("all") && !getBool(c, "archived"))
+			continue;
 		if (onlySpace.length && getStr(c, "idSpace") != onlySpace)
 			continue;
 		if (a.opt("project").length && getStr(c, "project") != a.opt("project"))
@@ -781,10 +906,15 @@ private int cmdStatus(Args a, string onlySpace)
 		JSONValue o = JSONValue.emptyObject;
 		o["seq"] = st["seq"];
 		o["cards"] = JSONValue(cards);
+		if (auto ac = "archivedCount" in st.object)
+			o["archivedCount"] = *ac;
 		printJson(o);
 		return 0;
 	}
 	printCards(cards);
+	auto archivedCount = getLong(st, "archivedCount");
+	if (!wantArchived && archivedCount > 0)
+		writeln("\n(", archivedCount, " archived run(s) hidden; run `rundock status --archived` to view)");
 	return 0;
 }
 

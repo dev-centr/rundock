@@ -54,16 +54,17 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 
 | `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, stateDir, exePath, live card count
 | `engine.stop` | -- | stop the engine; running cards stop, cards are kept
-| `state.get` `{refresh?}` | `GET /v1/state[?refresh=true]` | every card plus `seq`; `refresh` re-checks run cards for staleness
-| `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting
+| `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq` and `archivedCount`; archived cards are omitted by default
+| `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting (excludes archived)
 | `events.since` `{since, waitMs?}` | `GET /v1/events?since=N` (SSE) | events after `seq`; the pipe call long-polls up to `waitMs` (max 60000); SSE streams and honours `Last-Event-ID`
 | `card.get` `{card}` | `GET /v1/cards/{card}` | one card
-| `card.output` `{card, tail?}` | `GET /v1/cards/{card}/output?tail=N` | last lines of the card's log, plain and colorized (see <<card-output>>)
+| `card.output` `{card, tail?, step?}` | `GET /v1/cards/{card}/output?tail=N[&step=I]` | last lines of the card's log (or one battery step's slice), plain and colorized (see <<card-output>>)
 | `card.context` `{card}` | `GET /v1/cards/{card}/context` | profile-driven stacks (`project-map`), environment links, and schema-matched settings (`uniconfig-core`) for this run
 | -- | `GET /v1/theme/output.css` | `--tok-<role>` CSS tokens for the output palette and the hover-only reveal rules
 | `cards.ensure` | `POST /v1/cards/ensure` | reuse, wake, or start; subscribes `as`
 | `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)
 | `cards.stop` / `cards.wake` / `cards.freeze` / `cards.rerun` `{card}` | `POST /v1/cards/{card}/stop` (`wake`, `freeze`, `rerun`) | lifecycle
+| `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Unused while keeping logs, or restore it
 | `cards.destroy` `{card, confirm: true}` | `POST /v1/cards/{card}/destroy` | remove the card and its subscriber list (user action)
 | `sub.subscribe` / `sub.unsubscribe` `{card, as, purpose?}` | `POST /v1/cards/{card}/subscribe` (`unsubscribe`) | subscriber registry; unsubscribe marks disconnected and keeps the entry
 | `sub.heartbeat` `{as}` | `POST /v1/heartbeat` | mark all of `as`'s subscriptions connected
@@ -75,7 +76,7 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 
 === `cards.ensure` and `cards.start` params
 
-`project`, `variant`, `name`, `kind` (`server` default, `folder-server`, `gui`, `cli-run`), `branch`, `worktree` (folder), `createBranch`, `cwd` (the caller's folder; required in practice), `command` (argv array), `port` (`auto` or a number), `icon`, `groupId`, `serveDir` and `liveReload` (folder servers), `env` (object), `as`, `purpose`, `terminal`.
+`project`, `variant`, `name`, `kind` (`server` default, `folder-server`, `gui`, `cli-run`), `branch`, `worktree` (folder), `createBranch`, `cwd` (the caller's folder; required in practice), `command` (argv array), `steps` (optional array of `{label?, command, cwd?, env?, continueOnError?}` for a multi-step `cli-run` battery), `continueOnError` (battery-wide default), `transient` (one-off run), `archiveOnExit` (auto-archive a transient run when it finishes), `port` (`auto` or a number), `icon`, `groupId`, `serveDir` and `liveReload` (folder servers), `env` (object), `as`, `purpose`, `terminal`.
 
 Resolution order for each field: params, then the `rundock { }` block in `.devcentr.sdl` at the worktree root, then inference (project = the main worktree's folder name). The card's `provenance` records which source won.
 

@@ -72,7 +72,7 @@ final class Dispatcher
 		case "state.get":
 			if (getBool(params, "refresh"))
 				reg.refreshStale();
-			return reg.state();
+			return reg.state(getBool(params, "includeArchived"));
 		case "indicators.get":
 			return reg.indicators();
 		case "events.since":
@@ -83,7 +83,7 @@ final class Dispatcher
 		case "card.get":
 			return reg.card(card);
 		case "card.output":
-			return reg.output(card, getLong(params, "tail", 200));
+			return reg.output(card, getLong(params, "tail", 200), getLong(params, "step", -1));
 		case "card.context":
 			return reg.cardContext(card);
 		case "cards.ensure":
@@ -98,6 +98,10 @@ final class Dispatcher
 			return reg.freeze(card);
 		case "cards.rerun":
 			return reg.rerun(card, actorOf(params, via));
+		case "cards.archive":
+			return reg.archive(card);
+		case "cards.unarchive":
+			return reg.unarchive(card);
 		case "cards.destroy":
 			return reg.destroy(card, getBool(params, "confirm"));
 		case "sub.subscribe":

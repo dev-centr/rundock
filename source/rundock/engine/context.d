@@ -987,6 +987,11 @@ RunRouting inferRunRouting(const Card c, const RunContextCatalog cat)
 	}
 
 	processTokens(c.command, r.launchDir, 0);
+	foreach (st; c.steps)
+	{
+		auto stepBase = st.cwd.length ? resolveAgainst(r.launchDir, st.cwd) : r.launchDir;
+		processTokens(st.command, stepBase, 0);
+	}
 	if (!r.envMode.length)
 		r.envMode = "development";
 	return r;

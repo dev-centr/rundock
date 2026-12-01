@@ -274,3 +274,78 @@ unittest
 	reg.destroy("run 1", true);
 	assert(reg.state()["cards"].array.length == 0);
 }
+
+unittest
+{
+	// Multi-step batteries advance step-by-step, skip on failure unless continueOnError,
+	// support per-step log slices, and honor transient + archiveOnExit / archive / unarchive.
+	auto dir = freshDir("battery");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	Spec s;
+	s.project = "rundock";
+	s.name = "verify";
+	s.kind = "cli-run";
+	s.cwd = tempDir;
+	s.transient = true;
+	s.archiveOnExit = true;
+	s.steps = [
+		BatteryStep("D tests", ["dub", "test"]),
+		BatteryStep("UI build", ["pnpm", "build"], "desktop"),
+		BatteryStep("Rust check", ["cargo", "check"]),
+	];
+
+	auto r = reg.upsert(s, Actor.init, "start");
+	assert(r["card"]["isBattery"].boolean);
+	assert(r["card"]["transient"].boolean);
+	assert(r["card"]["currentStep"].integer == 0);
+	assert(fl.launched.length == 1);
+
+	// Step 0 passes -> step 1 starts automatically.
+	fl.launched[0].running = false;
+	fl.launched[0].code = 0;
+	reg.tick();
+	assert(fl.launched.length == 2);
+	auto mid = reg.card("run 1");
+	assert(mid["currentStep"].integer == 1);
+	assert(mid["steps"][0]["status"].str == "succeeded");
+	assert(mid["steps"][1]["status"].str == "running");
+
+	// Step 1 fails -> step 2 is skipped, battery finishes failed, and auto-archives because transient + archiveOnExit.
+	fl.launched[1].running = false;
+	fl.launched[1].code = 2;
+	reg.tick();
+	auto done = reg.card("run 1");
+	assert(done["status"].str == "failed");
+	assert(done["exitCode"].integer == 2);
+	assert(done["steps"][1]["status"].str == "failed");
+	assert(done["steps"][2]["status"].str == "skipped");
+	assert(done["archived"].boolean);
+	assert(done["section"].str == "archived");
+
+	// Default state hides archived runs and reports archivedCount; includeArchived=true returns them.
+	auto stDefault = reg.state(false);
+	assert(stDefault["cards"].array.length == 0);
+	assert(stDefault["archivedCount"].integer == 1);
+	auto stAll = reg.state(true);
+	assert(stAll["cards"].array.length == 1);
+
+	// Step output slicing returns each step's own slice cleanly.
+	auto out0 = reg.output("run 1", 100, 0);
+	assert(out0["step"].integer == 0);
+	auto out2 = reg.output("run 1", 100, 2);
+	assert(out2["lines"].array.length == 0, "skipped step has empty output");
+
+	// Unarchive restores it, and manual archive puts it back.
+	auto un = reg.unarchive("run 1");
+	assert(!un["archived"].boolean && un["section"].str == "active");
+	auto ar = reg.archive("run 1");
+	assert(ar["archived"].boolean && ar["section"].str == "archived");
+
+	// Re-running an archived card unarchives it while running.
+	auto re = reg.rerun("run 1", Actor.init);
+	assert(!re["archived"].boolean && re["status"].str == "running");
+}

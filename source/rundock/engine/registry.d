@@ -61,6 +61,10 @@ struct Spec
 	string[string] env;
 	string portSpec; /// "auto", a number, or "" (auto for servers)
 	bool liveReload;
+	BatteryStep[] steps;
+	bool continueOnError;
+	bool transient;
+	bool archiveOnExit;
 	Worktree worktree;
 	string[string] provenance;
 }
@@ -182,6 +186,16 @@ final class Registry
 							c.pid = 0;
 							c.endedAt = nowMs();
 							c.lastReason = "engine restarted; the process ended with the previous engine";
+							foreach (ref st; c.steps)
+							{
+								if (st.status == "running")
+								{
+									st.status = "stopped";
+									st.pid = 0;
+									st.endedAt = c.endedAt;
+								}
+							}
+							c.currentStep = -1;
 							recovered++;
 						}
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
@@ -411,6 +425,17 @@ final class Registry
 
 	private void spawnLocked(Card c)
 	{
+		if (c.archived)
+		{
+			c.archived = false;
+			c.archivedAt = 0;
+			emitLocked("card.unarchived", c);
+		}
+		if (c.kind == Kind.cliRun && c.steps.length > 0)
+		{
+			spawnBatteryLocked(c);
+			return;
+		}
 		bool wantsPort = c.kind == Kind.server || c.kind == Kind.folderServer;
 		if (wantsPort && (c.portAuto || c.port == 0))
 		{
@@ -505,6 +530,174 @@ final class Registry
 		setStatus(c, (c.port && c.kind != Kind.cliRun) ? "starting" : "running");
 	}
 
+	private void spawnBatteryLocked(Card c)
+	{
+		import std.file : getSize;
+
+		c.logPath = buildPath(dir_, "logs", c.idSpace ~ "-" ~ c.id.to!string ~ ".log");
+		c.logOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : 0;
+		c.startedAt = nowMs();
+		c.endedAt = 0;
+		c.exitCode = 0;
+		c.pid = 0;
+		c.url = "";
+		c.currentStep = -1;
+		foreach (ref st; c.steps)
+		{
+			st.status = "pending";
+			st.exitCode = 0;
+			st.startedAt = 0;
+			st.endedAt = 0;
+			st.logOffset = 0;
+			st.logEndOffset = 0;
+			st.pid = 0;
+		}
+		if (c.worktree.path.length)
+		{
+			auto w = probe(c.worktree.path);
+			if (w.path.length)
+				c.worktree = w;
+		}
+		c.runHead = c.worktree.head;
+		c.runDirtyHash = c.worktree.dirtyHash;
+		c.stale = false;
+		c.runCount++;
+
+		append(c.logPath, "\n== rundock " ~ iso(c.startedAt) ~ " battery start (" ~ c.steps.length.to!string ~ " steps)\n");
+
+		JSONValue d = JSONValue.emptyObject;
+		d["steps"] = cast(long) c.steps.length;
+		d["battery"] = true;
+		emitLocked("run.started", c, d);
+		setStatus(c, "running");
+		launchStepLocked(c, 0);
+	}
+
+	private void launchStepLocked(Card c, size_t idx)
+	{
+		import std.array : join;
+		import std.file : getSize;
+		import std.path : buildNormalizedPath, isAbsolute;
+
+		while (idx < c.steps.length)
+		{
+			auto st = &c.steps[idx];
+			c.currentStep = cast(int) idx;
+			st.status = "running";
+			st.startedAt = nowMs();
+			st.endedAt = 0;
+			st.exitCode = 0;
+			st.logOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : 0;
+			st.logEndOffset = 0;
+
+			string stepCwd = c.cwd;
+			if (st.cwd.length)
+				stepCwd = isAbsolute(st.cwd) ? st.cwd : buildNormalizedPath(c.cwd, st.cwd);
+
+			string[string] env;
+			foreach (k, v; c.env)
+				env[k] = v;
+			foreach (k, v; st.env)
+				env[k] = v;
+			env["RUNDOCK_PROJECT"] = c.project;
+			env["RUNDOCK_VARIANT"] = c.variant;
+			env["RUNDOCK_CARD"] = c.key;
+			env["RUNDOCK_CARD_ID"] = c.shortId;
+			env["RUNDOCK_STEP_INDEX"] = idx.to!string;
+			env["RUNDOCK_STEP_LABEL"] = st.label;
+
+			append(c.logPath, "\n== step " ~ (idx + 1).to!string ~ "/" ~ c.steps.length.to!string ~ ": "
+				~ st.label ~ " -- " ~ st.command.join(" ") ~ "\n");
+			if (stepCwd != c.cwd)
+				append(c.logPath, "== cwd: " ~ stepCwd ~ "\n");
+
+			LaunchSpec ls;
+			ls.argv = st.command.dup;
+			ls.cwd = stepCwd;
+			ls.env = env;
+			ls.logPath = c.logPath;
+			ls.gui = false;
+			try
+			{
+				auto h = launcher.launch(ls);
+				procs[c.key] = h;
+				c.pid = h.pid;
+				st.pid = h.pid;
+				JSONValue sd = JSONValue.emptyObject;
+				sd["index"] = cast(long) idx;
+				sd["label"] = st.label;
+				sd["pid"] = h.pid;
+				sd["argv"] = JSONValue(st.command);
+				emitLocked("step.started", c, sd);
+				return;
+			}
+			catch (LaunchException e)
+			{
+				st.endedAt = nowMs();
+				st.exitCode = -1;
+				st.status = "failed";
+				st.pid = 0;
+				append(c.logPath, "== rundock step failed: " ~ e.msg ~ "\n");
+				st.logEndOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : st.logOffset;
+				JSONValue fd = JSONValue.emptyObject;
+				fd["index"] = cast(long) idx;
+				fd["label"] = st.label;
+				fd["status"] = "failed";
+				fd["exitCode"] = -1;
+				fd["reason"] = e.msg;
+				emitLocked("step.finished", c, fd);
+				if (st.continueOnError || c.continueOnError)
+				{
+					idx++;
+					continue;
+				}
+				foreach (j; idx + 1 .. c.steps.length)
+					c.steps[j].status = "skipped";
+				finishBatteryLocked(c, nowMs());
+				return;
+			}
+		}
+		finishBatteryLocked(c, nowMs());
+	}
+
+	private void finishBatteryLocked(Card c, long now)
+	{
+		long passed;
+		int finalCode = 0;
+		foreach (st; c.steps)
+		{
+			if (st.status == "succeeded")
+				passed++;
+			else if (st.status == "failed" && finalCode == 0)
+				finalCode = st.exitCode != 0 ? st.exitCode : 1;
+		}
+		c.currentStep = -1;
+		c.pid = 0;
+		c.endedAt = now;
+		c.exitCode = finalCode;
+		append(c.logPath, "\n== rundock " ~ iso(now) ~ " battery finished (" ~ passed.to!string ~ "/"
+			~ c.steps.length.to!string ~ " passed, exit " ~ finalCode.to!string ~ ")\n");
+		JSONValue d = JSONValue.emptyObject;
+		d["exitCode"] = finalCode;
+		d["passed"] = passed;
+		d["total"] = cast(long) c.steps.length;
+		emitLocked("run.finished", c, d);
+		setStatus(c, finalCode == 0 ? "succeeded" : "failed");
+		if (c.archiveOnExit && c.transient)
+			archiveLocked(c, now);
+	}
+
+	private void archiveLocked(Card c, long now)
+	{
+		if (c.archived)
+			return;
+		auto before = c.section;
+		c.archived = true;
+		c.archivedAt = now;
+		emitLocked("card.archived", c);
+		sectionEvent(c, before);
+	}
+
 	private void stopLocked(Card c, string reason)
 	{
 		if (auto h = c.key in procs)
@@ -514,7 +707,18 @@ final class Registry
 			h.stop();
 			procs.remove(c.key);
 		}
-		c.endedAt = nowMs();
+		auto now = nowMs();
+		if (c.steps.length > 0 && c.currentStep >= 0 && c.currentStep < cast(int) c.steps.length)
+		{
+			c.steps[c.currentStep].status = "stopped";
+			c.steps[c.currentStep].endedAt = now;
+			c.steps[c.currentStep].pid = 0;
+			foreach (j; cast(size_t) c.currentStep + 1 .. c.steps.length)
+				if (c.steps[j].status == "pending")
+					c.steps[j].status = "skipped";
+			c.currentStep = -1;
+		}
+		c.endedAt = now;
 		c.pid = 0;
 		setStatus(c, "stopped", reason);
 	}
@@ -555,6 +759,21 @@ final class Registry
 		foreach (k, v; s.env)
 			c.env[k] = v;
 		c.liveReload = s.liveReload;
+		c.steps = null;
+		foreach (st; s.steps)
+		{
+			BatteryStep copy;
+			copy.label = st.label;
+			copy.command = st.command.dup;
+			copy.cwd = st.cwd;
+			foreach (k, v; st.env)
+				copy.env[k] = v;
+			copy.continueOnError = st.continueOnError;
+			c.steps ~= copy;
+		}
+		c.continueOnError = s.continueOnError;
+		c.transient = s.transient;
+		c.archiveOnExit = s.archiveOnExit;
 		c.worktree = s.worktree;
 		c.provenance = null;
 		foreach (k, v; s.provenance)
@@ -596,7 +815,7 @@ final class Registry
 					action = "reused";
 				else
 				{
-					if (mode == "start" || (s.command.length && c.command != s.command))
+					if (mode == "start" || (s.command.length && c.command != s.command) || s.steps.length > 0)
 						applySpec(c, s);
 					spawnLocked(c);
 					action = c.runCount > 1 || c.kind != Kind.cliRun ? "restarted" : "spawned";
@@ -686,6 +905,39 @@ final class Registry
 			touch(c, a, false);
 			spawnLocked(c);
 			saveLocked();
+			return toJson(c);
+		}
+	}
+
+	/// Archive a completed or stopped card so it moves out of Active/Unused while keeping its log and steps.
+	JSONValue archive(string ref_)
+	{
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (c.live)
+				throw new RpcError(ErrCode.conflict, c.shortId ~ " is still running; stop it before archiving");
+			archiveLocked(c, nowMs());
+			saveLocked();
+			return toJson(c);
+		}
+	}
+
+	/// Restore an archived card back to Active/Unused.
+	JSONValue unarchive(string ref_)
+	{
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (c.archived)
+			{
+				auto before = c.section;
+				c.archived = false;
+				c.archivedAt = 0;
+				emitLocked("card.unarchived", c);
+				sectionEvent(c, before);
+				saveLocked();
+			}
 			return toJson(c);
 		}
 	}
@@ -959,8 +1211,8 @@ final class Registry
 
 	// ------------------------------------------------------------ queries
 
-	/// Snapshot of every card plus `seq`.
-	JSONValue state()
+	/// Snapshot of cards plus `seq` and `archivedCount`. Archived cards are omitted unless `includeArchived` is true.
+	JSONValue state(bool includeArchived = false)
 	{
 		synchronized (mtx)
 		{
@@ -969,9 +1221,19 @@ final class Registry
 			r["v"] = apiVersion;
 			r["seq"] = seq;
 			JSONValue[] cs;
+			long archivedCount;
 			foreach (c; cards)
+			{
+				if (c.archived)
+				{
+					archivedCount++;
+					if (!includeArchived)
+						continue;
+				}
 				cs ~= toJson(c, now);
+			}
 			r["cards"] = JSONValue(cs);
+			r["archivedCount"] = archivedCount;
 			return r;
 		}
 	}
@@ -997,6 +1259,8 @@ final class Registry
 			string[] order;
 			foreach (c; cards)
 			{
+				if (c.archived)
+					continue;
 				auto id = c.groupId.length ? c.groupId : c.project;
 				if (id !in g)
 				{
@@ -1055,6 +1319,8 @@ final class Registry
 			JSONValue[] cs, offers;
 			foreach (c; cards)
 			{
+				if (c.archived)
+					continue;
 				if (project.length && c.project != project)
 					continue;
 				if (mine.any && c.findSubscriber(mine.who) < 0)
@@ -1106,36 +1372,62 @@ final class Registry
 		}
 	}
 
-	/// Last `tail` lines of the card's log.
-	JSONValue output(string ref_, long tail)
+	/// Last `tail` lines of the card's log (or one step's log slice when `stepIndex >= 0`).
+	JSONValue output(string ref_, long tail, long stepIndex = -1)
 	{
 		string path;
 		string id;
+		long sliceStart = -1;
+		long sliceEnd = -1;
 		synchronized (mtx)
 		{
 			auto c = resolveLocked(ref_);
 			path = c.logPath;
 			id = c.shortId;
+			if (stepIndex >= 0)
+			{
+				if (cast(size_t) stepIndex >= c.steps.length)
+					throw new RpcError(ErrCode.invalidParams, "step index out of range");
+				auto st = c.steps[cast(size_t) stepIndex];
+				if (st.status == "pending" || st.status == "skipped")
+				{
+					sliceStart = 0;
+					sliceEnd = 0;
+				}
+				else
+				{
+					sliceStart = st.logOffset;
+					sliceEnd = st.logEndOffset > 0 ? st.logEndOffset : -1;
+				}
+			}
 		}
 		JSONValue r = JSONValue.emptyObject;
 		r["id"] = id;
 		r["logPath"] = path;
+		if (stepIndex >= 0)
+			r["step"] = stepIndex;
 		string text;
-		if (path.length && exists(path))
+		if (path.length && exists(path) && !(sliceStart == 0 && sliceEnd == 0))
 		{
 			import std.stdio : File;
 
 			auto f = File(path, "rb");
-			auto size = f.size;
-			enum cap = 4 * 1024 * 1024;
-			if (size > cap)
-				f.seek(size - cap);
-			auto buf = new ubyte[cast(size_t)(size > cap ? cap : size)];
-			auto got = f.rawRead(buf);
-			text = cast(string) got.idup;
-			import std.encoding : sanitize;
+			auto size = cast(long) f.size;
+			enum long cap = 4 * 1024 * 1024;
+			long start = sliceStart >= 0 ? sliceStart : (size > cap ? size - cap : 0);
+			long end = (sliceEnd >= 0 && sliceEnd <= size) ? sliceEnd : size;
+			if (end > start)
+			{
+				if (end - start > cap)
+					start = end - cap;
+				f.seek(cast(ulong) start);
+				auto buf = new ubyte[cast(size_t)(end - start)];
+				auto got = f.rawRead(buf);
+				text = cast(string) got.idup;
+				import std.encoding : sanitize;
 
-			text = sanitize(text);
+				text = sanitize(text);
+			}
 		}
 		auto lines = text.splitLines;
 		if (tail > 0 && lines.length > tail)
@@ -1170,6 +1462,7 @@ final class Registry
 			snap.serveDir = c.serveDir;
 			snap.worktree = c.worktree;
 			snap.command = c.command.dup;
+			snap.steps = c.steps.dup;
 			foreach (k, v; c.env)
 				snap.env[k] = v;
 		}
@@ -1221,22 +1514,59 @@ final class Registry
 				{
 					if (c.status != "frozen" && !h.alive())
 					{
-						c.exitCode = h.exitCode;
-						c.endedAt = now;
-						c.pid = 0;
+						auto code = h.exitCode;
 						procs.remove(c.key);
-						JSONValue d = JSONValue.emptyObject;
-						d["exitCode"] = c.exitCode;
-						append(c.logPath, "== rundock " ~ iso(now) ~ " exit code " ~ c.exitCode.to!string ~ "\n");
-						if (c.kind == Kind.cliRun)
+						if (c.steps.length > 0 && c.currentStep >= 0 && c.currentStep < cast(int) c.steps.length)
 						{
-							emitLocked("run.finished", c, d);
-							setStatus(c, c.exitCode == 0 ? "succeeded" : "failed");
+							import std.file : getSize;
+
+							auto idx = cast(size_t) c.currentStep;
+							auto st = &c.steps[idx];
+							st.exitCode = code;
+							st.endedAt = now;
+							st.pid = 0;
+							st.status = code == 0 ? "succeeded" : "failed";
+							append(c.logPath, "== step " ~ (idx + 1).to!string ~ "/" ~ c.steps.length.to!string ~ " "
+								~ st.status ~ " (exit " ~ code.to!string ~ ")\n");
+							st.logEndOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : st.logOffset;
+							JSONValue sd = JSONValue.emptyObject;
+							sd["index"] = cast(long) idx;
+							sd["label"] = st.label;
+							sd["status"] = st.status;
+							sd["exitCode"] = code;
+							emitLocked("step.finished", c, sd);
+
+							bool canContinue = code == 0 || st.continueOnError || c.continueOnError;
+							if (canContinue && idx + 1 < c.steps.length)
+								launchStepLocked(c, idx + 1);
+							else
+							{
+								if (!canContinue)
+									foreach (j; idx + 1 .. c.steps.length)
+										c.steps[j].status = "skipped";
+								finishBatteryLocked(c, now);
+							}
 						}
 						else
 						{
-							emitLocked("instance.exited", c, d);
-							setStatus(c, "exited", "process exited with code " ~ c.exitCode.to!string);
+							c.exitCode = code;
+							c.endedAt = now;
+							c.pid = 0;
+							JSONValue d = JSONValue.emptyObject;
+							d["exitCode"] = c.exitCode;
+							append(c.logPath, "== rundock " ~ iso(now) ~ " exit code " ~ c.exitCode.to!string ~ "\n");
+							if (c.kind == Kind.cliRun)
+							{
+								emitLocked("run.finished", c, d);
+								setStatus(c, c.exitCode == 0 ? "succeeded" : "failed");
+								if (c.archiveOnExit && c.transient)
+									archiveLocked(c, now);
+							}
+							else
+							{
+								emitLocked("instance.exited", c, d);
+								setStatus(c, "exited", "process exited with code " ~ c.exitCode.to!string);
+							}
 						}
 					}
 					else if (c.status == "starting" && c.port)

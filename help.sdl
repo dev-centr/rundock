@@ -43,8 +43,8 @@ command "rundock" {
         }
 
         section "run" {
-            summary "Run a command once as a remembered card"
-            content "rundock run [--project P] [--name N] [--wait] [-json] -- <command>\nrundock rerun <card> [--wait]\n\nThe card keeps the command, folder, environment, output, and exit code. It is marked STALE when the worktree's HEAD or dirty files change after the run."
+            summary "Run a one-shot command or a multi-step execution battery as a single card"
+            content "rundock run [--project P] [--name N] [--transient] [--archive-on-exit] [--continue-on-error] [--wait] [-json] -- <command>\nrundock run [--name N] [--transient] [--archive-on-exit] [--continue-on-error] [--wait] (--step \"Label::cmd ...\" ... | --steps-json JSON | --steps-file PATH)\nrundock rerun <card> [--wait]\n\nThe card keeps the command (or ordered steps), folder, environment, output, and exit code. It is marked STALE when the worktree's HEAD or dirty files change after the run. Mark one-off test or benchmark batches with --transient (and optionally --archive-on-exit) so they move out of Active/Unused once finished."
         }
 
         section "subscribers" {
@@ -59,7 +59,7 @@ command "rundock" {
 
         section "cards" {
             summary "Inspect and control cards"
-            content "rundock status [-json] [--project P] [--refresh]\nrundock show <card>\nrundock output <card> [--tail N] [--raw | --no-color] [--theme dark|light] [-json]\nrundock stop | wake | freeze <card>\nrundock destroy <card> --yes\nrundock events [--since SEQ] [--wait MS]\nrundock indicators\n\nA card is named by its id (`server 1`, `app 2`, `run 3`) or its key (`project/variant/worktree/name`). Stop keeps the card, its subscribers, and its log. Destroy removes the card and its subscriber list and is meant for people, not agents.\n\nOutput (here and while `run --wait` or `serve -listen` streams) is colorized with muted, contrast-checked colors on a terminal. `NO_COLOR` or --no-color prints plain text with escape codes removed; --raw prints the log exactly as stored (the default when output is piped). --theme light (or RUNDOCK_THEME=light) tunes the colors for a light terminal. -json adds `colorized` lines with role spans."
+            content "rundock status [-json] [--project P] [--refresh] [--archived | --all]\nrundock show <card>\nrundock output <card> [--tail N] [--raw | --no-color] [--theme dark|light] [-json]\nrundock stop | wake | freeze | archive | unarchive <card>\nrundock destroy <card> --yes\nrundock events [--since SEQ] [--wait MS]\nrundock indicators\n\nA card is named by its id (`server 1`, `app 2`, `run 3`) or its key (`project/variant/worktree/name`). Stop keeps the card, its subscribers, and its log. Archive moves a completed or stopped card (such as a transient test battery) out of Active/Unused while keeping its log; unarchive restores it. Destroy removes the card and its subscriber list and is meant for people, not agents.\n\nOutput (here and while `run --wait` or `serve -listen` streams) is colorized with muted, contrast-checked colors on a terminal. `NO_COLOR` or --no-color prints plain text with escape codes removed; --raw prints the log exactly as stored (the default when output is piped). --theme light (or RUNDOCK_THEME=light) tunes the colors for a light terminal. -json adds `colorized` lines with role spans."
         }
 
         section "engine" {
