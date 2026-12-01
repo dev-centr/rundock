@@ -145,12 +145,17 @@ version (Windows)
 		import std.process : escapeWindowsArgument;
 
 		enum DWORD CREATE_BREAKAWAY_FROM_JOB_ = 0x01000000;
+		enum DWORD CREATE_NO_WINDOW_ = 0x08000000;
 		auto cmd = args.map!(a => escapeWindowsArgument(a)).join(" ");
 		wchar[] cmdW = (cmd ~ "\0").dup.toWStringMutable;
 		STARTUPINFOW si;
 		si.cb = STARTUPINFOW.sizeof;
+		si.dwFlags = STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
 		PROCESS_INFORMATION pi;
-		DWORD baseFlags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
+		// Use CREATE_NO_WINDOW (not DETACHED_PROCESS) so the headless engine owns
+		// an invisible console and child console tools never flash visible windows.
+		DWORD baseFlags = CREATE_NO_WINDOW_ | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
 		auto ok = CreateProcessW(null, cmdW.ptr, null, null, FALSE,
 			baseFlags | CREATE_BREAKAWAY_FROM_JOB_, null, null, &si, &pi);
 		if (!ok)

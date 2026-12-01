@@ -6,7 +6,7 @@ import std.algorithm.searching : startsWith;
 import std.array : split;
 import std.file : exists, isDir, getSize, timeLastModified;
 import std.path : baseName, buildPath, buildNormalizedPath, dirName, absolutePath, isAbsolute;
-import std.process : execute, environment;
+import std.process : Config, execute, environment;
 import std.string : strip, splitLines;
 
 import rundock.client.protocol : sanitize;
@@ -40,7 +40,7 @@ bool samePath(string a, string b)
 
 private string[] git(string dir, string[] args...)
 {
-	auto r = execute(["git", "-C", dir] ~ args);
+	auto r = execute(["git", "-C", dir] ~ args, null, Config.suppressConsole);
 	if (r.status != 0)
 		return null;
 	return r.output.splitLines;
@@ -175,7 +175,7 @@ string locateOrCreateWorktree(string anyDir, string branch, bool createBranch)
 	if (exists(path))
 		throw new IdentityException("worktree folder already exists but does not have " ~ branch
 			~ " checked out: " ~ path);
-	auto hasBranch = execute(["git", "-C", main, "rev-parse", "--verify", "--quiet", "refs/heads/" ~ branch]).status == 0;
+	auto hasBranch = execute(["git", "-C", main, "rev-parse", "--verify", "--quiet", "refs/heads/" ~ branch], null, Config.suppressConsole).status == 0;
 	string[] args;
 	if (hasBranch)
 		args = ["git", "-C", main, "worktree", "add", path, branch];
@@ -184,7 +184,7 @@ string locateOrCreateWorktree(string anyDir, string branch, bool createBranch)
 	else
 		throw new IdentityException("branch '" ~ branch ~ "' does not exist in " ~ main
 			~ "; pass --create-branch to create it in a new worktree");
-	auto r = execute(args);
+	auto r = execute(args, null, Config.suppressConsole);
 	if (r.status != 0)
 		throw new IdentityException("git worktree add failed: " ~ r.output.strip);
 	return normPath(path);
