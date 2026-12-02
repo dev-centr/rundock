@@ -722,3 +722,86 @@ unittest
 	assert(other["action"].str == "spawned");
 	assert(fl.launched.length == 2, "a different framework in the same worktree is its own card");
 }
+
+unittest
+{
+	// A detected server with no .devcentr.sdl card is removed once it stops.
+	// Writing a matching card before that check keeps it.
+	import std.file : write;
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto stateDir = freshDir("discovery-transient");
+	auto bare = freshDir("discovery-transient-bare");
+	auto defined = freshDir("discovery-transient-defined");
+	scope (exit)
+	{
+		if (exists(stateDir))
+			rmdirRecurse(stateDir);
+		if (exists(bare))
+			rmdirRecurse(bare);
+		if (exists(defined))
+			rmdirRecurse(defined);
+	}
+
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(stateDir, fl, "rundock");
+	reg.decideDiscovery("", "include", bare);
+	reg.decideDiscovery("", "include", defined);
+
+	ObservedProcess stray;
+	stray.pid = 71001;
+	stray.processCreateTime = 10;
+	stray.processStartEpochMs = 500_000;
+	stray.port = 47651;
+	stray.exePath = "C:/python/python.exe";
+	stray.exeName = "python.exe";
+	stray.cwd = bare;
+	stray.command = ["python", "-m", "http.server", "47651"];
+	reg.processDiscoveredProcesses([stray], 100_000);
+	assert(reg.state()["cards"].array.length == 1);
+	assert(reg.state()["cards"][0]["transient"].boolean);
+	reg.processDiscoveredProcesses([], 100_000);
+	assert(reg.state()["cards"].array.length == 0, "undefined detected server is not kept after it stops");
+
+	// The profile can show up while the process is still running. Re-read before dropping.
+	stray.pid = 71003;
+	stray.processCreateTime = 12;
+	reg.processDiscoveredProcesses([stray], 100_000);
+	assert(reg.state()["cards"].array.length == 1);
+	write(buildPath(bare, ".devcentr.sdl"), `
+rundock {
+  project "Bare"
+  card "files" kind="server" port="47651" {
+    command "python" "-m" "http.server" "47651"
+  }
+}
+`);
+	reg.processDiscoveredProcesses([], 100_000);
+	assert(reg.state()["cards"].array.length == 1, "a profile saved before stop keeps the card");
+	assert(!reg.state()["cards"][0]["transient"].boolean);
+	reg.destroy(reg.state()["cards"][0]["id"].str, true);
+
+	write(buildPath(defined, ".devcentr.sdl"), `
+rundock {
+  project "Defined"
+  card "files" kind="server" port="47652" {
+    command "python" "-m" "http.server" "47652"
+  }
+}
+`);
+	ObservedProcess kept;
+	kept.pid = 71002;
+	kept.processCreateTime = 11;
+	kept.processStartEpochMs = 500_000;
+	kept.port = 47652;
+	kept.exePath = stray.exePath;
+	kept.exeName = stray.exeName;
+	kept.cwd = defined;
+	kept.command = stray.command.dup;
+	reg.processDiscoveredProcesses([kept], 100_000);
+	assert(reg.state()["cards"].array.length == 1);
+	assert(!reg.state()["cards"][0]["transient"].boolean, "a profiled server is not transient");
+	reg.processDiscoveredProcesses([], 100_000);
+	assert(reg.state()["cards"].array.length == 1, "a profiled server stays after it stops");
+	assert(reg.state()["cards"][0]["status"].str == "exited");
+}

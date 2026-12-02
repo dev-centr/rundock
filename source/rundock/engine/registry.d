@@ -233,7 +233,26 @@ final class Registry
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
 							c.push.offeredAt = nowMs(); // fresh offer window after restart
 						if (c.observed)
+						{
 							backfillObservedManifestLocked(c);
+							if (manifestDefinesObserved(c))
+							{
+								c.transient = false;
+								c.provenance["profile"] = "devcentr.sdl";
+							}
+							else
+							{
+								c.transient = true;
+								c.provenance["profile"] = "none";
+								if (!c.live)
+								{
+									JSONValue d = JSONValue.emptyObject;
+									d["reason"] = "detected server stopped with no profile in .devcentr.sdl";
+									emitLocked("card.destroyed", c, d);
+									continue;
+								}
+							}
+						}
 						cards ~= c;
 					}
 			}
@@ -765,6 +784,50 @@ final class Registry
 		setStatus(c, "stopped", reason);
 	}
 
+	/// `.devcentr.sdl` defines this detected server when a server card matches its
+	/// port or the same framework. Re-read the file; the user may have just edited it.
+	private bool manifestDefinesObserved(Card c)
+	{
+		auto m = loadManifestQuiet(c.worktree.path, c.cwd);
+		if (!m.found || !m.cards.length)
+			return false;
+		auto label = inferServerLabel(c.command, c.exePath, c.cwd);
+		auto portStr = c.port ? c.port.to!string : "";
+		foreach (mc; m.cards)
+		{
+			if (mc.kind.length && mc.kind != Kind.server && mc.kind != Kind.folderServer)
+				continue;
+			if (portStr.length && mc.port.length && mc.port != "auto" && mc.port == portStr)
+				return true;
+			if (!mc.command.length)
+				continue;
+			auto declared = inferServerLabel(mc.command, "", c.cwd);
+			if (frameworksCompatible(label, declared))
+				return true;
+		}
+		return false;
+	}
+
+	/// A detected server with no profile is transient: keep it while it runs, and
+	/// drop it once it stops, unless `.devcentr.sdl` now defines it.
+	private void releaseUndefinedObservedLocked(Card c)
+	{
+		if (!c.observed || c.live)
+			return;
+		if (manifestDefinesObserved(c))
+		{
+			if (c.transient)
+			{
+				c.transient = false;
+				dirty = true;
+			}
+			c.provenance["profile"] = "devcentr.sdl";
+			backfillObservedManifestLocked(c);
+			return;
+		}
+		forgetCardLocked(c, "detected server stopped with no profile in .devcentr.sdl");
+	}
+
 	// ------------------------------------------------------------ public operations
 
 	private Card createLocked(const Spec s, const Actor a)
@@ -903,6 +966,8 @@ final class Registry
 			auto c = resolveLocked(ref_);
 			if (c.live)
 				stopLocked(c, "stopped by request");
+			if (c.observed)
+				releaseUndefinedObservedLocked(c);
 			saveLocked();
 			return toJson(c);
 		}
@@ -1556,6 +1621,7 @@ final class Registry
 		synchronized (mtx)
 		{
 			auto now = nowMs();
+			Card[] endedObserved;
 			foreach (c; cards)
 			{
 				if (auto h = c.key in procs)
@@ -1614,6 +1680,8 @@ final class Registry
 							{
 								emitLocked("instance.exited", c, d);
 								setStatus(c, "exited", "process exited with code " ~ c.exitCode.to!string);
+								if (c.observed)
+									endedObserved ~= c;
 							}
 						}
 					}
@@ -1638,6 +1706,8 @@ final class Registry
 					offerNextLocked(c);
 				}
 			}
+			foreach (c; endedObserved)
+				releaseUndefinedObservedLocked(c);
 			if (dirty)
 				saveLocked();
 		}
@@ -1940,6 +2010,7 @@ final class Registry
 		}
 
 		Card[] doomed;
+		Card[] gone;
 		foreach (c; cards)
 		{
 			if (!c.observed)
@@ -1956,7 +2027,10 @@ final class Registry
 				continue;
 			auto stillThere = (c.port in seenPorts) !is null || (c.pid > 0 && (c.pid in seenPids) !is null);
 			if (!stillThere && !portOpen(c.port))
+			{
 				noteObservedDownLocked(c, "process is no longer listening");
+				gone ~= c;
+			}
 			else if (!c.provenance.get("http", "").length)
 			{
 				if (httpServesPage(c.port))
@@ -1975,6 +2049,8 @@ final class Registry
 				dirty = true;
 			}
 		}
+		foreach (c; gone)
+			releaseUndefinedObservedLocked(c);
 
 		bool[Card] drop;
 		foreach (i, c; cards)
@@ -2128,6 +2204,9 @@ final class Registry
 		if (mIcon.length)
 			c.provenance["icon"] = "devcentr.sdl";
 		c.provenance["command"] = "discovered";
+		auto defined = manifestDefinesObserved(c);
+		c.transient = !defined;
+		c.provenance["profile"] = defined ? "devcentr.sdl" : "none";
 
 		if (launcher !is null)
 		{
@@ -2367,6 +2446,9 @@ final class Registry
 			foreach (c; cards)
 				if (c.live)
 					stopLocked(c, reason);
+			foreach (c; cards.dup)
+				if (c.observed && !c.live)
+					releaseUndefinedObservedLocked(c);
 			saveLocked();
 		}
 	}

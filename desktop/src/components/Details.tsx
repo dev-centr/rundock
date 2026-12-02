@@ -195,7 +195,15 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               </Badge>
             </Show>
             <Show when={c().transient}>
-              <Badge round variant="subtle">
+              <Badge
+                round
+                variant="subtle"
+                title={
+                  c().observed
+                    ? "No matching server card in .devcentr.sdl. Removed when this process stops, unless that file defines it first."
+                    : "One-off run"
+                }
+              >
                 Transient
               </Badge>
             </Show>
