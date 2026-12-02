@@ -11,7 +11,7 @@ import std.process : environment;
 enum int apiVersion = 1;
 
 /// Package and CLI version.
-enum string rundockVersion = "0.1.0";
+enum string rundockVersion = "0.1.1";
 
 /// Schema id stamped on cards and events.
 enum string cardSchema = "rundock/1";
