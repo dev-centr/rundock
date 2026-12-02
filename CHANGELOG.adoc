@@ -9,6 +9,7 @@
 * `ensure` reuses a live server already running in the same worktree when it is the same framework, instead of starting a second copy. Discovery keeps one card when the same tool listens on a second port, and ignores browser debug programs (`chrome-headless-shell`) and other excluded executables that were adopted earlier.
 * An external card whose port has closed is marked exited, so a dead process is not left under Active. A port that accepts a connection and sends no HTTP response is not given an Open link. Stopped cards with no subscribed chat are listed under Stopped, not Active.
 * A detected server with no matching card in `.devcentr.sdl` is transient. When it stops, Rundock reads that file again and drops the card if it still has no matching server definition. A card added to the file while the process was running keeps the dock entry.
+* The desktop window has no operating-system frame. The top bar is the title bar: it reads *Rundock* (in place of *All runs*), drags the window, and holds minimize, maximize, and hide. Hide still leaves the engine running.
 
 === Persistent desktop widget, detached re-attachment, and declarative process discovery
 

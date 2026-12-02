@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "sol
 import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card, isDockLive } from "./api";
+import { Card, cardSubtitle, isDockLive } from "./api";
 import { bootScanning, cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
@@ -12,6 +12,7 @@ import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
+import WindowControls from "./components/WindowControls";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" };
 
@@ -92,17 +93,20 @@ export default function App() {
 
   return (
     <div class="flex h-full flex-col" data-view-check-page="workspace">
-      <header class="flex min-h-[56px] items-center gap-3 border-b border-border-subtle bg-surface-1 px-4 py-2">
+      <header
+        data-tauri-drag-region
+        class="flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
+      >
         <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-sm">
           <Show
             when={view().kind !== "home"}
-            fallback={<span class="font-display font-semibold tracking-tight text-foreground">All runs</span>}
+            fallback={<span class="font-display text-base font-semibold tracking-tight text-foreground">Rundock</span>}
           >
-            <Button variant="quiet" size="sm" class="-ml-2 h-8 px-2 font-medium" onClick={goHome}>
+            <Button variant="quiet" size="sm" class="-ml-2 h-8 px-2 font-display text-base font-semibold" onClick={goHome}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6" />
               </svg>
-              All runs
+              Rundock
             </Button>
             <span class="text-muted-foreground/70" aria-hidden="true">
               /
@@ -114,9 +118,7 @@ export default function App() {
               <Match when={view().kind === "card" && currentCard()}>
                 <span class="truncate font-medium text-foreground" title={currentCard()!.key}>
                   {currentCard()!.project}
-                  <Show when={currentCard()!.name && currentCard()!.name !== currentCard()!.project}>
-                    <span class="text-muted-foreground"> / {currentCard()!.name}</span>
-                  </Show>
+                  <span class="text-muted-foreground"> / {cardSubtitle(currentCard()!)}</span>
                 </span>
               </Match>
               <Match when={view().kind === "card"}>
@@ -126,8 +128,9 @@ export default function App() {
           </Show>
         </nav>
 
-        <div class="flex-1" />
+        <div class="flex-1 self-stretch" data-tauri-drag-region />
 
+        <div class="flex items-center gap-2 pr-2">
         <button
           type="button"
           class={cn(
@@ -144,7 +147,7 @@ export default function App() {
           {connLabel()}
         </button>
 
-        <TextField class="w-full max-w-[240px]" value={query()} onChange={onFilterChange}>
+        <TextField class="w-full max-w-[240px] select-text" value={query()} onChange={onFilterChange}>
           <TextFieldLabel class="sr-only">Filter runs</TextFieldLabel>
           <TextFieldInput type="search" placeholder="Filter runs…" class="h-9" />
         </TextField>
@@ -184,6 +187,8 @@ export default function App() {
           Dock
         </Button>
         <ThemeToggle />
+        </div>
+        <WindowControls />
       </header>
 
       <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
@@ -202,7 +207,7 @@ export default function App() {
             <div class="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center">
               <p>That card is gone (deleted, or the engine forgot it).</p>
               <Button variant="outline" onClick={goHome}>
-                Back to all runs
+                Back to Rundock
               </Button>
             </div>
           </Match>
