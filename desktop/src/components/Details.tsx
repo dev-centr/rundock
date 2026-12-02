@@ -62,6 +62,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [confirmDelete, setConfirmDelete] = createSignal(false);
   const [invite, setInvite] = createSignal(false);
   const [lines, setLines] = createSignal<OutputLine[]>([]);
+  const [notice, setNotice] = createSignal<string | null>(null);
   const [outErr, setOutErr] = createSignal<string | null>(null);
   const [follow, setFollow] = createSignal(true);
   const [selectedStep, setSelectedStep] = createSignal<number | undefined>(undefined);
@@ -87,6 +88,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
     try {
       const o = await getOutput(c(), 500, selectedStep());
       setLines(outputLines(o));
+      setNotice(o.notice ?? null);
       setOutErr(null);
       if (follow() && outEl) queueMicrotask(() => outEl && (outEl.scrollTop = outEl.scrollHeight));
     } catch (e) {
@@ -243,9 +245,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             reason={
               busyReason() ||
               (!c().url
-                ? c().observed
-                  ? "This port is not serving a web page"
-                  : "This card has no URL"
+                ? c().lastReason || "This card has no URL"
                 : !running()
                   ? paused()
                     ? "Resume the card first"
@@ -353,9 +353,9 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         <div role="status" class="rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground">
           <strong class="text-foreground">Already running when Rundock found it.</strong> Rundock did not start this process
           {c().pid ? ` (PID ${c().pid})` : ""}. Stop and Pause work immediately. Take over restarts it inside Rundock so the log is captured here.
-          <Show when={!c().url && c().port}>
+          <Show when={!c().url && c().lastReason}>
             {" "}
-            Nothing is served as a web page on this port, so there is nothing to open.
+            {c().lastReason}
           </Show>
         </div>
       </Show>
@@ -666,7 +666,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               if (atBottom !== follow()) setFollow(atBottom);
             }}
           >
-            <Show when={lines().length} fallback={<span class="text-terminal-muted">{outErr() ?? "No output yet."}</span>}>
+            <Show when={lines().length} fallback={<span class="text-terminal-muted">{outErr() ?? notice() ?? "No output yet."}</span>}>
               <ShellLines lines={lines()} />
             </Show>
           </pre>

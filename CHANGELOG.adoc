@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.3
+
+=== Live output for a server Rundock did not start
+
+* Live output names the real port result when Rundock has no log: the page is up and there is no log here, an HTTP status or timeout, nothing listening, or a listener that is not a web page.
+
 == 0.1.2
 
 === Title bar

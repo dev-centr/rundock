@@ -162,6 +162,8 @@ final class Card
 	string runDirtyHash;
 	long runCount;
 	string lastReason;
+	/// In-memory time of the last loopback page probe. Not written to the session file.
+	long portProbeAtMs;
 
 	/// `server 3`, `app 1`, `run 2`.
 	string shortId() const

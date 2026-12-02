@@ -156,12 +156,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               >
                 <ActionButton
                   size="sm"
-                  reason={
-                    !c().url &&
-                    (c().observed
-                      ? "This port is not serving a web page"
-                      : "This card has no URL")
-                  }
+                  reason={!c().url && (c().lastReason || "This card has no URL")}
                   tip={c().url ? `Open ${c().url} in your browser` : undefined}
                   onClick={() => act(() => openUrl(c().url))}
                 >

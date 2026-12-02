@@ -110,6 +110,8 @@ export interface Card {
   exitCode: number;
   pid: number;
   logPath: string;
+  /** Why the last state change happened, including a port diagnosis for a process Rundock did not start. */
+  lastReason?: string;
   push: PushInfo;
   pushState: string;
   stale: boolean;
@@ -313,6 +315,8 @@ export interface CardOutput {
   step?: number;
   lines: string[];
   text: string;
+  /** Set when the log is empty because Rundock did not start the process. */
+  notice?: string;
   /** Present on engines with shell-colorizer; older engines send only `lines`. */
   colorized?: OutputLine[];
 }

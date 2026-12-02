@@ -12,7 +12,8 @@ import std.conv : to;
 import std.file : exists, mkdirRecurse, readText, rename, write, append;
 import std.json;
 import std.path : buildPath;
-import std.string : replace, splitLines, strip;
+import std.socket : Address;
+import std.string : indexOf, replace, splitLines, strip;
 
 import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
@@ -1549,6 +1550,9 @@ final class Registry
 
 		r["lines"] = JSONValue(lines);
 		r["text"] = lines.join("\n");
+		auto notice = missingLogNotice(ref_, text);
+		if (notice.length)
+			r["notice"] = notice;
 		// Structured, muted colors for hosts (the desktop reveals them on hover).
 		// Split on "\n" only so carriage-return overwrites collapse into one line.
 		try
@@ -1557,6 +1561,49 @@ final class Registry
 		{
 		}
 		return r;
+	}
+
+	/// Plain-language diagnosis when an external process has no Rundock log.
+	/// A page that is up is not described as "not serving."
+	private string missingLogNotice(string ref_, string text)
+	{
+		if (text.length)
+			return "";
+		bool probeNow;
+		ushort probePort;
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (!c.observed)
+				return "";
+			if (!c.port)
+				return portProbeMessage(PortProbeKind.nothingListening, 0, 0);
+			if (c.provenance.get("http", "") == "yes")
+				return c.lastReason.length ? c.lastReason : portProbeMessage(PortProbeKind.pageUp, c.port, 0);
+			if (portProbeFresh(c) && c.lastReason.length)
+				return c.lastReason;
+			probeNow = true;
+			probePort = c.port;
+		}
+		if (!probeNow)
+			return "";
+		auto p = diagnosePort(probePort);
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (c.observed && c.port == probePort)
+			{
+				auto beforeUrl = c.url;
+				auto beforeReason = c.lastReason;
+				applyPortProbe(c, p);
+				if (c.url != beforeUrl || c.lastReason != beforeReason)
+				{
+					dirty = true;
+					emitLocked("card.updated", c);
+				}
+			}
+		}
+		return p.message;
 	}
 
 	/// Discover profile-driven environment links and schema-matched settings for a card.
@@ -1957,13 +2004,7 @@ final class Registry
 			c.exePath = op.exePath;
 		if (op.command.length)
 			c.command = op.command.dup;
-		if (httpServesPage(op.port))
-		{
-			c.url = "http://localhost:" ~ portStr ~ "/";
-			c.provenance["http"] = "yes";
-			if (c.lastReason == "listening, but not serving a web page")
-				c.lastReason = "";
-		}
+		applyPortProbe(c, diagnosePort(op.port));
 		dirty = true;
 	}
 
@@ -2031,21 +2072,9 @@ final class Registry
 				noteObservedDownLocked(c, "process is no longer listening");
 				gone ~= c;
 			}
-			else if (!c.provenance.get("http", "").length)
+			else if (c.provenance.get("http", "") != "yes" && !portProbeFresh(c))
 			{
-				if (httpServesPage(c.port))
-				{
-					c.url = "http://localhost:" ~ c.port.to!string ~ "/";
-					c.provenance["http"] = "yes";
-					if (c.lastReason == "listening, but not serving a web page")
-						c.lastReason = "";
-				}
-				else
-				{
-					c.url = "";
-					c.provenance["http"] = "no";
-					c.lastReason = "listening, but not serving a web page";
-				}
+				applyPortProbe(c, diagnosePort(c.port));
 				dirty = true;
 			}
 		}
@@ -2174,16 +2203,12 @@ final class Registry
 		c.port = op.port;
 		c.portAuto = false;
 		c.provenance.remove("http");
-		if (op.port && httpServesPage(op.port))
-		{
-			c.url = "http://localhost:" ~ op.port.to!string ~ "/";
-			c.provenance["http"] = "yes";
-		}
+		if (op.port)
+			applyPortProbe(c, diagnosePort(op.port));
 		else
 		{
 			c.url = "";
-			c.provenance["http"] = "no";
-			c.lastReason = "listening, but not serving a web page";
+			c.lastReason = portProbeMessage(PortProbeKind.nothingListening, 0, 0);
 		}
 		c.pid = op.pid;
 		c.processCreateTime = op.processCreateTime;
@@ -2492,56 +2517,290 @@ bool portFree(ushort port)
 		return false;
 }
 
-/// True when a short GET / receives an HTTP status line. A port that accepts
-/// TCP and then sends nothing (a browser debug port, a broken interpreter)
-/// is not a page Rundock should open.
-bool httpServesPage(ushort port)
+/// What a short loopback GET / actually found. An HTTP error is not "no page,"
+/// and a missing log is not evidence that the port is closed.
+enum PortProbeKind
 {
-	if (!port)
-		return false;
+	nothingListening,
+	pageUp,
+	httpError,
+	timedOut,
+	probeFailed,
+	notHttp,
+}
+
+struct PortProbe
+{
+	PortProbeKind kind;
+	ushort port;
+	int status;
+	string message;
+}
+
+string portProbeMessage(PortProbeKind kind, ushort port, int status)
+{
+	auto p = port ? port.to!string : "";
+	final switch (kind)
+	{
+	case PortProbeKind.pageUp:
+		return "Port " ~ p ~ " is up and serving a page. Rundock did not start it, so there is no log here.";
+	case PortProbeKind.httpError:
+		return "Port " ~ p ~ " is open, but the request returned HTTP " ~ status.to!string
+			~ ". Rundock did not start this process, so there is no log here.";
+	case PortProbeKind.timedOut:
+		return "Port " ~ p ~ " is open, but the request timed out. Rundock did not start this process, so there is no log here.";
+	case PortProbeKind.probeFailed:
+		return "Port " ~ p ~ " is open, but the HTTP probe failed. Rundock did not start this process, so there is no log here.";
+	case PortProbeKind.nothingListening:
+		return port ? "Nothing is listening on port " ~ p ~ "." : "Nothing is listening on this port.";
+	case PortProbeKind.notHttp:
+		return "Something is listening on port " ~ p ~ ", but it is not a web page.";
+	}
+}
+
+private bool portProbeFresh(const Card c)
+{
+	return c.portProbeAtMs > 0 && nowMs() - c.portProbeAtMs < 3_000;
+}
+
+private void applyPortProbe(Card c, PortProbe p)
+{
+	c.portProbeAtMs = nowMs();
+	c.lastReason = p.message;
+	if (p.kind == PortProbeKind.pageUp || p.kind == PortProbeKind.httpError)
+	{
+		c.url = "http://localhost:" ~ c.port.to!string ~ "/";
+		c.provenance["http"] = p.kind == PortProbeKind.pageUp ? "yes" : "error";
+	}
+	else
+	{
+		c.url = "";
+		c.provenance["http"] = p.kind == PortProbeKind.notHttp ? "no" : "unknown";
+	}
+}
+
+private bool isWouldBlock(int err)
+{
+	version (Windows)
+		return err == 10035 || err == 10036;
+	else version (OSX)
+		return err == 35 || err == 36;
+	else version (FreeBSD)
+		return err == 35 || err == 36;
+	else
+		return err == 11 || err == 115;
+}
+
+private bool isRefused(int err)
+{
+	version (Windows)
+		return err == 10061;
+	else version (OSX)
+		return err == 61;
+	else version (FreeBSD)
+		return err == 61;
+	else
+		return err == 111;
+}
+
+private int parseHttpStatus(const(ubyte)[] buf)
+{
+	import std.conv : to;
+
+	if (buf.length < 12)
+		return -1;
+	auto s = cast(string) buf;
+	if (s.length < 5 || s[0 .. 5] != "HTTP/")
+		return -1;
+	auto sp = s.indexOf(' ');
+	if (sp < 0 || cast(size_t) sp + 4 > s.length)
+		return -1;
+	auto digits = s[sp + 1 .. sp + 4];
+	foreach (ch; digits)
+		if (ch < '0' || ch > '9')
+			return -1;
+	try
+		return digits.to!int;
+	catch (Exception)
+		return -1;
+}
+
+private struct HttpAttempt
+{
+	enum Phase
+	{
+		refused,
+		connectTimeout,
+		connectFail,
+		done,
+	}
+
+	Phase phase;
+	PortProbe probe;
+}
+
+private HttpAttempt probeHttp(Address addr, Duration connectWait, Duration readWait)
+{
 	import std.socket;
 
-	immutable ubyte[] req = cast(immutable(ubyte)[]) "GET / HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-	foreach (addr; [cast(Address) new InternetAddress("127.0.0.1", port),
-			cast(Address) new Internet6Address("::1", port)])
+	HttpAttempt a;
+	auto s = new Socket(addr.addressFamily, SocketType.STREAM, ProtocolType.TCP);
+	scope (exit)
+		s.close();
+	s.blocking = false;
+	try
+		s.connect(addr);
+	catch (SocketOSException e)
 	{
-		try
+		if (!isWouldBlock(e.errorCode))
 		{
-			auto s = new Socket(addr.addressFamily, SocketType.STREAM, ProtocolType.TCP);
-			scope (exit)
-				s.close();
-			s.blocking = false;
-			try
-				s.connect(addr);
-			catch (SocketException)
-			{
-			}
-			auto ws = new SocketSet;
-			ws.add(s);
-			auto es = new SocketSet;
-			es.add(s);
-			if (Socket.select(null, ws, es, 250.msecs) <= 0 || !ws.isSet(s) || es.isSet(s))
-				continue;
-			int err;
-			s.getOption(SocketOptionLevel.SOCKET, SocketOption.ERROR, err);
-			if (err != 0)
-				continue;
-			if (s.send(req) <= 0)
-				continue;
-			auto rs = new SocketSet;
-			rs.add(s);
-			if (Socket.select(rs, null, null, 400.msecs) <= 0 || !rs.isSet(s))
-				continue;
-			ubyte[24] buf;
-			auto n = s.receive(buf[]);
-			if (n >= 5 && (cast(string) buf[0 .. 5]) == "HTTP/")
-				return true;
-		}
-		catch (Exception)
-		{
+			a.phase = isRefused(e.errorCode) ? HttpAttempt.Phase.refused : HttpAttempt.Phase.connectFail;
+			return a;
 		}
 	}
-	return false;
+	catch (Exception)
+	{
+		a.phase = HttpAttempt.Phase.connectFail;
+		return a;
+	}
+
+	auto ws = new SocketSet;
+	ws.add(s);
+	auto es = new SocketSet;
+	es.add(s);
+	if (Socket.select(null, ws, es, connectWait) <= 0 || !ws.isSet(s))
+	{
+		a.phase = HttpAttempt.Phase.connectTimeout;
+		return a;
+	}
+	int err;
+	s.getOption(SocketOptionLevel.SOCKET, SocketOption.ERROR, err);
+	if (err != 0)
+	{
+		a.phase = isRefused(err) ? HttpAttempt.Phase.refused : HttpAttempt.Phase.connectFail;
+		return a;
+	}
+
+	immutable ubyte[] req = cast(immutable(ubyte)[])
+		"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAccept: */*\r\n\r\n";
+	try
+	{
+		if (s.send(req) <= 0)
+		{
+			a.phase = HttpAttempt.Phase.done;
+			a.probe.kind = PortProbeKind.probeFailed;
+			return a;
+		}
+	}
+	catch (Exception)
+	{
+		a.phase = HttpAttempt.Phase.done;
+		a.probe.kind = PortProbeKind.probeFailed;
+		return a;
+	}
+
+	ubyte[160] buf;
+	size_t got;
+	auto deadline = MonoTime.currTime + readWait;
+	try
+	{
+		while (got < buf.length)
+		{
+			auto left = deadline - MonoTime.currTime;
+			if (left <= Duration.zero)
+				break;
+			auto rs = new SocketSet;
+			rs.add(s);
+			if (Socket.select(rs, null, null, left) <= 0 || !rs.isSet(s))
+				break;
+			auto chunk = s.receive(buf[got .. $]);
+			if (chunk <= 0)
+				break;
+			got += chunk;
+			if ((cast(string) buf[0 .. got]).indexOf('\n') >= 0 && got >= 12)
+				break;
+		}
+	}
+	catch (SocketOSException e)
+	{
+		if (!isWouldBlock(e.errorCode) && got == 0)
+		{
+			a.phase = HttpAttempt.Phase.done;
+			a.probe.kind = PortProbeKind.notHttp;
+			return a;
+		}
+	}
+	catch (Exception)
+	{
+		if (got == 0)
+		{
+			a.phase = HttpAttempt.Phase.done;
+			a.probe.kind = PortProbeKind.notHttp;
+			return a;
+		}
+	}
+
+	a.phase = HttpAttempt.Phase.done;
+	if (got == 0)
+	{
+		a.probe.kind = MonoTime.currTime >= deadline ? PortProbeKind.timedOut : PortProbeKind.notHttp;
+		return a;
+	}
+	auto status = parseHttpStatus(buf[0 .. got]);
+	if (status < 100)
+	{
+		a.probe.kind = PortProbeKind.notHttp;
+		return a;
+	}
+	a.probe.status = status;
+	a.probe.kind = (status >= 200 && status < 400) ? PortProbeKind.pageUp : PortProbeKind.httpError;
+	return a;
+}
+
+/// GET / on loopback and classify the result. A 2xx/3xx page, an HTTP error,
+/// a timeout, a closed port, and a non-HTTP listener are different answers.
+PortProbe diagnosePort(ushort port, Duration connectWait = 300.msecs, Duration readWait = 800.msecs)
+{
+	import std.socket;
+
+	PortProbe r;
+	r.port = port;
+	if (!port)
+	{
+		r.kind = PortProbeKind.nothingListening;
+		r.message = portProbeMessage(r.kind, port, 0);
+		return r;
+	}
+
+	Address[] addrs;
+	try
+		addrs ~= new InternetAddress("127.0.0.1", port);
+	catch (Exception)
+	{
+	}
+	try
+		addrs ~= new Internet6Address("::1", port);
+	catch (Exception)
+	{
+	}
+
+	foreach (addr; addrs)
+	{
+		HttpAttempt attempt;
+		try
+			attempt = probeHttp(addr, connectWait, readWait);
+		catch (Exception)
+			continue;
+		if (attempt.phase != HttpAttempt.Phase.done)
+			continue;
+		attempt.probe.port = port;
+		attempt.probe.message = portProbeMessage(attempt.probe.kind, port, attempt.probe.status);
+		return attempt.probe;
+	}
+
+	r.kind = PortProbeKind.nothingListening;
+	r.message = portProbeMessage(r.kind, port, 0);
+	return r;
 }
 
 /// True when something accepts TCP connections on localhost:port (IPv4 or IPv6).

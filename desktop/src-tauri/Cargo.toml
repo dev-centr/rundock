@@ -1,6 +1,6 @@
 [package]
 name = "rundock-desktop"
-version = "0.1.2"
+version = "0.1.3"
 description = "Rundock desktop: a thin client of the Rundock engine"
 authors = ["DevCentr"]
 license = "MIT"
