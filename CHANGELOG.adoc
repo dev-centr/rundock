@@ -1,11 +1,12 @@
 = Changelog
 :toclevels: 3
 
-== Unreleased
+== 0.1.2
 
 === Title bar
 
 * The frameless window's title bar has minimize and maximize only. The app stays up until *Quit Rundock* on the Engine page.
+* The release installer accepts both NSIS and MSI in one PowerShell 7 argument, so the GitHub release build can publish both.
 
 == 0.1.1
 

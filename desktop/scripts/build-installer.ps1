@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
   [switch]$SkipEngine,
-  [string]$Bundles = "nsis,msi"
+  [string[]]$Bundles = @("nsis", "msi")
 )
 $ErrorActionPreference = "Stop"
 $env:PATH = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
@@ -83,7 +83,7 @@ Push-Location $desktop
 try {
   & pnpm.cmd install
   if ($LASTEXITCODE -ne 0) { throw "pnpm install failed" }
-  & cargo tauri build --bundles $Bundles
+  & cargo tauri build --bundles ($Bundles -join ",")
   if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed" }
 } finally { Pop-Location }
 

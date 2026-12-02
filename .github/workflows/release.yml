@@ -104,7 +104,7 @@ jobs:
       - name: Build Desktop NSIS + MSI installers (with bundled release engine)
         working-directory: github.com/dev-centr/rundock/desktop
         shell: pwsh
-        run: ./scripts/build-installer.ps1 -Bundles nsis,msi
+        run: ./scripts/build-installer.ps1 -Bundles "nsis","msi"
 
       - name: Collect release assets and checksums
         working-directory: github.com/dev-centr/rundock
