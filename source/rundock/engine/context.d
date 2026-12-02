@@ -1868,7 +1868,7 @@ unittest // Node running node_modules/.bin/../vite/bin/vite.js unwraps Vite with
 	c.kind = Kind.server;
 	c.cwd = root;
 	c.worktree.path = root;
-	c.command = ["node", buildPath(root, "node_modules", ".bin") ~ `\\..\vite\bin\vite.js`, "dev", "--port", "3000"];
+	c.command = ["node", buildPath(root, "node_modules", ".bin", "..", "vite", "bin", "vite.js"), "dev", "--port", "3000"];
 
 	auto ctx = discoverCardContext(c);
 	assert(ctx.targetDir.toLower == normPath(root).toLower, "targetDir must stay at project root, got " ~ ctx.targetDir);

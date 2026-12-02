@@ -8,6 +8,7 @@
 * The header button reads *+ Run*. Its confirm button reads *Start and dock*.
 * The installer build keeps `dub` on `PATH`. It merges the full registry Machine and User `PATH` with the current process `PATH` instead of replacing the process `PATH`.
 * The desktop checks the GitHub release feed `latest.json`. A direct Windows install downloads the NSIS setup, checks its SHA-256, quits, and runs that installer once. Winget and per-machine installs are told to use `winget upgrade DevCentr.Rundock`. Set `RUNDOCK_UPDATE_POLICY=Disabled` to turn checks off.
+* Discovery matches an executable name in a Windows path on every OS, and the Vite command unwrap accepts the platform's path separator.
 
 == 0.1.3
 

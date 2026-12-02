@@ -18,7 +18,7 @@ import std.file : dirEntries, exists, isDir, isFile, mkdirRecurse, readText, Spa
 import std.json;
 import std.path : baseName, buildNormalizedPath, buildPath, dirName, extension, stripExtension;
 import std.process : environment;
-import std.string : indexOf, strip, toLower;
+import std.string : indexOf, lastIndexOf, strip, toLower;
 
 import sdlang;
 
@@ -194,6 +194,16 @@ string[] splitPathSegments(string rawPath)
 	return segs;
 }
 
+/// Exe leaf for rule matching. Accepts both separators so Windows paths in
+/// profiles and tests still match when the suite runs on another OS.
+private string exeFileName(string exePath)
+{
+	auto norm = exePath.replace("\\", "/");
+	auto slash = norm.lastIndexOf('/');
+	auto leaf = slash >= 0 ? norm[slash + 1 .. $] : norm;
+	return leaf.toLower;
+}
+
 /// Evaluate `exePath` and `cwd` against `cfg` using longest-prefix-wins semantics.
 PathVerdict evaluateDiscoveryPath(const DiscoveryConfig cfg, string exePath, string cwd, ushort port)
 {
@@ -202,7 +212,7 @@ PathVerdict evaluateDiscoveryPath(const DiscoveryConfig cfg, string exePath, str
 	if (cfg.excludePorts.canFind(port))
 		return PathVerdict.excluded;
 
-	auto exeBase = baseName(exePath).toLower;
+	auto exeBase = exeFileName(exePath);
 	foreach (ex; cfg.excludeExes)
 		if (ex.toLower == exeBase)
 			return PathVerdict.excluded;
