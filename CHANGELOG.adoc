@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== Unreleased
+
+=== Title bar
+
+* The frameless window's title bar has minimize and maximize only. The app stays up until *Quit Rundock* on the Engine page.
+
 == 0.1.1
 
 === Card titles, one server per worktree, and pages that are not pages

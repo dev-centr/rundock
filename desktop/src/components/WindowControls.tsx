@@ -1,8 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { cn } from "~/lib/utils";
 
-/** Caption buttons for the frameless window. Close hides to the background; the engine keeps running. */
+/** Caption buttons for the frameless window. Rundock stays running; quit is on the Engine page. */
 export default function WindowControls() {
   const win = getCurrentWindow();
   const [maximized, setMaximized] = createSignal(false);
@@ -46,17 +45,6 @@ export default function WindowControls() {
             <rect x="2" y="4" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.2" />
           </svg>
         </Show>
-      </button>
-      <button
-        type="button"
-        class={cn(btn, "hover:bg-status-error hover:text-background")}
-        aria-label="Hide"
-        title="Hide to the background. Rundock keeps running."
-        onClick={() => void win.close()}
-      >
-        <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
-          <path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" stroke-width="1.2" />
-        </svg>
       </button>
     </div>
   );
