@@ -18,7 +18,7 @@ import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
 import rundock.engine.context : discoverCardContext;
 import rundock.engine.discovery;
-import rundock.engine.identity : probe, samePath;
+import rundock.engine.identity : normPath, probe, samePath;
 import rundock.engine.manifest : loadManifest, Manifest, ManifestCard;
 import rundock.engine.model;
 import rundock.engine.proc;
@@ -183,10 +183,18 @@ final class Registry
 				if (auto n = "nextIds" in j.object)
 					foreach (k, v; n.object)
 						nextIds[k] = v.integer;
+				auto discCfg = loadDiscoveryConfig(dir_);
 				if (auto cs = "cards" in j.object)
 					foreach (e; cs.array)
 					{
 						auto c = cardFromJson(e);
+						if (c.observed && evaluateDiscoveryPath(discCfg, c.exePath, c.cwd, c.port) == PathVerdict.excluded)
+						{
+							JSONValue d = JSONValue.emptyObject;
+							d["reason"] = "excluded by discovery rules";
+							emitLocked("card.destroyed", c, d);
+							continue;
+						}
 						if (c.live)
 						{
 							ProcHandle attached;
@@ -224,7 +232,7 @@ final class Registry
 						}
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
 							c.push.offeredAt = nowMs(); // fresh offer window after restart
-						if (c.observed && !c.icon.length)
+						if (c.observed)
 							backfillObservedManifestLocked(c);
 						cards ~= c;
 					}
@@ -833,6 +841,11 @@ final class Registry
 				throw new RpcError(ErrCode.invalidParams, "unknown kind '" ~ s.kind ~ "'");
 			auto key = cardKey(s.project, s.variant, s.worktree.label, s.name);
 			auto c = byKey(key);
+			// A live server already running in this worktree (including one discovery
+			// adopted from a second port) is the one to use. Do not spawn another.
+			auto peer = liveWorktreePeerLocked(s);
+			if (peer !is null && (c is null || !c.live))
+				c = peer;
 			string action;
 			if (c !is null)
 			{
@@ -1812,6 +1825,192 @@ final class Registry
 			c.provenance["groupId"] = "devcentr.sdl";
 			dirty = true;
 		}
+		if (!c.variant.length && m.variant.length)
+		{
+			c.variant = m.variant;
+			c.provenance["variant"] = "devcentr.sdl";
+			dirty = true;
+		}
+	}
+
+	/// Same checkout: equal worktree paths, or the same folder when neither side
+	/// has a git worktree. Different branch labels are different trees.
+	private bool sameDevTree(string pathA, string labelA, string cwdA, string pathB, string labelB, string cwdB)
+	{
+		if (labelA.length && labelB.length && labelA != labelB)
+			return false;
+		if (pathA.length && pathB.length)
+			return samePath(pathA, pathB);
+		return cwdA.length && cwdB.length && samePath(cwdA, cwdB);
+	}
+
+	/// A live server already covering this worktree and framework, if any.
+	private Card liveWorktreePeerLocked(string wtPath, string cwd, string wtLabel, string label, string variant_)
+	{
+		foreach (c; cards)
+		{
+			if (!c.live || (c.kind != Kind.server && c.kind != Kind.folderServer))
+				continue;
+			if (!sameDevTree(c.worktree.path, c.worktree.label, c.cwd, wtPath, wtLabel, cwd))
+				continue;
+			auto have = inferServerLabel(c.command, c.exePath, c.cwd);
+			if (frameworksCompatible(label, have, variant_, c.variant))
+				return c;
+		}
+		return null;
+	}
+
+	private Card liveWorktreePeerLocked(const Spec s)
+	{
+		return liveWorktreePeerLocked(s.worktree.path, s.cwd, s.worktree.label,
+			inferServerLabel(s.command, "", s.cwd), s.variant);
+	}
+
+	/// Keep one advertised URL per dev server. A second listener on a well-known
+	/// or explicitly requested port replaces an ephemeral one; it does not
+	/// become another card.
+	private void preferPrimaryPortLocked(Card c, const ObservedProcess op)
+	{
+		if (!op.port || op.port == c.port)
+			return;
+		bool mentioned;
+		auto portStr = op.port.to!string;
+		foreach (arg; op.command)
+			if (arg == portStr)
+				mentioned = true;
+		if (!mentioned && !(op.port < 10_000 && c.port >= 10_000))
+			return;
+		c.port = op.port;
+		c.pid = op.pid;
+		c.processCreateTime = op.processCreateTime;
+		if (op.exePath.length)
+			c.exePath = op.exePath;
+		if (op.command.length)
+			c.command = op.command.dup;
+		if (httpServesPage(op.port))
+		{
+			c.url = "http://localhost:" ~ portStr ~ "/";
+			c.provenance["http"] = "yes";
+			if (c.lastReason == "listening, but not serving a web page")
+				c.lastReason = "";
+		}
+		dirty = true;
+	}
+
+	private void forgetCardLocked(Card c, string reason)
+	{
+		if (c.key in procs)
+			procs.remove(c.key);
+		Card[] keep;
+		foreach (x; cards)
+			if (x !is c)
+				keep ~= x;
+		cards = keep;
+		JSONValue d = JSONValue.emptyObject;
+		d["reason"] = reason;
+		d["id"] = c.shortId;
+		emitLocked("card.destroyed", c, d);
+		dirty = true;
+	}
+
+	private void noteObservedDownLocked(Card c, string reason)
+	{
+		if (!c.live || c.status == "frozen")
+			return;
+		if (c.key in procs)
+			procs.remove(c.key);
+		c.pid = 0;
+		c.endedAt = nowMs();
+		setStatus(c, "exited", reason);
+		dirty = true;
+	}
+
+	/// Drop excluded programs, mark listeners that have gone away, and fold
+	/// extra observed cards that are the same server in the same worktree.
+	private void reconcileObservedLocked(const DiscoveryConfig cfg, const ObservedProcess[] observed)
+	{
+		bool[ushort] seenPorts;
+		bool[int] seenPids;
+		foreach (op; observed)
+		{
+			if (op.port)
+				seenPorts[op.port] = true;
+			if (op.pid > 0)
+				seenPids[op.pid] = true;
+		}
+
+		Card[] doomed;
+		foreach (c; cards)
+		{
+			if (!c.observed)
+				continue;
+			if (evaluateDiscoveryPath(cfg, c.exePath, c.cwd, c.port) == PathVerdict.excluded)
+				doomed ~= c;
+		}
+		foreach (c; doomed)
+			forgetCardLocked(c, "excluded by discovery rules");
+
+		foreach (c; cards)
+		{
+			if (!c.observed || !c.live || c.status == "frozen" || !c.port)
+				continue;
+			auto stillThere = (c.port in seenPorts) !is null || (c.pid > 0 && (c.pid in seenPids) !is null);
+			if (!stillThere && !portOpen(c.port))
+				noteObservedDownLocked(c, "process is no longer listening");
+			else if (!c.provenance.get("http", "").length)
+			{
+				if (httpServesPage(c.port))
+				{
+					c.url = "http://localhost:" ~ c.port.to!string ~ "/";
+					c.provenance["http"] = "yes";
+					if (c.lastReason == "listening, but not serving a web page")
+						c.lastReason = "";
+				}
+				else
+				{
+					c.url = "";
+					c.provenance["http"] = "no";
+					c.lastReason = "listening, but not serving a web page";
+				}
+				dirty = true;
+			}
+		}
+
+		bool[Card] drop;
+		foreach (i, c; cards)
+		{
+			if (!c.observed || c.kind != Kind.server)
+				continue;
+			auto label = inferServerLabel(c.command, c.exePath, c.cwd);
+			foreach (j, other; cards)
+			{
+				if (j <= i || !other.observed || other.kind != Kind.server)
+					continue;
+				if (!sameDevTree(c.worktree.path, c.worktree.label, c.cwd, other.worktree.path, other.worktree.label, other.cwd))
+					continue;
+				auto otherLabel = inferServerLabel(other.command, other.exePath, other.cwd);
+				if (!frameworksCompatible(label, otherLabel, c.variant, other.variant))
+					continue;
+				auto loser = observedDuplicateLoser(c, other);
+				drop[loser] = true;
+			}
+		}
+		foreach (c; cards.dup)
+			if (c in drop)
+				forgetCardLocked(c, "duplicate listener for a server already in this worktree");
+	}
+
+	private static Card observedDuplicateLoser(Card a, Card b)
+	{
+		if (a.live != b.live)
+			return a.live ? b : a;
+		auto aPrimary = a.port > 0 && a.port < 10_000;
+		auto bPrimary = b.port > 0 && b.port < 10_000;
+		if (aPrimary != bPrimary)
+			return aPrimary ? b : a;
+		if (a.port != b.port)
+			return a.port <= b.port ? b : a;
+		return a.id <= b.id ? b : a;
 	}
 
 	private Card adoptObservedLocked(const ObservedProcess op, const DiscoveryConfig cfg)
@@ -1843,12 +2042,30 @@ final class Registry
 		string mIcon = (mc !is null && mc.icon.length) ? mc.icon : (m.found ? m.icon : "");
 		string mReadiness = mc !is null ? mc.readinessHttp : "";
 
-		auto exeStem = stripExtension(op.exeName).toLower;
-		auto rtName = cfg.runtimeLabels.get(exeStem, exeStem.length ? exeStem : "web");
-		auto cardName = sanitize(rtName) ~ "-" ~ op.port.to!string;
+		auto label = inferServerLabel(op.command, op.exeName, op.cwd);
+		if (!label.length)
+		{
+			auto exeStem = stripExtension(op.exeName).toLower;
+			label = cfg.runtimeLabels.get(exeStem, exeStem.length ? exeStem : "web");
+		}
+		auto peer = liveWorktreePeerLocked(wt.path, op.cwd, wt.label, label, variant);
+		if (peer !is null)
+		{
+			// A server Rundock itself started keeps its command. An extra
+			// listener only adjusts a card discovery created.
+			if (peer.observed)
+				preferPrimaryPortLocked(peer, op);
+			return peer;
+		}
+		auto cardName = sanitize(label);
 		auto key = cardKey(proj, variant, wt.label, cardName);
-
 		auto existing = byKey(key);
+		if (existing !is null && existing.live && existing.pid != op.pid && existing.port != op.port)
+		{
+			cardName = sanitize(label ~ "-" ~ op.port.to!string);
+			key = cardKey(proj, variant, wt.label, cardName);
+			existing = byKey(key);
+		}
 		bool isNew = existing is null;
 		Card c = existing;
 		if (c is null)
@@ -1880,7 +2097,18 @@ final class Registry
 		c.exePath = op.exePath;
 		c.port = op.port;
 		c.portAuto = false;
-		c.url = "http://localhost:" ~ op.port.to!string ~ "/";
+		c.provenance.remove("http");
+		if (op.port && httpServesPage(op.port))
+		{
+			c.url = "http://localhost:" ~ op.port.to!string ~ "/";
+			c.provenance["http"] = "yes";
+		}
+		else
+		{
+			c.url = "";
+			c.provenance["http"] = "no";
+			c.lastReason = "listening, but not serving a web page";
+		}
 		c.pid = op.pid;
 		c.processCreateTime = op.processCreateTime;
 		c.jobName = "";
@@ -1934,6 +2162,7 @@ final class Registry
 		synchronized (mtx)
 		{
 			auto cfg = effectiveDiscoveryConfigLocked();
+			reconcileObservedLocked(cfg, observed);
 			bool[int] activePids;
 			bool[ushort] activePorts;
 			foreach (c; cards)
@@ -2179,6 +2408,58 @@ bool portFree(ushort port)
 	}
 	catch (Exception)
 		return false;
+}
+
+/// True when a short GET / receives an HTTP status line. A port that accepts
+/// TCP and then sends nothing (a browser debug port, a broken interpreter)
+/// is not a page Rundock should open.
+bool httpServesPage(ushort port)
+{
+	if (!port)
+		return false;
+	import std.socket;
+
+	immutable ubyte[] req = cast(immutable(ubyte)[]) "GET / HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+	foreach (addr; [cast(Address) new InternetAddress("127.0.0.1", port),
+			cast(Address) new Internet6Address("::1", port)])
+	{
+		try
+		{
+			auto s = new Socket(addr.addressFamily, SocketType.STREAM, ProtocolType.TCP);
+			scope (exit)
+				s.close();
+			s.blocking = false;
+			try
+				s.connect(addr);
+			catch (SocketException)
+			{
+			}
+			auto ws = new SocketSet;
+			ws.add(s);
+			auto es = new SocketSet;
+			es.add(s);
+			if (Socket.select(null, ws, es, 250.msecs) <= 0 || !ws.isSet(s) || es.isSet(s))
+				continue;
+			int err;
+			s.getOption(SocketOptionLevel.SOCKET, SocketOption.ERROR, err);
+			if (err != 0)
+				continue;
+			if (s.send(req) <= 0)
+				continue;
+			auto rs = new SocketSet;
+			rs.add(s);
+			if (Socket.select(rs, null, null, 400.msecs) <= 0 || !rs.isSet(s))
+				continue;
+			ubyte[24] buf;
+			auto n = s.receive(buf[]);
+			if (n >= 5 && (cast(string) buf[0 .. 5]) == "HTTP/")
+				return true;
+		}
+		catch (Exception)
+		{
+		}
+	}
+	return false;
 }
 
 /// True when something accepts TCP connections on localhost:port (IPv4 or IPv6).

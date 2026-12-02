@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
+import { Card, cardAction, cardSubtitle, cardTags, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
 import { liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -21,9 +21,12 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
       queueRefresh(30);
     }
   };
-  const variantPill = () =>
-    [c().variant, c().worktree?.label || c().worktree?.branch].filter((p, i, a) => p && a.indexOf(p) === i).join(" · ");
   const unused = () => c().section === "unused" || !!c().archived;
+  const elapsedLabel = () => {
+    const sec = liveElapsed(c());
+    if (!c().startedAt && sec <= 0 && !isLive(c()) && c().status !== "frozen") return "—";
+    return fmtDuration(sec);
+  };
   const battery = () => isBattery(c());
   const stepColor = (status: string) => {
     switch (status) {
@@ -62,16 +65,18 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
         <div class="min-w-0 flex-1">
           <div class="truncate font-display text-[15px] font-semibold" title={c().key}>
             {c().project}
-            <Show when={c().name && c().name !== c().project}>
-              <span class="font-medium text-muted-foreground"> / {c().name}</span>
+            <Show when={cardSubtitle(c())}>
+              <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
             </Show>
           </div>
           <div class="mt-1 flex flex-wrap items-center gap-1.5">
-            <Show when={variantPill()}>
-              <Badge round variant="outline" class="font-medium">
-                {variantPill()}
-              </Badge>
-            </Show>
+            <For each={cardTags(c())}>
+              {(tag) => (
+                <Badge round variant="outline" class="font-medium">
+                  {tag}
+                </Badge>
+              )}
+            </For>
             <Badge round variant="subtle">
               {c().id}
             </Badge>
@@ -90,8 +95,8 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
           </Badge>
         </Show>
         <Show when={c().observed}>
-          <Badge round variant="outline" title="Auto-detected external process; open details to Take over for live logs">
-            Observed
+          <Badge round variant="outline" title="Rundock did not start this process. It was already running. Take over to capture its output.">
+            External
           </Badge>
         </Show>
         <Show when={c().transient}>
@@ -102,11 +107,6 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
         <Show when={c().archived}>
           <Badge round variant="subtle">
             Archived
-          </Badge>
-        </Show>
-        <Show when={isLive(c()) || c().elapsedSec > 0}>
-          <Badge round variant="subtle" class="font-mono" title="Elapsed">
-            {fmtDuration(liveElapsed(c()))}
           </Badge>
         </Show>
       </div>
@@ -148,7 +148,12 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               >
                 <ActionButton
                   size="sm"
-                  reason={!c().url && "This card has no URL"}
+                  reason={
+                    !c().url &&
+                    (c().observed
+                      ? "This port is not serving a web page"
+                      : "This card has no URL")
+                  }
                   tip={c().url ? `Open ${c().url} in your browser` : undefined}
                   onClick={() => act(() => openUrl(c().url))}
                 >
@@ -166,6 +171,9 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               Re-run
             </ActionButton>
           </Show>
+        </div>
+        <div class="font-mono text-xs text-muted-foreground" title="How long it has been running, or how long the last run lasted">
+          {elapsedLabel()}
         </div>
       </div>
     </CardBox>

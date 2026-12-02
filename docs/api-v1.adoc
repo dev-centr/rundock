@@ -123,7 +123,7 @@ The result is `{action, card}` where `action` is `spawned`, `reused`, `restarted
 ----
 
 `status`: `starting` (waiting for the port), `running`, `frozen`, `stopped`, `exited` (servers and GUI sessions), `succeeded` or `failed` (run cards).
-`section` is derived: `unused` when the card has subscribers and none is connected.
+`section` is derived: `unused` when the card has subscribers and none is connected. A card with no subscribers stays `active`, including when its process is stopped. The desktop lists live active cards under Active and stopped ones under Stopped.
 `push.state`: `idle`, `push-waiting`, `claimed`, `pushed`, `failed`.
 
 == Events

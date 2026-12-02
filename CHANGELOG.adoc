@@ -3,6 +3,12 @@
 
 == Unreleased
 
+=== Card titles, one server per worktree, and pages that are not pages
+
+* Server cards title as `project / branch`. The pill is the variant or the tool in the command (`solidstart`, `vite`, `http.server`), not `node-3000` or the executable name. Elapsed time sits on the last line of the card, outside a pill. Auto-detected processes are labeled *External*.
+* `ensure` reuses a live server already running in the same worktree when it is the same framework, instead of starting a second copy. Discovery keeps one card when the same tool listens on a second port, and ignores browser debug programs (`chrome-headless-shell`) and other excluded executables that were adopted earlier.
+* An external card whose port has closed is marked exited, so a dead process is not left under Active. A port that accepts a connection and sends no HTTP response is not given an Open link. Stopped cards with no subscribed chat are listed under Stopped, not Active.
+
 === Persistent desktop widget, detached re-attachment, and declarative process discovery
 
 * Discover `.devcentr.sdl` manifests (`project`, `variant`, `group-id`, `icon`, and matching server card metadata) automatically when adopting externally launched processes, backfill missing icons on engine restart, fall back to conventional local project favicons/logos and HTML `<link rel="icon">` tags when a live port does not serve root favicons, and unwrap wrapped runtime tool commands like `node .../node_modules/.bin/../vite/bin/vite.js` in run-context routing without hijacking `targetDir` into `node_modules`.

@@ -827,6 +827,200 @@ else
 }
 
 // ---------------------------------------------------------------------------
+// What kind of server a command line actually is
+// ---------------------------------------------------------------------------
+
+private immutable string[] frameworkTokens = [
+	"solid-start", "solidstart", "vinxi", "vite", "next", "nuxt", "nuxi",
+	"astro", "svelte-kit", "remix", "wrangler", "webpack", "parcel", "nitro",
+	"analog", "qwik", "http.server", "uvicorn", "gunicorn", "hypercorn",
+	"hugo", "caddy", "nginx", "php"
+];
+
+private string toolStem(string token)
+{
+	auto b = baseName(token.replace("\\", "/")).toLower;
+	foreach (ext; [".exe", ".cmd", ".bat", ".ps1", ".mjs", ".cjs", ".js", ".ts", ".py"])
+		if (b.endsWith(ext) && b.length > ext.length)
+			return b[0 .. $ - ext.length];
+	return b;
+}
+
+/// Package-manager and runtime wrappers. A card named after these is not a
+/// different app; the framework behind them is.
+bool isGenericRunner(string stem)
+{
+	switch (stem)
+	{
+	case "node", "nodejs", "npm", "npx", "pnpm", "yarn", "corepack", "bun",
+			"cmd", "powershell", "pwsh", "sh", "bash", "env",
+			"python", "python3", "pythonw":
+		return true;
+	default:
+		return false;
+	}
+}
+
+private bool isJsPackageManager(string stem)
+{
+	switch (stem)
+	{
+	case "pnpm", "npm", "npx", "yarn", "bun":
+		return true;
+	default:
+		return false;
+	}
+}
+
+private bool isJsFramework(string stem)
+{
+	switch (stem)
+	{
+	case "vite", "vinxi", "next", "nuxt", "nuxi", "astro", "svelte-kit", "remix",
+			"webpack", "parcel", "nitro", "solidstart", "solid-start", "qwik", "analog":
+		return true;
+	default:
+		return false;
+	}
+}
+
+/// True when two labels are the same server family. `pnpm dev` and a Vite
+/// process in that checkout are the same run. A static `http.server` is not.
+bool frameworksCompatible(string a, string b, string variantA = "", string variantB = "")
+{
+	if (variantA.length && variantB.length && variantA == variantB)
+		return true;
+	if (!a.length || !b.length)
+		return false;
+	if (a == b)
+		return true;
+	if ((isJsPackageManager(a) && isJsFramework(b)) || (isJsPackageManager(b) && isJsFramework(a)))
+		return true;
+	if (isJsPackageManager(a) && isJsPackageManager(b))
+		return true;
+	if (isGenericRunner(a) && isGenericRunner(b))
+		return true;
+	return false;
+}
+
+private string matchFrameworkTokens(const string[] command)
+{
+	for (size_t i = 0; i + 1 < command.length; i++)
+	{
+		if (command[i] == "-m" || command[i] == "--module")
+		{
+			auto mod = command[i + 1].toLower;
+			if (mod.endsWith(".py") && mod.length > 3)
+				mod = mod[0 .. $ - 3];
+			foreach (fw; frameworkTokens)
+				if (mod == fw)
+					return fw;
+			if (mod.length && !mod.startsWith("-") && !isGenericRunner(mod))
+				return mod;
+		}
+	}
+
+	string[] segs;
+	foreach (arg; command)
+	{
+		foreach (seg; arg.replace("\\", "/").split("/"))
+		{
+			auto bare = toolStem(seg);
+			if (!bare.length)
+				continue;
+			segs ~= bare;
+			auto at = bare.indexOf('@');
+			if (at > 0)
+				segs ~= bare[0 .. cast(size_t) at];
+		}
+	}
+	foreach (fw; frameworkTokens)
+		foreach (s; segs)
+			if (s == fw)
+				return fw;
+	return "";
+}
+
+private string packageManagerScript(const string[] command)
+{
+	if (!command.length)
+		return "";
+	auto first = toolStem(command[0]);
+	if (!isJsPackageManager(first))
+		return "";
+	foreach (i, arg; command)
+	{
+		if (i == 0 || !arg.length || arg.startsWith("-"))
+			continue;
+		if (arg == "run" || arg == "exec" || arg == "dlx")
+			continue;
+		return arg;
+	}
+	return "";
+}
+
+private string lookupPackageScript(string cwd, string scriptName)
+{
+	import std.file : isFile;
+	import std.json : parseJSON, JSONType;
+
+	if (!cwd.length || !scriptName.length)
+		return "";
+	auto pkg = buildPath(cwd, "package.json");
+	if (!exists(pkg) || !isFile(pkg))
+		return "";
+	try
+	{
+		auto j = parseJSON(readText(pkg));
+		if (j.type != JSONType.object)
+			return "";
+		auto scripts = "scripts" in j.object;
+		if (scripts is null || scripts.type != JSONType.object)
+			return "";
+		if (auto val = scriptName in scripts.object)
+			if (val.type == JSONType.string)
+				return val.str;
+	}
+	catch (Exception)
+	{
+	}
+	return "";
+}
+
+/// Framework or tool a command is actually running (`vite`, `vinxi`,
+/// `http.server`), not `node` plus a port. `cwd` lets `pnpm dev` resolve
+/// through `package.json` when the inner tool is not on the command line.
+string inferServerLabel(const string[] command, string exeName, string cwd = "")
+{
+	auto hit = matchFrameworkTokens(command);
+	if (!hit.length && exeName.length)
+		hit = matchFrameworkTokens([exeName]);
+	if (hit.length && !isGenericRunner(hit))
+		return hit;
+
+	auto scriptName = packageManagerScript(command);
+	if (scriptName.length && cwd.length)
+	{
+		auto body = lookupPackageScript(cwd, scriptName);
+		if (body.length)
+		{
+			auto inner = matchFrameworkTokens(body.split());
+			if (inner.length && !isGenericRunner(inner))
+				return inner;
+		}
+	}
+
+	auto stem = toolStem(exeName.length ? exeName : (command.length ? command[0] : ""));
+	if (stem.length && !isGenericRunner(stem))
+		return stem;
+	if (hit.length)
+		return hit;
+	if (stem.length)
+		return stem;
+	return "web";
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -844,6 +1038,8 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 
 	auto cfg = loadDiscoveryConfig(dir);
 	assert(cfg.excludeExes.canFind("rundock.exe"));
+	assert(cfg.excludeExes.canFind("chrome-headless-shell.exe"));
+	assert(cfg.excludeExes.canFind("language_server.exe"));
 	assert(cfg.excludePorts.canFind(17360));
 	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.unknown);
 	assert(evaluateDiscoveryPath(cfg, `C:\Windows\System32\svchost.exe`, `C:\Windows\System32`, 5173) == PathVerdict.excluded);
@@ -864,4 +1060,17 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 	removeUserDiscoveryRule(dir, `Z:\code\scratch`);
 	auto cfg3 = loadDiscoveryConfig(dir);
 	assert(evaluateDiscoveryPath(cfg3, `C:\Program Files\nodejs\node.exe`, `Z:\code\scratch\tmp`, 5173) == PathVerdict.included);
+}
+
+unittest // command lines name the framework, not the runtime or the port
+{
+	assert(inferServerLabel(["node", `Z:\app\node_modules\.bin\..\vite\bin\vite.js`, "dev"], "node.exe") == "vite");
+	assert(inferServerLabel(["node", `Z:\app\node_modules\.pnpm\vinxi@0.5.11\node_modules\vinxi\bin\cli.mjs`, "dev"], "node.exe") == "vinxi");
+	assert(inferServerLabel(["python.exe", "-m", "http.server", "8765"], "python.exe") == "http.server");
+	assert(inferServerLabel(["pnpm", "dev"], "pnpm.cmd") == "pnpm");
+	assert(frameworksCompatible("pnpm", "vite"));
+	assert(frameworksCompatible("vite", "vite"));
+	assert(!frameworksCompatible("http.server", "vite"));
+	assert(frameworksCompatible("pnpm", "http.server", "solidstart", "solidstart"));
+	assert(!frameworksCompatible("pnpm", "http.server", "solidstart", ""));
 }

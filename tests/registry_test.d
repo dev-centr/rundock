@@ -674,4 +674,51 @@ rundock {
 	assert(c["groupId"].str == "jobtangent");
 	assert(c["icon"].str == "public/favicon.svg");
 	assert(c["provenance"]["icon"].str == "devcentr.sdl");
+	assert(c["name"].str == "vite", "discovered servers are named for the tool, not node-<port>");
+
+	// A second Vite listener in the same folder is the same dev server.
+	ObservedProcess extra = op;
+	extra.pid = 61235;
+	extra.port = 52742;
+	extra.processCreateTime = 555_666_778UL;
+	reg.processDiscoveredProcesses([op, extra], 100_000);
+	assert(reg.state()["cards"].array.length == 1, "same worktree and framework must not create a second card");
+	assert(reg.state()["cards"][0]["port"].uinteger == 3000);
+}
+
+unittest
+{
+	// ensure reuses a live server already running in the same worktree, even when
+	// the requested card name differs. A different framework still gets its own card.
+	auto dir = freshDir("ensure-worktree");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	auto web = serverSpec("main");
+	web.worktree.path = `Z:\trees\jobtangent`;
+	web.cwd = web.worktree.path;
+	auto first = reg.upsert(web, agent("A"));
+	assert(first["action"].str == "spawned");
+
+	auto again = serverSpec("main");
+	again.name = "api";
+	again.command = ["vite", "dev"];
+	again.worktree.path = web.worktree.path;
+	again.cwd = web.cwd;
+	auto reused = reg.upsert(again, agent("B"));
+	assert(reused["action"].str == "reused");
+	assert(reused["card"]["id"].str == first["card"]["id"].str);
+	assert(fl.launched.length == 1, "same worktree must not spawn a second server");
+
+	auto files = serverSpec("main");
+	files.variant = "docs";
+	files.name = "files";
+	files.command = ["python", "-m", "http.server", "8765"];
+	files.worktree.path = web.worktree.path;
+	files.cwd = web.cwd;
+	auto other = reg.upsert(files, agent("C"));
+	assert(other["action"].str == "spawned");
+	assert(fl.launched.length == 2, "a different framework in the same worktree is its own card");
 }

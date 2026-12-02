@@ -190,7 +190,7 @@ private void printCards(const JSONValue[] cards)
 	if (unused.length)
 	{
 		writeln();
-		writeln("Unused (no connected subscriber; Rundock never stops these for you):");
+		writeln("Unused (every subscribed chat has disconnected; Rundock never stops these):");
 		foreach (c; unused)
 			writeln(cardLine(c));
 	}

@@ -11,6 +11,8 @@ import {
   Card,
   CardContext,
   cardAction,
+  cardSubtitle,
+  cardTags,
   decideDiscovery,
   destroyCard,
   devcentrStatus,
@@ -163,21 +165,18 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 class="truncate font-display text-2xl font-semibold tracking-tight">
             {c().project}
-            <Show when={c().name && c().name !== c().project}>
-              <span class="font-medium text-muted-foreground"> / {c().name}</span>
+            <Show when={cardSubtitle(c())}>
+              <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
             </Show>
           </h1>
           <div class="flex flex-wrap items-center gap-1.5">
-            <Show when={c().variant}>
-              <Badge round variant="outline" class="font-medium">
-                {c().variant}
-              </Badge>
-            </Show>
-            <Show when={wt()?.branch || wt()?.label}>
-              <Badge round variant="outline" class="font-medium">
-                ⎇ {wt()?.branch || wt()?.label}
-              </Badge>
-            </Show>
+            <For each={cardTags(c())}>
+              {(tag) => (
+                <Badge round variant="outline" class="font-medium">
+                  {tag}
+                </Badge>
+              )}
+            </For>
             <Badge round variant="subtle">
               {c().id}
             </Badge>
@@ -191,8 +190,8 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               </Badge>
             </Show>
             <Show when={c().observed}>
-              <Badge round variant="outline" title="Detected automatically from a listening port; use Take over to restart inside Rundock for live logs">
-                Observed
+              <Badge round variant="outline" title="Rundock did not start this process. It was already running. Take over to capture its output.">
+                External
               </Badge>
             </Show>
             <Show when={c().transient}>
@@ -233,7 +232,18 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           class="flex flex-wrap items-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile"
         >
           <ActionButton
-            reason={busyReason() || (!c().url ? "This card has no URL" : !running() ? (paused() ? "Resume the card first" : "Start the card first") : false)}
+            reason={
+              busyReason() ||
+              (!c().url
+                ? c().observed
+                  ? "This port is not serving a web page"
+                  : "This card has no URL"
+                : !running()
+                  ? paused()
+                    ? "Resume the card first"
+                    : "Start the card first"
+                  : false)
+            }
             onClick={() => run("open", () => openUrl(c().url))}
           >
             Open URL
@@ -333,8 +343,12 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
       <Show when={c().observed}>
         <div role="status" class="rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground">
-          <strong class="text-foreground">Externally detected process.</strong> Rundock adopted this service from its listening port (PID {c().pid}). Stop and Pause work immediately; click{" "}
-          <strong class="text-foreground">Take over</strong> to restart it inside Rundock for full colorized output capture.
+          <strong class="text-foreground">Already running when Rundock found it.</strong> Rundock did not start this process
+          {c().pid ? ` (PID ${c().pid})` : ""}. Stop and Pause work immediately. Take over restarts it inside Rundock so the log is captured here.
+          <Show when={!c().url && c().port}>
+            {" "}
+            Nothing is served as a web page on this port, so there is nothing to open.
+          </Show>
         </div>
       </Show>
 

@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "sol
 import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card } from "./api";
+import { Card, isDockLive } from "./api";
 import { bootScanning, cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
@@ -52,7 +52,8 @@ export default function App() {
       [c.key, c.id, c.url, c.kind, c.status, c.worktree?.branch, c.cwd].some((v) => v && String(v).toLowerCase().includes(q)),
     );
   });
-  const active = () => filtered().filter((c) => !c.archived && c.section !== "unused");
+  const active = () => filtered().filter((c) => !c.archived && c.section !== "unused" && isDockLive(c));
+  const stopped = () => filtered().filter((c) => !c.archived && c.section !== "unused" && !isDockLive(c));
   const unused = () => filtered().filter((c) => !c.archived && c.section === "unused");
   const archived = () => filtered().filter((c) => !!c.archived);
   const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
@@ -221,7 +222,7 @@ export default function App() {
           <Match when={true}>
             <h1 class="sr-only">Rundock runs</h1>
             <section>
-              <SectionHead title="Active" count={active().length} />
+              <SectionHead title="Active" count={active().length} note="Running or paused." />
               <Show
                 when={active().length}
                 fallback={
@@ -298,9 +299,26 @@ export default function App() {
               </Show>
             </section>
 
+            <Show when={stopped().length}>
+              <section class="mt-8">
+                <SectionHead
+                  title="Stopped"
+                  count={stopped().length}
+                  note="Not running. A card with no subscribed chat stays on the dock until you start or delete it."
+                />
+                <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                  <For each={stopped()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                </div>
+              </section>
+            </Show>
+
             <Show when={unused().length}>
               <section class="mt-8">
-                <SectionHead title="Unused" count={unused().length} note="No connected chat. Rundock never stops these for you." />
+                <SectionHead
+                  title="Unused"
+                  count={unused().length}
+                  note="Every subscribed chat has disconnected. Rundock never stops these for you."
+                />
                 <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
                   <For each={unused()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>

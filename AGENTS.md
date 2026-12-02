@@ -2,8 +2,9 @@
 
 - **Repo:** `dev-centr/rundock`. One repo, separate artifacts: the headless engine + CLI (`rundock`), the D client library (`rundock:client`), and the Tauri v2 + SolidJS desktop app (`desktop/`, built with `desktop/scripts/build-installer.ps1`, which bundles a release engine).
 - **Scope:** session management and agentic glue only. Composing and launching test suites belongs to DevCentr Testbench, which will be a `rundock:client` consumer.
-- **Engine owns everything.** Clients (CLI, desktop, DevCentr, tray) never own processes. Closing a client stops nothing. The session file (`registry.json`) and `events.jsonl` survive engine restarts; cards that were running come back as `stopped`.
-- **Never auto-kill.** A card with no connected subscriber moves to the Unused section. Stop and destroy are user actions. `destroy` needs `--yes`; agents must not call it.
+- **Engine owns everything.** Clients (CLI, desktop, DevCentr, tray) never own processes. Closing a client stops nothing. The session file (`registry.json`) and `events.jsonl` survive engine restarts; managed cards that were running come back as `stopped` if the process is gone. An external card whose program is on the discovery exclude list is dropped.
+- **Never auto-kill.** A card moves to the Unused section when every subscribed chat has disconnected. A card with no subscribers stays on the dock. Stop and destroy are user actions. `destroy` needs `--yes`; agents must not call it.
+- **One server per worktree and framework.** `ensure` reuses a live server already running in that worktree when it is the same framework (so `pnpm dev` reuses a Vite process already there). A second listening port from that same server does not become another card. A different framework still gets its own card.
 - **Subscribers are kept** with `connected` / `disconnected` status until the card is destroyed. `unsubscribe` marks disconnected; it does not remove.
 - **Push hand-off:** offer to the most recently active connected subscriber first, then the next on decline, failure, or timeout.
 - **Never switch a checkout.** `ensure --branch` reuses the worktree that has the branch or creates a linked worktree under `<org folder>/.worktrees/<repo>-<branch>`.

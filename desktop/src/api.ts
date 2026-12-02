@@ -386,8 +386,127 @@ export function joinCommand(argv: string[]): string {
 }
 
 export const isLive = (c: Card) => c.status === "running" || c.status === "starting";
+export const isDockLive = (c: Card) => c.status === "running" || c.status === "starting" || c.status === "frozen";
 export const isRun = (c: Card) => c.kind === "cli-run";
 export const isBattery = (c: Card) => !!(c.isBattery || (c.steps && c.steps.length > 0));
+
+const FRAMEWORKS = [
+  "solid-start",
+  "solidstart",
+  "vinxi",
+  "vite",
+  "next",
+  "nuxt",
+  "nuxi",
+  "astro",
+  "svelte-kit",
+  "remix",
+  "wrangler",
+  "webpack",
+  "parcel",
+  "nitro",
+  "http.server",
+  "uvicorn",
+  "gunicorn",
+  "hugo",
+  "caddy",
+  "nginx",
+  "php",
+];
+
+const GENERIC_RUNNERS = new Set([
+  "node",
+  "nodejs",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "python",
+  "python3",
+  "pythonw",
+  "bun",
+]);
+
+function toolStem(token: string): string {
+  const base = token.split(/[\\/]/).pop() || token;
+  return base.toLowerCase().replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js|ts|py)$/i, "");
+}
+
+/** A discovered name like `node-3000` or `python-8765`. The port is already in the URL. */
+export function isGeneratedName(name: string, port = 0): boolean {
+  if (!name) return false;
+  if (port > 0 && name.endsWith("-" + port)) return true;
+  return /-\d{4,5}$/.test(name);
+}
+
+/** Framework or tool inside a command line (`vite`, `vinxi`, `http.server`). */
+export function frameworkFromCommand(command?: string[], exePath?: string): string {
+  const argv = command ?? [];
+  for (let i = 0; i < argv.length - 1; i++) {
+    if (argv[i] === "-m" || argv[i] === "--module") {
+      const mod = argv[i + 1].toLowerCase().replace(/\.py$/, "");
+      if (FRAMEWORKS.includes(mod)) return mod;
+      if (mod && !mod.startsWith("-") && !GENERIC_RUNNERS.has(mod)) return mod;
+    }
+  }
+  const segments: string[] = [];
+  for (const blob of [...argv, exePath || ""]) {
+    if (!blob) continue;
+    for (const seg of blob.split(/[\\/]/)) {
+      const bare = toolStem(seg);
+      if (!bare) continue;
+      segments.push(bare);
+      const at = bare.indexOf("@");
+      if (at > 0) segments.push(bare.slice(0, at));
+    }
+  }
+  for (const fw of FRAMEWORKS) {
+    if (segments.includes(fw)) return fw;
+  }
+  const stem = toolStem(exePath || argv[0] || "");
+  if (stem && !GENERIC_RUNNERS.has(stem)) return stem;
+  return "";
+}
+
+function serverish(c: Card): boolean {
+  return c.kind === "server" || c.kind === "folder-server";
+}
+
+/** The bit after `project /` on a card. Servers use the branch; runs keep their name. */
+export function cardSubtitle(c: Card): string {
+  const branch = c.worktree?.branch || c.worktree?.label || "";
+  if (serverish(c) && branch) return branch;
+  if (c.name && c.name !== c.project && !isGeneratedName(c.name, c.port)) return c.name;
+  return "";
+}
+
+/** Pills under the title. The branch is not repeated once it is the subtitle. */
+export function cardTags(c: Card): string[] {
+  const tags: string[] = [];
+  const branch = c.worktree?.branch || c.worktree?.label || "";
+  if (!serverish(c) && branch) tags.push(branch);
+  const framework = frameworkFromCommand(c.command, c.exePath);
+  if (c.variant) tags.push(c.variant);
+  else if (framework) tags.push(framework);
+  const subtitle = cardSubtitle(c);
+  if (
+    c.name &&
+    c.name !== c.project &&
+    c.name !== c.variant &&
+    c.name !== framework &&
+    c.name !== branch &&
+    c.name !== subtitle &&
+    !isGeneratedName(c.name, c.port)
+  )
+    tags.push(c.name);
+  const seen = new Set<string>();
+  return tags.filter((tag) => {
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export function fmtDuration(sec: number): string {
   if (!isFinite(sec) || sec < 0) sec = 0;
