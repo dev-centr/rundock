@@ -120,7 +120,7 @@ Closing a client never stops what is running.
 | `http://127.0.0.1:17360/v1/...` for the desktop app, tray, and other UIs.
 
 | Rundock desktop
-| Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of cards, an Unused section, a *+ Dock* dialog, and a details page with subscribers, output, and logs.
+| Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of cards, an Unused section, a *+ Run* dialog, and a details page with subscribers, output, and logs.
 |===
 
 Projects can declare their cards in a `rundock { }` block inside `.devcentr.sdl` (see link:examples/devcentr.sdl[the example]).

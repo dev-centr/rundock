@@ -10,6 +10,7 @@ mod devcentr;
 mod engine;
 mod mcp;
 mod tools;
+mod update;
 mod widget;
 
 use std::path::{Path, PathBuf};
@@ -471,6 +472,8 @@ pub fn run() {
             widget::autostart_status,
             widget::set_autostart,
             widget::quit_app,
+            update::update_check,
+            update::update_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rundock");

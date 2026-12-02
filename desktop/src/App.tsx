@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "sol
 import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card, cardSubtitle, isDockLive } from "./api";
+import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, isDockLive } from "./api";
 import { bootScanning, cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
@@ -35,6 +35,8 @@ export default function App() {
   const [dockOpen, setDockOpen] = createSignal(false);
   const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
+  const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
+  const [updating, setUpdating] = createSignal(false);
   let toastTimer: number | undefined;
 
   const showError = (m: string) => {
@@ -43,7 +45,20 @@ export default function App() {
     toastTimer = window.setTimeout(() => setToast(null), 7000);
   };
 
-  onMount(() => void startLive());
+  onMount(() => {
+    void startLive();
+    void checkForUpdate().then(setUpdateNotice).catch(() => {});
+  });
+
+  const installUpdate = async () => {
+    setUpdating(true);
+    try {
+      await applyUpdate();
+    } catch (e) {
+      setUpdating(false);
+      showError(String(e));
+    }
+  };
 
   const filtered = createMemo(() => {
     const q = query().trim().toLowerCase();
@@ -184,12 +199,23 @@ export default function App() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          Dock
+          Run
         </Button>
         <ThemeToggle />
         </div>
         <WindowControls />
       </header>
+
+      <Show when={updateNotice()?.updateAvailable}>
+        <div role="status" class="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile sm:mx-6">
+          <p class="min-w-0">{updateNotice()!.message}</p>
+          <Show when={updateNotice()!.canApply}>
+            <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
+              {updating() ? "Installing…" : "Install and restart"}
+            </Button>
+          </Show>
+        </div>
+      </Show>
 
       <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
         <Switch>

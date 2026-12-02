@@ -124,6 +124,14 @@ jobs:
           Copy-Item "desktop/src-tauri/engine/rundock.exe", "LICENSE", "README.adoc" $engStage -Force
           Compress-Archive -Path "$engStage/*" -DestinationPath "dist/upload/rundock-engine-$ver-windows-x64.zip" -Force
 
+          $nsis = Get-ChildItem "dist/upload" -Filter "*_x64-setup.exe" | Select-Object -First 1
+          if (-not $nsis) { throw "NSIS setup exe not found; the update feed needs it." }
+          $nsisSha = (Get-FileHash $nsis.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $notes = "https://github.com/dev-centr/rundock/releases/tag/v$ver"
+          $setupUrl = "https://github.com/dev-centr/rundock/releases/download/v$ver/$($nsis.Name)"
+          $feedJson = "{`n  `"version`": `"$ver`",`n  `"channel`": `"stable`",`n  `"minOs`": `"10.0.17763`",`n  `"notes`": `"$notes`",`n  `"mandatory`": false,`n  `"artifacts`": [`n    {`n      `"os`": `"windows`",`n      `"arch`": `"x64`",`n      `"kind`": `"nsis`",`n      `"url`": `"$setupUrl`",`n      `"sha256`": `"$nsisSha`"`n    }`n  ]`n}`n"
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path "dist/upload").Path "latest.json"), $feedJson, [Text.UTF8Encoding]::new($false))
+
           $sums = Get-ChildItem "dist/upload" -File | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"

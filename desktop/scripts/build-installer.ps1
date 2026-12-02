@@ -20,7 +20,44 @@ param(
   [string[]]$Bundles = @("nsis", "msi")
 )
 $ErrorActionPreference = "Stop"
-$env:PATH = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+
+function Read-RegistryPath([string]$Scope) {
+  $machine = $Scope -eq "Machine"
+  $hive = if ($machine) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+  $sub = if ($machine) { "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" } else { "Environment" }
+  $key = $hive.OpenSubKey($sub, $false)
+  if (-not $key) { return "" }
+  try {
+    $raw = [string]$key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  } finally {
+    $key.Close()
+  }
+  if ([string]::IsNullOrWhiteSpace($raw)) { return "" }
+  return [Environment]::ExpandEnvironmentVariables($raw)
+}
+
+function Merge-PathEntries([string[]]$Chunks) {
+  $seen = New-Object "System.Collections.Generic.HashSet[string]" ([StringComparer]::OrdinalIgnoreCase)
+  $out = New-Object System.Collections.Generic.List[string]
+  foreach ($chunk in $Chunks) {
+    if ([string]::IsNullOrWhiteSpace($chunk)) { continue }
+    foreach ($part in ($chunk -split ";")) {
+      $p = $part.Trim()
+      if (-not $p) { continue }
+      if ($seen.Add($p.TrimEnd("\"))) { [void]$out.Add($p) }
+    }
+  }
+  return ($out -join ";")
+}
+
+# Registry PATH is the full list (including dub past Explorer's ~2047-character
+# cliff). The process PATH is kept as well so CI tools such as setup-dlang's
+# dub are not wiped when this script starts.
+$env:PATH = Merge-PathEntries @(
+  (Read-RegistryPath "Machine"),
+  (Read-RegistryPath "User"),
+  $env:PATH
+)
 
 $desktop = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $desktop

@@ -344,6 +344,21 @@ export const notifyService = (title: string, body: string) =>
 export const autostartStatus = () => invoke<boolean>("autostart_status");
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
 export const quitApp = () => invoke<void>("quit_app");
+
+export interface UpdateStatus {
+  policy: string;
+  installChannel: string;
+  currentVersion: string;
+  latestVersion?: string | null;
+  notesUrl?: string | null;
+  mandatory: boolean;
+  updateAvailable: boolean;
+  canApply: boolean;
+  message: string;
+  feedUrl: string;
+}
+export const checkForUpdate = () => invoke<UpdateStatus>("update_check");
+export const applyUpdate = () => invoke<void>("update_apply");
 export const mcpSetupInfo = () => invoke<McpSetupInfo>("mcp_setup_info");
 export const testMcpServer = () => invoke<McpTestResult>("test_mcp_server");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });

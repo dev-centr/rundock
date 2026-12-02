@@ -264,7 +264,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
               Cancel
             </Button>
             <Button type="submit" disabled={busy()}>
-              {busy() ? "Docking…" : kind() === "cli-run" ? (batteryMode() ? "Run battery" : "Run") : "Dock and start"}
+              {busy() ? "Docking…" : kind() === "cli-run" ? (batteryMode() ? "Run battery" : "Run") : "Start and dock"}
             </Button>
           </DialogFooter>
         </form>
