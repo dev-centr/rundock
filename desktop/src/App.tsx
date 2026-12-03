@@ -13,6 +13,8 @@ import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
 import ActionButton from "./components/ActionButton";
+import KeyComboView from "./components/KeyCombo";
+import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" };
 
@@ -72,35 +74,29 @@ export default function App() {
     void startLive();
     void checkForUpdate().then(setUpdateNotice).catch(() => {});
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      const captured = captureShortcutEvent(e);
+      if (captured !== "none") {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const map = shortcuts();
+      if (eventMatches(e, map.find)) {
         e.preventDefault();
         e.stopPropagation();
         focusFind();
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft") {
+      if (eventMatches(e, map.back)) {
         e.preventDefault();
         goUp();
-      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowRight") {
-        e.preventDefault();
-        goForward();
-      }
-    };
-    const onMouseUp = (e: MouseEvent) => {
-      if (e.button === 3) {
-        e.preventDefault();
-        goUp();
-      } else if (e.button === 4) {
+      } else if (eventMatches(e, map.forward)) {
         e.preventDefault();
         goForward();
       }
     };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("mouseup", onMouseUp, true);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("mouseup", onMouseUp, true);
-    });
+    onCleanup(() => window.removeEventListener("keydown", onKey, true));
   });
 
   const installUpdate = async () => {
@@ -151,12 +147,6 @@ export default function App() {
   };
   const selectCard = (c: Card) => openChild({ kind: "card", key: c.key });
   const openEngineStatus = () => openChild({ kind: "engine" });
-  const backReason = () => (view().kind === "home" ? "This is the top of the page" : undefined);
-  const forwardReason = () => {
-    if (view().kind !== "home") return "You're at the end of this page";
-    if (!forwardPage()) return "No page further in";
-    return undefined;
-  };
 
   const connLabel = () =>
     ({
@@ -208,10 +198,24 @@ export default function App() {
           {connLabel()}
         </button>
 
-        <TextField class="w-52 max-w-[16rem] shrink select-text" value={query()} onChange={onFilterChange}>
-          <TextFieldLabel class="sr-only">Find</TextFieldLabel>
-          <TextFieldInput id="rundock-find" type="search" placeholder="Find… (Ctrl+F)" class="h-9" />
-        </TextField>
+        <div class="relative w-56 shrink">
+          <TextField class="w-full select-text" value={query()} onChange={onFilterChange}>
+            <TextFieldLabel class="sr-only">Find</TextFieldLabel>
+            <TextFieldInput
+              id="rundock-find"
+              type="search"
+              placeholder="Find…"
+              class="h-9 [&::-webkit-search-cancel-button]:hidden"
+              style={!query().trim() ? { "padding-right": `${keycapRowWidth(shortcuts().find)}px` } : undefined}
+              aria-keyshortcuts={ariaKeyshortcuts(shortcuts().find)}
+            />
+          </TextField>
+          <Show when={!query().trim()}>
+            <span class="pointer-events-none absolute inset-y-0 right-1.5 flex items-center">
+              <KeyComboView combo={shortcuts().find} decorative />
+            </span>
+          </Show>
+        </div>
         <ActionButton
           size="icon"
           class="size-9 shrink-0 p-0"
@@ -227,33 +231,7 @@ export default function App() {
       </header>
 
       <div class="flex h-11 shrink-0 items-center gap-1 border-b border-border-subtle bg-surface-0 px-3">
-        <ActionButton
-          variant="quiet"
-          size="icon"
-          class="size-8 p-0"
-          aria-label="Back"
-          reason={backReason()}
-          tip="Back"
-          onClick={goUp}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </ActionButton>
-        <ActionButton
-          variant="quiet"
-          size="icon"
-          class="size-8 p-0"
-          aria-label="Forward"
-          reason={forwardReason()}
-          tip="Forward"
-          onClick={goForward}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </ActionButton>
-        <nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 pl-1 text-sm">
+        <nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
           <Show
             when={view().kind !== "home"}
             fallback={

@@ -37,6 +37,8 @@ import {
   setAutoHideWhenEmpty,
 } from "../store";
 import { cn } from "~/lib/utils";
+import KeyComboView from "./KeyCombo";
+import { beginRecording, cancelRecording, recording, resetShortcuts, shortcutDefs, shortcutNotice, shortcuts } from "../lib/shortcuts";
 import { StatusBadge } from "./Badges";
 import { RundockMark } from "./Icons";
 
@@ -292,6 +294,48 @@ export default function EngineStatusPage(props: {
           </Button>
         </Show>
       </div>
+
+      <Panel>
+        <CardHeader class="pb-3">
+          <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Keyboard</CardTitle>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-3">
+          <p class="text-sm text-muted-foreground">
+            Back and forward are keyboard only. They move up and down the page, not through a visit history. Click Change, then press the new combination. Esc cancels.
+          </p>
+          <div class="flex flex-col gap-2">
+            <For each={shortcutDefs}>
+              {(def) => (
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-subtle bg-surface-0 px-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium text-foreground">{def.label}</div>
+                    <div class="text-xs text-muted-foreground">{def.detail}</div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <KeyComboView combo={shortcuts()[def.id]} />
+                    <Button
+                      size="sm"
+                      variant={recording() === def.id ? "default" : "outline"}
+                      aria-pressed={recording() === def.id}
+                      onClick={() => (recording() === def.id ? cancelRecording() : beginRecording(def.id))}
+                    >
+                      {recording() === def.id ? "Press keys…" : "Change"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+          <Show when={shortcutNotice()}>
+            <p role="status" class="text-sm text-status-error">
+              {shortcutNotice()}
+            </p>
+          </Show>
+          <Button size="sm" variant="quiet" class="self-start px-2" onClick={resetShortcuts}>
+            Reset to defaults
+          </Button>
+        </CardContent>
+      </Panel>
 
       <Panel>
         <CardHeader class="pb-3">
