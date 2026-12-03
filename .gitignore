@@ -30,6 +30,7 @@ desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/engine/
+desktop/src/generated/
 !.github/
 !.github/**
 !packaging/

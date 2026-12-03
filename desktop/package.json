@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Rundock desktop: a thin Tauri v2 + SolidJS client of the Rundock engine.",
   "scripts": {
+    "predev": "node scripts/pull-identity.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/pull-identity.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

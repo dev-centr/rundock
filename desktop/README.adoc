@@ -65,3 +65,8 @@ Uninstall removes the `rundock` shim and manifest when this installer still owns
 `build-installer.ps1` stages `osh-shim.exe` from `$env:OSH_SHIM_STUB` or a sibling `dev-centr/ibex-install-builder` checkout.
 
 The app icon source is `public/rundock-mark.svg`; regenerate the icon set with `cargo tauri icon src-tauri/icons/app-icon.png`.
+
+`pnpm build` and `pnpm dev` first run `scripts/pull-identity.mjs`.
+That script reads `identity.pin.json` (origin, resource id, tag, sha256) and fetches `https://devcentr.org/.well-known/identity.json`.
+The brand page is only the human door to that document. The script does not read the HTML.
+The *Open in DevCentr* button uses the pinned mark. The file under `identity.pin/` is a hash-checked cache for when that fetch fails.

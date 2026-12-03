@@ -1,5 +1,6 @@
 import { JSX, Show, createResource } from "solid-js";
 import { Card, isLive, loadIcon } from "../api";
+import { devCentrMarkHref } from "../generated/devcentr-mark";
 import { cn } from "~/lib/utils";
 
 /** The Rundock mark in the palette's copper (the app icon itself lives in src-tauri/icons). */
@@ -21,26 +22,9 @@ export function RundockMark(props: { size?: number; class?: string }) {
   );
 }
 
-/** DevCentr's small mark: a hub with six satellites. From the DevCentr favicon. */
+/** DevCentr mark from the pinned identity document. The pull script writes the href. */
 export function DevCentrMark(props: { class?: string }) {
-  return (
-    <svg viewBox="0 0 128 128" class={props.class} aria-hidden="true">
-      <defs>
-        <linearGradient id="devcentr-hub" x1="36" y1="36" x2="92" y2="92" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#5EEAD4" />
-          <stop offset="100%" stop-color="#2DD4BF" />
-        </linearGradient>
-      </defs>
-      <circle cx="64" cy="64" r="40" fill="none" stroke="#0F766E" stroke-width="4" opacity="0.4" />
-      <circle cx="64" cy="20" r="12" fill="#2DD4BF" />
-      <circle cx="98.78" cy="42" r="12" fill="#0F766E" />
-      <circle cx="98.78" cy="86" r="12" fill="#2DD4BF" />
-      <circle cx="64" cy="108" r="12" fill="#0F766E" />
-      <circle cx="29.22" cy="86" r="12" fill="#2DD4BF" />
-      <circle cx="29.22" cy="42" r="12" fill="#0F766E" />
-      <circle cx="64" cy="64" r="12" fill="url(#devcentr-hub)" />
-    </svg>
-  );
+  return <img src={devCentrMarkHref} alt="" class={cn("inline-block size-4 shrink-0", props.class)} />;
 }
 
 const glyphs: Record<string, () => JSX.Element> = {

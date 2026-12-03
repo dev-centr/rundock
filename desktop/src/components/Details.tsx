@@ -246,8 +246,8 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           </Show>
         </div>
         <div class="ml-auto">
-          <Button variant="outline" onClick={openDevCentr} title="Open this repository in DevCentr">
-            Open in <DevCentrMark class="size-4" /> DevCentr
+          <Button variant="outline" class="gap-0" onClick={openDevCentr} title="Open this repository in DevCentr">
+            Open in <span class="inline-flex items-center gap-1"><DevCentrMark class="size-4" />DevCentr</span>
           </Button>
         </div>
       </header>

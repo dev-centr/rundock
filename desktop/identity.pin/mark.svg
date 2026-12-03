@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DevCentr">
+  <title>DevCentr</title>
+  <!-- Small-icon mark: concentric hub + satellite ring. Two-tone for tab contrast. -->
+  <!-- Bright = hub / mid satellites; deep teal = alternating satellites. -->
+  <!-- Hub matches satellite radius so the mark reads as a ring, not a triangle. -->
+  <defs>
+    <linearGradient id="hub" x1="36" y1="36" x2="92" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+  </defs>
+  <!-- Orbit guide: light stroke so it does not muddy 16px -->
+  <circle cx="64" cy="64" r="40" fill="none" stroke="#0F766E" stroke-width="4" opacity="0.4"/>
+  <!-- Six satellites (r=12): alternate bright / deep -->
+  <circle cx="64" cy="20" r="12" fill="#2DD4BF"/>
+  <circle cx="98.78" cy="42" r="12" fill="#0F766E"/>
+  <circle cx="98.78" cy="86" r="12" fill="#2DD4BF"/>
+  <circle cx="64" cy="108" r="12" fill="#0F766E"/>
+  <circle cx="29.22" cy="86" r="12" fill="#2DD4BF"/>
+  <circle cx="29.22" cy="42" r="12" fill="#0F766E"/>
+  <!-- Center hub: same radius as peripherals -->
+  <circle cx="64" cy="64" r="12" fill="url(#hub)"/>
+</svg>
