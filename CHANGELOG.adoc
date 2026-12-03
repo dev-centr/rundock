@@ -12,8 +12,8 @@
 
 === Pinned identity mark
 
-* The mark is resource `mark` tag `1` from `https://devcentr.org/.well-known/identity.json`. The desktop build fetches that tag, checks its sha256, and places the mark in front of the word DevCentr. A verified pin cache is used only when that fetch fails.
-* The brand page (`/brand/`) is the human door and links to that document. The well-known JSON is the package. The build fetches the JSON. It does not scrape the page.
+* The *Open in DevCentr* mark is role `mark`, colorway `full`, tag `1` from `https://devcentr.org/.well-known/identity.json`. The desktop build fetches that file, checks its sha256, and places the mark in front of the word DevCentr. A verified pin cache is used only when that fetch fails.
+* The brand page (`/brand/`) is the human door and links to that document. The well-known JSON is the package. The build fetches the JSON. It does not scrape the page. Roles are `mark`, `wordmark`, `lockup`, and `app-icon`. `mark` is the symbol other products use. `lockup` is the company's own logo.
 
 == 0.1.5
 

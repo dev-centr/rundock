@@ -1,7 +1,8 @@
 {
   "origin": "https://devcentr.org",
   "document": "https://devcentr.org/.well-known/identity.json",
-  "resource": "mark",
+  "role": "mark",
+  "colorway": "full",
   "tag": "1",
   "sha256": "1a6ebf69fa42afd3edbaf5f896763437414783ce230441f2e04ac823326a2946",
   "cache": "identity.pin/mark.svg"

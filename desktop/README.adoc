@@ -67,6 +67,7 @@ Uninstall removes the `rundock` shim and manifest when this installer still owns
 The app icon source is `public/rundock-mark.svg`; regenerate the icon set with `cargo tauri icon src-tauri/icons/app-icon.png`.
 
 `pnpm build` and `pnpm dev` first run `scripts/pull-identity.mjs`.
-That script reads `identity.pin.json` (origin, resource id, tag, sha256) and fetches `https://devcentr.org/.well-known/identity.json`.
+That script reads `identity.pin.json` (origin, role, colorway, tag, sha256) and fetches `https://devcentr.org/.well-known/identity.json`.
+The pin is role `mark`, colorway `full`, tag `1`.
 The brand page is only the human door to that document. The script does not read the HTML.
 The *Open in DevCentr* button uses the pinned mark. The file under `identity.pin/` is a hash-checked cache for when that fetch fails.

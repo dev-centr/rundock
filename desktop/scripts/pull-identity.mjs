@@ -1,7 +1,7 @@
 /**
  * Pull one tagged resource from a publisher's identity document.
  *
- * Pin (desktop/identity.pin.json): origin, document URL, resource id, tag, sha256.
+ * Pin (desktop/identity.pin.json): origin, document URL, role, colorway, tag, sha256.
  * The document is https://<domain>/.well-known/identity.json on that origin.
  * The brand page is the human door. This script fetches the JSON, not the HTML.
  * A matching fetch refreshes the pin cache and writes src/generated/devcentr-mark.ts.
@@ -30,7 +30,7 @@ function msg(err) {
 }
 
 const pin = JSON.parse(readFileSync(pinPath, "utf8"));
-for (const key of ["origin", "document", "resource", "tag", "sha256", "cache"]) {
+for (const key of ["origin", "document", "role", "colorway", "tag", "sha256", "cache"]) {
   if (typeof pin[key] !== "string" || pin[key] === "") {
     fail(`identity: ${pinPath} is missing ${key}`);
   }
@@ -77,27 +77,28 @@ function useCache(reason) {
   emit(bytes);
 }
 
+function colorwayOf(resource) {
+  return typeof resource.colorway === "string" && resource.colorway !== "" ? resource.colorway : "full";
+}
+
 function findTag(doc) {
   if (!doc || !Array.isArray(doc.resources)) {
     fail(`identity: ${pin.document} has no resources array.`);
   }
-  const resource = doc.resources.find((item) => item && item.id === pin.resource);
-  if (!resource) {
-    fail(`identity: ${pin.document} has no resource ${pin.resource}.`);
-  }
-  const tags = Array.isArray(resource.tags) ? resource.tags : [];
-  const entry = tags.find((item) => item && item.tag === pin.tag);
+  const entry = doc.resources.find(
+    (item) => item && item.role === pin.role && colorwayOf(item) === pin.colorway && item.tag === pin.tag,
+  );
   if (!entry) {
-    fail(`identity: resource ${pin.resource} has no tag ${pin.tag}.`);
+    fail(`identity: ${pin.document} has no ${pin.role} ${pin.colorway} tag ${pin.tag}.`);
   }
   const published = String(entry.sha256 || "").toLowerCase();
   if (published !== expect) {
     fail(
-      `identity: ${pin.document} resource ${pin.resource} tag ${pin.tag} sha256 ${published} does not match pin ${expect}.`,
+      `identity: ${pin.document} ${pin.role} ${pin.colorway} tag ${pin.tag} sha256 ${published} does not match pin ${expect}.`,
     );
   }
   if (typeof entry.url !== "string" || entry.url === "") {
-    fail(`identity: resource ${pin.resource} tag ${pin.tag} has no url.`);
+    fail(`identity: ${pin.role} ${pin.colorway} tag ${pin.tag} has no url.`);
   }
   let url;
   try {
@@ -162,5 +163,5 @@ if (bytes) {
     );
   }
   emit(bytes);
-  console.log(`identity: pulled ${pin.resource} tag ${pin.tag} from ${assetUrl}`);
+  console.log(`identity: pulled ${pin.role} ${pin.colorway} tag ${pin.tag} from ${assetUrl}`);
 }
