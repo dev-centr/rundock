@@ -505,7 +505,7 @@ export function cardKindTag(c: Card): string {
   return frameworkFromCommand(c.command, c.exePath);
 }
 
-/** Extra pills beside the title. The branch is the subtitle on servers, and the kind tag is elsewhere. */
+/** Extra names that are not the title, the branch, or the kind tag. */
 export function cardTags(c: Card): string[] {
   const tags: string[] = [];
   const branch = c.worktree?.branch || c.worktree?.label || "";
@@ -529,6 +529,17 @@ export function cardTags(c: Card): string[] {
     seen.add(key);
     return true;
   });
+}
+
+/** Second line under the project name: branch, then a card name such as `web`. */
+export function cardSecondLine(c: Card): string {
+  const parts: string[] = [];
+  const sub = cardSubtitle(c);
+  if (sub) parts.push(sub);
+  for (const tag of cardTags(c)) {
+    if (!parts.some((part) => part.toLowerCase() === tag.toLowerCase())) parts.push(tag);
+  }
+  return parts.join(" · ");
 }
 
 export function fmtDuration(sec: number): string {

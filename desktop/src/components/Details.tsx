@@ -12,8 +12,7 @@ import {
   CardContext,
   cardAction,
   cardKindTag,
-  cardSubtitle,
-  cardTags,
+  cardSecondLine,
   decideDiscovery,
   destroyCard,
   devcentrStatus,
@@ -199,26 +198,17 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         <CardIcon card={c()} size={56} />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
           <div class="flex min-w-0 items-center gap-2">
-            <h1 class="truncate font-display text-2xl font-semibold tracking-tight">
-              {c().project}
-              <Show when={cardSubtitle(c())}>
-                <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
-              </Show>
-            </h1>
+            <h1 class="truncate font-display text-2xl font-semibold tracking-tight">{c().project}</h1>
             <Show when={c().observed}>
               <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running. Take over to capture its output.">
                 Detected
               </Badge>
             </Show>
           </div>
+          <Show when={cardSecondLine(c())}>
+            <p class="truncate text-sm text-muted-foreground">{cardSecondLine(c())}</p>
+          </Show>
           <div class="flex flex-wrap items-center gap-1.5">
-            <For each={cardTags(c())}>
-              {(tag) => (
-                <Badge round variant="outline" class="font-medium">
-                  {tag}
-                </Badge>
-              )}
-            </For>
             <Badge round variant="subtle" title={`Command id. Example: rundock stop "${c().id}"`}>
               {c().id}
             </Badge>

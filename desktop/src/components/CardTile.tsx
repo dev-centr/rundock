@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, cardKindTag, cardSubtitle, cardTags, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
+import { Card, cardAction, cardKindTag, cardSecondLine, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
 import { liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -23,11 +23,17 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
   };
   const unused = () => c().section === "unused" || !!c().archived;
   const pathLines = () => {
-    const lines: string[] = [];
-    if (c().url) lines.push(c().url);
-    if (isRun(c()) && c().command?.length) lines.push(c().command.join(" "));
-    if (!c().url && c().cwd && !lines.includes(c().cwd)) lines.push(c().cwd);
-    return lines.length ? lines : ["—"];
+    const lines: { text: string; open?: "url" | "path" }[] = [];
+    if (c().url) lines.push({ text: c().url, open: "url" });
+    if (isRun(c()) && c().command?.length) lines.push({ text: c().command.join(" ") });
+    if (!c().url && c().cwd && !lines.some((line) => line.text === c().cwd)) lines.push({ text: c().cwd, open: "path" });
+    return lines.length ? lines : [{ text: "—" }];
+  };
+  const openReason = () => {
+    if (c().url) return "";
+    const reason = c().lastReason || "";
+    if (reason.includes("not a web page")) return "This command is an HTTP server, but the port did not return a web page.";
+    return reason || "This card has no URL";
   };
   const elapsedLabel = () => {
     const sec = liveElapsed(c());
@@ -69,25 +75,22 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     >
       <div class="flex min-w-0 items-center gap-3">
         <CardIcon card={c()} size={42} />
-        <div class="flex min-w-0 flex-1 items-center gap-2">
-          <div class="truncate font-display text-[15px] font-semibold" title={c().key}>
-            {c().project}
-            <Show when={cardSubtitle(c())}>
-              <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 items-center gap-2">
+            <div class="truncate font-display text-[15px] font-semibold" title={c().key}>
+              {c().project}
+            </div>
+            <Show when={c().observed}>
+              <Badge round variant="outline" class="shrink-0 font-medium" title="Rundock found this process already running. Take over to capture its output.">
+                Detected
+              </Badge>
             </Show>
           </div>
-          <Show when={c().observed}>
-            <Badge round variant="outline" class="shrink-0 font-medium" title="Rundock found this process already running. Take over to capture its output.">
-              Detected
-            </Badge>
+          <Show when={cardSecondLine(c())}>
+            <div class="truncate text-sm text-muted-foreground" title={cardSecondLine(c())}>
+              {cardSecondLine(c())}
+            </div>
           </Show>
-          <For each={cardTags(c())}>
-            {(tag) => (
-              <Badge round variant="outline" class="shrink-0 font-medium">
-                {tag}
-              </Badge>
-            )}
-          </For>
         </div>
       </div>
 
@@ -130,14 +133,30 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
         <Separator class="bg-border-subtle" />
         <For each={pathLines()}>
           {(line) => (
-            <div
-              class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
-              title={line}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
+            <Show
+              when={line.open}
+              fallback={
+                <div class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground" title={line.text}>
+                  {line.text}
+                </div>
+              }
             >
-              {line}
-            </div>
+              <a
+                href={line.open === "url" ? line.text : "#"}
+                class="cursor-pointer break-all font-mono text-xs leading-relaxed text-link underline decoration-current/40 underline-offset-2 hover:text-link-hover"
+                title={line.open === "url" ? `Open ${line.text}` : `Open ${line.text} on disk`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (window.getSelection()?.toString()) return;
+                  if (line.open === "url") void act(() => openUrl(line.text));
+                  else void act(() => openPath(line.text));
+                }}
+              >
+                {line.text}
+              </a>
+            </Show>
           )}
         </For>
         <div class="flex items-center justify-between gap-3">
@@ -161,7 +180,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
                 <ActionButton
                   size="sm"
                   class="shrink-0"
-                  reason={!c().url && (c().lastReason || "This card has no URL")}
+                  reason={openReason()}
                   tip={c().url ? `Open ${c().url} in your browser` : undefined}
                   onClick={() => act(() => openUrl(c().url))}
                 >
