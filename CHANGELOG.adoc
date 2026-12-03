@@ -28,6 +28,12 @@
 
 * Live output names the real port result when Rundock has no log: the page is up and there is no log here, an HTTP status or timeout, nothing listening, or a listener that is not a web page.
 
+== Unreleased
+
+=== Home cards
+
+* A process Rundock found already running is labeled *Detected*. The home card title sits level with the icon: *Detected* is beside the name, and the framework (`solidstart`, `http.server`) sits next to *Running*. The command id (`server 3`) stays on the details page. A server address is not repeated as a folder path, and *Transient* is not a tag.
+
 == 0.1.2
 
 === Title bar

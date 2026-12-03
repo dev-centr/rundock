@@ -11,6 +11,7 @@ import {
   Card,
   CardContext,
   cardAction,
+  cardKindTag,
   cardSubtitle,
   cardTags,
   decideDiscovery,
@@ -197,12 +198,19 @@ export default function Details(props: { card: Card; onBack: () => void; onError
       <header class="flex flex-wrap items-start gap-4">
         <CardIcon card={c()} size={56} />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 class="truncate font-display text-2xl font-semibold tracking-tight">
-            {c().project}
-            <Show when={cardSubtitle(c())}>
-              <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
+          <div class="flex min-w-0 items-center gap-2">
+            <h1 class="truncate font-display text-2xl font-semibold tracking-tight">
+              {c().project}
+              <Show when={cardSubtitle(c())}>
+                <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
+              </Show>
+            </h1>
+            <Show when={c().observed}>
+              <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running. Take over to capture its output.">
+                Detected
+              </Badge>
             </Show>
-          </h1>
+          </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <For each={cardTags(c())}>
               {(tag) => (
@@ -211,34 +219,21 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                 </Badge>
               )}
             </For>
-            <Badge round variant="subtle">
+            <Badge round variant="subtle" title={`Command id. Example: rundock stop "${c().id}"`}>
               {c().id}
             </Badge>
             <StatusBadge card={c()} />
+            <Show when={cardKindTag(c())}>
+              <Badge round variant="outline" class="font-medium">
+                {cardKindTag(c())}
+              </Badge>
+            </Show>
             <SubsBadge card={c()} />
             <Show when={isBattery(c())}>
               <Badge round variant="outline" class="font-mono">
                 {c().stepSummary
                   ? `Battery ${c().stepSummary!.passed}/${c().stepSummary!.total}`
                   : `Battery (${c().steps?.length ?? 0})`}
-              </Badge>
-            </Show>
-            <Show when={c().observed}>
-              <Badge round variant="outline" title="Rundock did not start this process. It was already running. Take over to capture its output.">
-                External
-              </Badge>
-            </Show>
-            <Show when={c().transient}>
-              <Badge
-                round
-                variant="subtle"
-                title={
-                  c().observed
-                    ? "No matching server card in .devcentr.sdl. Removed when this process stops, unless that file defines it first."
-                    : "One-off run"
-                }
-              >
-                Transient
               </Badge>
             </Show>
             <Show when={c().archived}>

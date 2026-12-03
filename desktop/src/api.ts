@@ -499,14 +499,18 @@ export function cardSubtitle(c: Card): string {
   return "";
 }
 
-/** Pills under the title. The branch is not repeated once it is the subtitle. */
+/** Variant, or the tool in the command (`solidstart`, `http.server`). Sits with the status pill. */
+export function cardKindTag(c: Card): string {
+  if (c.variant) return c.variant;
+  return frameworkFromCommand(c.command, c.exePath);
+}
+
+/** Extra pills beside the title. The branch is the subtitle on servers, and the kind tag is elsewhere. */
 export function cardTags(c: Card): string[] {
   const tags: string[] = [];
   const branch = c.worktree?.branch || c.worktree?.label || "";
   if (!serverish(c) && branch) tags.push(branch);
   const framework = frameworkFromCommand(c.command, c.exePath);
-  if (c.variant) tags.push(c.variant);
-  else if (framework) tags.push(framework);
   const subtitle = cardSubtitle(c);
   if (
     c.name &&

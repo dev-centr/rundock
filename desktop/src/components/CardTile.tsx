@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, cardSubtitle, cardTags, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
+import { Card, cardAction, cardKindTag, cardSubtitle, cardTags, fmtDuration, isBattery, isLive, isRun, openUrl } from "../api";
 import { liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -26,7 +26,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     const lines: string[] = [];
     if (c().url) lines.push(c().url);
     if (isRun(c()) && c().command?.length) lines.push(c().command.join(" "));
-    if (c().cwd && !lines.includes(c().cwd)) lines.push(c().cwd);
+    if (!c().url && c().cwd && !lines.includes(c().cwd)) lines.push(c().cwd);
     return lines.length ? lines : ["—"];
   };
   const elapsedLabel = () => {
@@ -69,54 +69,41 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     >
       <div class="flex min-w-0 items-center gap-3">
         <CardIcon card={c()} size={42} />
-        <div class="min-w-0 flex-1">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
           <div class="truncate font-display text-[15px] font-semibold" title={c().key}>
             {c().project}
             <Show when={cardSubtitle(c())}>
               <span class="font-medium text-muted-foreground"> / {cardSubtitle(c())}</span>
             </Show>
           </div>
-          <div class="mt-1 flex flex-wrap items-center gap-1.5">
-            <For each={cardTags(c())}>
-              {(tag) => (
-                <Badge round variant="outline" class="font-medium">
-                  {tag}
-                </Badge>
-              )}
-            </For>
-            <Badge round variant="subtle">
-              {c().id}
+          <Show when={c().observed}>
+            <Badge round variant="outline" class="shrink-0 font-medium" title="Rundock found this process already running. Take over to capture its output.">
+              Detected
             </Badge>
-          </div>
+          </Show>
+          <For each={cardTags(c())}>
+            {(tag) => (
+              <Badge round variant="outline" class="shrink-0 font-medium">
+                {tag}
+              </Badge>
+            )}
+          </For>
         </div>
       </div>
 
       <div class="flex flex-wrap gap-1.5">
         <StatusBadge card={c()} />
+        <Show when={cardKindTag(c())}>
+          <Badge round variant="outline" class="font-medium">
+            {cardKindTag(c())}
+          </Badge>
+        </Show>
         <SubsBadge card={c()} />
         <Show when={battery()}>
           <Badge round variant="outline" class="font-mono">
             {c().stepSummary
               ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
               : `${c().steps?.length ?? 0} steps`}
-          </Badge>
-        </Show>
-        <Show when={c().observed}>
-          <Badge round variant="outline" title="Rundock did not start this process. It was already running. Take over to capture its output.">
-            External
-          </Badge>
-        </Show>
-        <Show when={c().transient}>
-          <Badge
-            round
-            variant="subtle"
-            title={
-              c().observed
-                ? "No matching server card in .devcentr.sdl. Removed when this process stops, unless that file defines it first."
-                : "One-off run"
-            }
-          >
-            Transient
           </Badge>
         </Show>
         <Show when={c().archived}>
