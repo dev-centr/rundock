@@ -7,7 +7,7 @@
 
 * The title bar reads *Rundock* on the left. It keeps the status pill, the find field, and a square *+* button. Minimize and maximize are gone.
 * Breadcrumbs sit on their own bar. The home crumb is a home icon. Back and forward are keyboard only. They move up and down the page (home, a card, or Engine) rather than through a visit history.
-* *Connect agent* sits on the bottom bar. Settings and the light/dark switch sit at the bottom right. The theme switch is a square.
+* *Connect agent* sits on the bottom bar. The bottom right holds Update (when one is available), Archived, Settings, and the light/dark switch. Archived scrolls to that section and opens it. The theme switch is a square.
 * The status pill reads *Listening* while the engine is up and accepting servers.
 * The find field reads *Find…* and shows its shortcut as a row of key buttons. Settings lists every shortcut the same way and lets you change it. The defaults are Ctrl F to find, Alt Left to go back, and Alt Right to go forward.
 * Home cards keep a fixed width. The path is on its own selectable line. The timer and *Open* button share the line under it.

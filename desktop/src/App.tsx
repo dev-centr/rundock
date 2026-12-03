@@ -163,6 +163,12 @@ export default function App() {
       offline: "bg-status-error",
     })[conn()];
 
+  const openArchive = () => {
+    if (view().kind !== "home") goUp();
+    setShowArchived(true);
+    queueMicrotask(() => document.getElementById("archived-runs")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
   const onFilterChange = (val: string) => {
     setQuery(val);
     if (val.trim().length > 0 && view().kind !== "home") {
@@ -415,8 +421,8 @@ export default function App() {
               </section>
             </Show>
 
-            <Show when={archived().length}>
-              <section class="mt-8">
+            <Show when={archived().length || showArchived()}>
+              <section id="archived-runs" class="mt-8 scroll-mt-4">
                 <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <button
                     type="button"
@@ -446,9 +452,14 @@ export default function App() {
                   </span>
                 </div>
                 <Show when={archivedVisible()}>
-                  <div class={cardGrid}>
-                    <For each={archived()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
-                  </div>
+                  <Show
+                    when={archived().length}
+                    fallback={<p class="text-sm text-muted-foreground">No archived runs.</p>}
+                  >
+                    <div class={cardGrid}>
+                      <For each={archived()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                    </div>
+                  </Show>
                 </Show>
               </section>
             </Show>
@@ -481,6 +492,31 @@ export default function App() {
           Connect agent
         </Button>
         <div class="flex-1" />
+        <Show when={updateNotice()?.updateAvailable}>
+          <Button
+            size="sm"
+            class="h-9 shrink-0"
+            title={updateNotice()!.message}
+            disabled={updating()}
+            onClick={() => (updateNotice()!.canApply ? void installUpdate() : showError(updateNotice()!.message))}
+          >
+            {updating() ? "Installing…" : "Update"}
+          </Button>
+        </Show>
+        <Button
+          variant="quiet"
+          size="icon"
+          class="size-9 shrink-0 p-0"
+          aria-label="Archived runs"
+          title="Show archived runs"
+          onClick={openArchive}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="5" rx="1" />
+            <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+            <path d="M10 12h4" />
+          </svg>
+        </Button>
         <Button
           variant="quiet"
           size="icon"
