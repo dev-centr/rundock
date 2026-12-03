@@ -4,6 +4,7 @@
  * Pin (desktop/identity.pin.json): origin, document URL, role, colorway, tag, sha256.
  * The document is https://<domain>/.well-known/identity.json on that origin.
  * The brand page is the human door. This script fetches the JSON, not the HTML.
+ * A known pin is that document. This script does not follow includes.
  * A matching fetch refreshes the pin cache and writes src/generated/devcentr-mark.ts.
  * If the document cannot be fetched, the build uses the cache only when its sha256
  * matches the pin. A hash mismatch fails the build.
