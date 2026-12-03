@@ -8,12 +8,12 @@ export default function ThemeToggle() {
   const next = () => (theme() === "dark" ? "light" : "dark");
   const label = () => `Switch to ${next()} theme`;
   return (
-    <Tooltip>
+    <Tooltip placement="top">
       <TooltipTrigger
         as={Button}
         variant="quiet"
         size="icon"
-        class="size-10"
+        class="size-9 shrink-0 p-0"
         aria-label={label()}
         aria-pressed={theme() === "dark"}
         onClick={toggleTheme}

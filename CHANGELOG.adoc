@@ -1,6 +1,18 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.5
+
+=== Desktop chrome
+
+* The title bar no longer has minimize or maximize. It keeps the status pill, the find field, and a square *+* button.
+* Breadcrumbs sit on their own bar, with back and forward. Those move up and down the page (home, a card, or Engine) rather than through a visit history.
+* *Connect agent* sits on the bottom bar. Settings and the light/dark switch sit at the bottom right. The theme switch is a square.
+* The status pill reads *Listening* while the engine is up and accepting servers.
+* *Ctrl+F* focuses the find field. Its placeholder reads *Find… (Ctrl+F)*.
+* Home cards keep a fixed width. The path is on its own selectable line. The timer and *Open* button share the line under it.
+* A folder or worktree path is one link: the path plus an external-link icon. There is no separate *Open folder* button.
+
 == 0.1.4
 
 === Run button, installer PATH, and update check

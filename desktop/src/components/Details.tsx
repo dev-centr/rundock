@@ -41,6 +41,38 @@ import { CardIcon } from "./Icons";
 import { StatusBadge, SubsBadge } from "./Badges";
 import DevCentrModal from "./DevCentrModal";
 
+function FolderLink(props: { path: string; onOpen: (path: string) => void }) {
+  return (
+    <a
+      href="#"
+      class="break-all underline decoration-current/40 underline-offset-2"
+      title="Open folder"
+      onClick={(e) => {
+        e.preventDefault();
+        if (window.getSelection()?.toString()) return;
+        props.onOpen(props.path);
+      }}
+    >
+      {props.path}
+      <svg
+        viewBox="0 0 24 24"
+        class="ml-1 inline size-3.5 align-[-0.125em]"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M15 3h6v6" />
+        <path d="M10 14 21 3" />
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      </svg>
+      <span class="sr-only"> Open folder</span>
+    </a>
+  );
+}
+
 function Meta(props: { label: string; children: JSX.Element; mono?: boolean }) {
   return (
     <>
@@ -430,24 +462,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               </Meta>
               <Meta label="Folder" mono>
                 <Show when={c().cwd} fallback="—">
-                  <a
-                    href="#"
-                    class="break-all"
-                    title="Open folder on disk"
-                    onClick={(e) => (e.preventDefault(), void openPath(c().cwd).catch((x) => props.onError(String(x))))}
-                  >
-                    {c().cwd}
-                  </a>
-                  <div>
-                    <Button
-                      variant="link"
-                      size="xs"
-                      class="font-sans"
-                      onClick={() => void openPath(c().cwd).catch((x) => props.onError(String(x)))}
-                    >
-                      Open folder
-                    </Button>
-                  </div>
+                  <FolderLink path={c().cwd} onOpen={(p) => void openPath(p).catch((x) => props.onError(String(x)))} />
                 </Show>
               </Meta>
               <Meta label="Log file" mono>
@@ -482,24 +497,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                 </Meta>
                 <Meta label="Path" mono>
                   <Show when={wt()?.path} fallback="—">
-                    <a
-                      href="#"
-                      class="break-all"
-                      title="Open worktree folder on disk"
-                      onClick={(e) => (e.preventDefault(), void openPath(wt()!.path).catch((x) => props.onError(String(x))))}
-                    >
-                      {wt()?.path}
-                    </a>
-                    <div>
-                      <Button
-                        variant="link"
-                        size="xs"
-                        class="font-sans"
-                        onClick={() => void openPath(wt()!.path).catch((x) => props.onError(String(x)))}
-                      >
-                        Open folder
-                      </Button>
-                    </div>
+                    <FolderLink path={wt()!.path} onOpen={(p) => void openPath(p).catch((x) => props.onError(String(x)))} />
                   </Show>
                 </Meta>
                 <Meta label="Linked">{wt()?.linked ? "yes (linked worktree)" : "no (main checkout)"}</Meta>

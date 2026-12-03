@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
@@ -12,9 +12,21 @@ import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
-import WindowControls from "./components/WindowControls";
+import ActionButton from "./components/ActionButton";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" };
+
+/** Fixed columns. A growing `1fr` track shrinks every card when the next column fits. */
+const cardGrid = "grid grid-cols-[repeat(auto-fill,340px)] justify-start gap-3.5";
+
+function focusFind() {
+  const el = document.getElementById("rundock-find");
+  const input = el instanceof HTMLInputElement ? el : el?.querySelector("input");
+  if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
+}
 
 function SectionHead(props: { title: string; count: number; note?: string }) {
   return (
@@ -30,6 +42,8 @@ function SectionHead(props: { title: string; count: number; note?: string }) {
 
 export default function App() {
   const [view, setView] = createSignal<PageView>({ kind: "home" });
+  /** Child page to return to with Forward. Back goes up; this is not a visit history. */
+  const [forwardPage, setForwardPage] = createSignal<PageView | null>(null);
   const [query, setQuery] = createSignal("");
   const [showArchived, setShowArchived] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
@@ -48,6 +62,36 @@ export default function App() {
   onMount(() => {
     void startLive();
     void checkForUpdate().then(setUpdateNotice).catch(() => {});
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        focusFind();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        goUp();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        goForward();
+      }
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        goUp();
+      } else if (e.button === 4) {
+        e.preventDefault();
+        goForward();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mouseup", onMouseUp, true);
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("mouseup", onMouseUp, true);
+    });
   });
 
   const installUpdate = async () => {
@@ -80,14 +124,35 @@ export default function App() {
     return cards().find((c) => c.key === v.key) ?? null;
   });
 
-  const goHome = () => setView({ kind: "home" });
-  const selectCard = (c: Card) => setView({ kind: "card", key: c.key });
-  const openEngineStatus = () => setView({ kind: "engine" });
+  const goUp = () => {
+    const current = view();
+    if (current.kind === "home") return;
+    setForwardPage(current);
+    setView({ kind: "home" });
+  };
+  const goForward = () => {
+    const next = forwardPage();
+    if (!next || view().kind !== "home") return;
+    setForwardPage(null);
+    setView(next);
+  };
+  const openChild = (next: PageView) => {
+    setForwardPage(null);
+    setView(next);
+  };
+  const selectCard = (c: Card) => openChild({ kind: "card", key: c.key });
+  const openEngineStatus = () => openChild({ kind: "engine" });
+  const backReason = () => (view().kind === "home" ? "This is the top of the page" : undefined);
+  const forwardReason = () => {
+    if (view().kind !== "home") return "You're at the end of this page";
+    if (!forwardPage()) return "No page further in";
+    return undefined;
+  };
 
   const connLabel = () =>
     ({
       connecting: "Starting…",
-      connected: "Connected",
+      connected: "Listening",
       reconnecting: "Reconnecting…",
       offline: "Offline",
     })[conn()];
@@ -102,7 +167,7 @@ export default function App() {
   const onFilterChange = (val: string) => {
     setQuery(val);
     if (val.trim().length > 0 && view().kind !== "home") {
-      goHome();
+      goUp();
     }
   };
 
@@ -110,17 +175,77 @@ export default function App() {
     <div class="flex h-full flex-col" data-view-check-page="workspace">
       <header
         data-tauri-drag-region
-        class="flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
+        class="flex h-12 shrink-0 select-none items-center gap-2 border-b border-border-subtle bg-surface-1 px-4"
       >
-        <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-sm">
+        <div class="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
+
+        <button
+          type="button"
+          class={cn(
+            "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            view().kind === "engine"
+              ? "border-border-strong bg-surface-2 text-foreground"
+              : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
+          )}
+          aria-current={view().kind === "engine" ? "page" : undefined}
+          title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
+          onClick={openEngineStatus}
+        >
+          <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
+          {connLabel()}
+        </button>
+
+        <TextField class="w-52 max-w-[16rem] shrink select-text" value={query()} onChange={onFilterChange}>
+          <TextFieldLabel class="sr-only">Find</TextFieldLabel>
+          <TextFieldInput id="rundock-find" type="search" placeholder="Find… (Ctrl+F)" class="h-9" />
+        </TextField>
+        <ActionButton
+          size="icon"
+          class="size-9 shrink-0 p-0"
+          aria-label="Start a run"
+          reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
+          tip="Start a server, folder, GUI app, or CLI run"
+          onClick={() => setDockOpen(true)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </ActionButton>
+      </header>
+
+      <div class="flex h-11 shrink-0 items-center gap-1 border-b border-border-subtle bg-surface-0 px-3">
+        <ActionButton
+          variant="quiet"
+          size="icon"
+          class="size-8 p-0"
+          aria-label="Back"
+          reason={backReason()}
+          tip="Back"
+          onClick={goUp}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </ActionButton>
+        <ActionButton
+          variant="quiet"
+          size="icon"
+          class="size-8 p-0"
+          aria-label="Forward"
+          reason={forwardReason()}
+          tip="Forward"
+          onClick={goForward}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </ActionButton>
+        <nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 pl-1 text-sm">
           <Show
             when={view().kind !== "home"}
             fallback={<span class="font-display text-base font-semibold tracking-tight text-foreground">Rundock</span>}
           >
-            <Button variant="quiet" size="sm" class="-ml-2 h-8 px-2 font-display text-base font-semibold" onClick={goHome}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
+            <Button variant="quiet" size="sm" class="h-8 px-2 font-display text-base font-semibold" onClick={goUp}>
               Rundock
             </Button>
             <span class="text-muted-foreground/70" aria-hidden="true">
@@ -142,69 +267,7 @@ export default function App() {
             </Switch>
           </Show>
         </nav>
-
-        <div class="flex-1 self-stretch" data-tauri-drag-region />
-
-        <div class="flex items-center gap-2 pr-2">
-        <button
-          type="button"
-          class={cn(
-            "inline-flex min-h-[32px] shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            view().kind === "engine"
-              ? "border-border-strong bg-surface-2 text-foreground"
-              : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
-          )}
-          aria-current={view().kind === "engine" ? "page" : undefined}
-          title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
-          onClick={openEngineStatus}
-        >
-          <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
-          {connLabel()}
-        </button>
-
-        <TextField class="w-full max-w-[240px] select-text" value={query()} onChange={onFilterChange}>
-          <TextFieldLabel class="sr-only">Filter runs</TextFieldLabel>
-          <TextFieldInput type="search" placeholder="Filter runs…" class="h-9" />
-        </TextField>
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-9 shrink-0"
-          title="Connect a coding agent via MCP (Claude Code, Cursor, Codex, Antigravity, VS Code)"
-          onClick={() => setAgentSetupOpen(true)}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 22v-5" />
-            <path d="M9 8V2" />
-            <path d="M15 8V2" />
-            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
-          </svg>
-          Connect agent
-        </Button>
-        <Button
-          size="sm"
-          class="h-9 shrink-0"
-          aria-disabled={conn() !== "connected" ? "true" : undefined}
-          title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
-          onClick={() => conn() === "connected" && setDockOpen(true)}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Run
-        </Button>
-        <ThemeToggle />
-        </div>
-        <WindowControls />
-      </header>
+      </div>
 
       <Show when={updateNotice()?.updateAvailable}>
         <div role="status" class="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile sm:mx-6">
@@ -227,12 +290,12 @@ export default function App() {
             />
           </Match>
           <Match when={view().kind === "card" && currentCard()}>
-            <Details card={currentCard()!} onBack={goHome} onError={showError} />
+            <Details card={currentCard()!} onBack={goUp} onError={showError} />
           </Match>
           <Match when={view().kind === "card" && !currentCard()}>
             <div class="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center">
               <p>That card is gone (deleted, or the engine forgot it).</p>
-              <Button variant="outline" onClick={goHome}>
+              <Button variant="outline" onClick={goUp}>
                 Back to Rundock
               </Button>
             </div>
@@ -324,7 +387,7 @@ export default function App() {
                   </Show>
                 }
               >
-                <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                <div class={cardGrid}>
                   <For each={active()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </Show>
@@ -337,7 +400,7 @@ export default function App() {
                   count={stopped().length}
                   note="Not running. A card with no subscribed chat stays on the dock until you start or delete it."
                 />
-                <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                <div class={cardGrid}>
                   <For each={stopped()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </section>
@@ -350,7 +413,7 @@ export default function App() {
                   count={unused().length}
                   note="Every subscribed chat has disconnected. Rundock never stops these for you."
                 />
-                <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                <div class={cardGrid}>
                   <For each={unused()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </section>
@@ -387,7 +450,7 @@ export default function App() {
                   </span>
                 </div>
                 <Show when={archivedVisible()}>
-                  <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                  <div class={cardGrid}>
                     <For each={archived()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                   </div>
                 </Show>
@@ -396,6 +459,48 @@ export default function App() {
           </Match>
         </Switch>
       </main>
+
+      <footer class="flex h-12 shrink-0 items-center gap-2 border-t border-border-subtle bg-surface-1 px-4">
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-9"
+          title="Connect a coding agent via MCP (Claude Code, Cursor, Codex, Antigravity, VS Code)"
+          onClick={() => setAgentSetupOpen(true)}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 22v-5" />
+            <path d="M9 8V2" />
+            <path d="M15 8V2" />
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+          </svg>
+          Connect agent
+        </Button>
+        <div class="flex-1" />
+        <Button
+          variant="quiet"
+          size="icon"
+          class="size-9 shrink-0 p-0"
+          aria-label="Settings"
+          aria-current={view().kind === "engine" ? "page" : undefined}
+          title="Settings"
+          onClick={openEngineStatus}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </Button>
+        <ThemeToggle />
+      </footer>
 
       <DockModal
         open={dockOpen()}
@@ -414,7 +519,7 @@ export default function App() {
       <Show when={toast()}>
         <div
           role="alert"
-          class="fixed bottom-4 right-4 z-[60] max-w-md cursor-pointer whitespace-pre-wrap rounded-lg border border-status-error/40 bg-card px-4 py-3 text-sm shadow-lift"
+          class="fixed bottom-16 right-4 z-[60] max-w-md cursor-pointer whitespace-pre-wrap rounded-lg border border-status-error/40 bg-card px-4 py-3 text-sm shadow-lift"
           onClick={() => setToast(null)}
         >
           {toast()}

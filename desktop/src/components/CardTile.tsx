@@ -22,6 +22,13 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     }
   };
   const unused = () => c().section === "unused" || !!c().archived;
+  const pathLines = () => {
+    const lines: string[] = [];
+    if (c().url) lines.push(c().url);
+    if (isRun(c()) && c().command?.length) lines.push(c().command.join(" "));
+    if (c().cwd && !lines.includes(c().cwd)) lines.push(c().cwd);
+    return lines.length ? lines : ["—"];
+  };
   const elapsedLabel = () => {
     const sec = liveElapsed(c());
     if (!c().startedAt && sec <= 0 && !isLive(c()) && c().status !== "frozen") return "—";
@@ -132,16 +139,26 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
         </div>
       </Show>
 
-      <div class="mt-auto">
-        <Separator class="mb-3 bg-border-subtle" />
-        <div class="flex items-center gap-3">
+      <div class="mt-auto flex flex-col gap-2">
+        <Separator class="bg-border-subtle" />
+        <For each={pathLines()}>
+          {(line) => (
+            <div
+              class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
+              title={line}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {line}
+            </div>
+          )}
+        </For>
+        <div class="flex items-center justify-between gap-3">
           <span
-            class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={c().url || c().cwd}
-            data-view-check-ignore="text-truncation"
-            data-view-check-reason="The card footer ellipsizes long URLs and paths by design; the full value is in the title and on the details page."
+            class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground"
+            title="How long it has been running, or how long the last run lasted"
           >
-            {c().url || (isRun(c()) ? c().command?.join(" ") : c().cwd) || "—"}
+            {elapsedLabel()}
           </span>
           <Show
             when={isRun(c())}
@@ -149,13 +166,14 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               <Show
                 when={isLive(c()) && c().status !== "frozen"}
                 fallback={
-                  <ActionButton size="sm" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
+                  <ActionButton size="sm" class="shrink-0" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
                     {c().status === "frozen" ? "Resume" : "Start"}
                   </ActionButton>
                 }
               >
                 <ActionButton
                   size="sm"
+                  class="shrink-0"
                   reason={!c().url && (c().lastReason || "This card has no URL")}
                   tip={c().url ? `Open ${c().url} in your browser` : undefined}
                   onClick={() => act(() => openUrl(c().url))}
@@ -167,6 +185,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
           >
             <ActionButton
               size="sm"
+              class="shrink-0"
               variant="outline"
               reason={isLive(c()) && "This run is still going"}
               onClick={() => act(() => cardAction(c(), "rerun"))}
@@ -174,9 +193,6 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               Re-run
             </ActionButton>
           </Show>
-        </div>
-        <div class="font-mono text-xs text-muted-foreground" title="How long it has been running, or how long the last run lasted">
-          {elapsedLabel()}
         </div>
       </div>
     </CardBox>

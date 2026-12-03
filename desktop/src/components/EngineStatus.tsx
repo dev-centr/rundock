@@ -168,7 +168,7 @@ export default function EngineStatusPage(props: {
   const statusMeta = createMemo(() => {
     switch (conn()) {
       case "connected":
-        return { label: "Connected", variant: "running" as const, pulse: false };
+        return { label: "Listening", variant: "running" as const, pulse: false };
       case "connecting":
         return { label: "Starting…", variant: "push" as const, pulse: true };
       case "reconnecting":
