@@ -37,7 +37,7 @@ import { eventTick, liveElapsed, now, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
 import ContextToolbars from "./ContextToolbars";
-import { CardIcon } from "./Icons";
+import { CardIcon, DevCentrMark } from "./Icons";
 import { StatusBadge, SubsBadge } from "./Badges";
 import DevCentrModal from "./DevCentrModal";
 
@@ -247,7 +247,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         </div>
         <div class="ml-auto">
           <Button variant="outline" onClick={openDevCentr} title="Open this repository in DevCentr">
-            Open in DevCentr
+            Open in <DevCentrMark class="size-4" /> DevCentr
           </Button>
         </div>
       </header>

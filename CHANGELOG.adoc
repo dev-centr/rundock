@@ -8,6 +8,7 @@
 * The project name and *Detected* stay on the first line. The branch, and a card name such as `web`, are text on the next line.
 * The address on a home card opens in the browser. A folder path opens on disk. The card button starts, stops, or resumes the process.
 * The back arrow sits in the page, only when you have left home. There is no bar behind it.
+* *Open in DevCentr* shows the DevCentr mark in front of the name.
 
 == 0.1.5
 
