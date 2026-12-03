@@ -1,10 +1,11 @@
 /**
  * Pull one tagged resource from a publisher's identity document.
  *
- * Pin (desktop/identity.pin.json): origin, document URL, role, colorway, tag, sha256.
+ * Pin (desktop/identity.pin.json): origin, document URL, role, colorway, variant id, tag, sha256.
  * The document is https://<domain>/.well-known/identity.json on that origin.
  * The brand page is the human door. This script fetches the JSON, not the HTML.
- * A known pin is that document. This script does not follow includes.
+ * A known pin is that document. This script does not follow includes and does not read extra.
+ * It selects the slot for the role and colorway, then the variant id and tag inside that slot.
  * A matching fetch refreshes the pin cache and writes src/generated/devcentr-mark.ts.
  * If the document cannot be fetched, the build uses the cache only when its sha256
  * matches the pin. A hash mismatch fails the build.
@@ -31,7 +32,7 @@ function msg(err) {
 }
 
 const pin = JSON.parse(readFileSync(pinPath, "utf8"));
-for (const key of ["origin", "document", "role", "colorway", "tag", "sha256", "cache"]) {
+for (const key of ["origin", "document", "role", "colorway", "variant", "tag", "sha256", "cache"]) {
   if (typeof pin[key] !== "string" || pin[key] === "") {
     fail(`identity: ${pinPath} is missing ${key}`);
   }
@@ -78,34 +79,54 @@ function useCache(reason) {
   emit(bytes);
 }
 
-function colorwayOf(resource) {
-  return typeof resource.colorway === "string" && resource.colorway !== "" ? resource.colorway : "full";
+const FIXED_ROLES = ["mark", "wordmark", "lockup", "app-icon"];
+
+function colorwayOf(slot) {
+  return typeof slot.colorway === "string" && slot.colorway !== "" ? slot.colorway : "full";
+}
+
+function findSlot(list, role, colorway) {
+  return list.find((slot) => slot && slot.role === role && colorwayOf(slot) === colorway);
 }
 
 function findTag(doc) {
   if (!doc || !Array.isArray(doc.resources)) {
     fail(`identity: ${pin.document} has no resources array.`);
   }
-  const entry = doc.resources.find(
-    (item) => item && item.role === pin.role && colorwayOf(item) === pin.colorway && item.tag === pin.tag,
-  );
+  const known = doc.resources.filter((slot) => slot && FIXED_ROLES.includes(slot.role));
+  let slot = findSlot(known, pin.role, pin.colorway);
+  if (!slot && pin.colorway !== "full") slot = findSlot(known, pin.role, "full");
+  if (!slot && doc.use && FIXED_ROLES.includes(doc.use.default)) {
+    slot = findSlot(known, doc.use.default, "full") || known.find((item) => item.role === doc.use.default);
+  }
+  if (!slot) {
+    fail(`identity: ${pin.document} has no ${pin.role} ${pin.colorway} slot.`);
+  }
+  const variants = Array.isArray(slot.variants) ? slot.variants : [];
+  if (variants.length === 0) {
+    fail(`identity: ${pin.role} ${pin.colorway} has no variants.`);
+  }
+  const entry = variants.find((item) => item && item.id === pin.variant && item.tag === pin.tag);
   if (!entry) {
-    fail(`identity: ${pin.document} has no ${pin.role} ${pin.colorway} tag ${pin.tag}.`);
+    fail(`identity: ${pin.document} has no ${pin.role} ${pin.colorway} variant ${pin.variant} tag ${pin.tag}.`);
   }
   const published = String(entry.sha256 || "").toLowerCase();
   if (published !== expect) {
     fail(
-      `identity: ${pin.document} ${pin.role} ${pin.colorway} tag ${pin.tag} sha256 ${published} does not match pin ${expect}.`,
+      `identity: ${pin.document} ${pin.role} ${pin.colorway} variant ${pin.variant} tag ${pin.tag} sha256 ${published} does not match pin ${expect}.`,
     );
   }
   if (typeof entry.url !== "string" || entry.url === "") {
-    fail(`identity: ${pin.role} ${pin.colorway} tag ${pin.tag} has no url.`);
+    fail(`identity: ${pin.role} ${pin.colorway} variant ${pin.variant} tag ${pin.tag} has no url.`);
   }
   let url;
   try {
     url = new URL(entry.url);
   } catch {
     fail(`identity: resource url is not absolute: ${entry.url}`);
+  }
+  if (url.protocol !== "https:") {
+    fail(`identity: resource url ${entry.url} is not https.`);
   }
   if (url.origin !== origin) {
     fail(`identity: resource url ${entry.url} is not on ${origin}.`);
