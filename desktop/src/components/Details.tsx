@@ -258,21 +258,6 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           aria-label="Run actions"
           class="flex flex-wrap items-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile"
         >
-          <ActionButton
-            reason={
-              busyReason() ||
-              (!c().url
-                ? c().lastReason || "This card has no URL"
-                : !running()
-                  ? paused()
-                    ? "Resume the card first"
-                    : "Start the card first"
-                  : false)
-            }
-            onClick={() => run("open", () => openUrl(c().url))}
-          >
-            Open URL
-          </ActionButton>
           <Show
             when={!isRun(c())}
             fallback={

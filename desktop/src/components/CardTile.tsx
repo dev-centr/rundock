@@ -29,11 +29,17 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     if (!c().url && c().cwd && !lines.some((line) => line.text === c().cwd)) lines.push({ text: c().cwd, open: "path" });
     return lines.length ? lines : [{ text: "—" }];
   };
-  const openReason = () => {
-    if (c().url) return "";
-    const reason = c().lastReason || "";
-    if (reason.includes("not a web page")) return "This command is an HTTP server, but the port did not return a web page.";
-    return reason || "This card has no URL";
+  const primaryAction = (): "wake" | "stop" | "rerun" => {
+    if (c().status === "frozen") return "wake";
+    if (isLive(c())) return "stop";
+    if (isRun(c())) return "rerun";
+    return "wake";
+  };
+  const primaryLabel = () => {
+    if (c().status === "frozen") return "Resume";
+    if (isLive(c())) return "Stop";
+    if (isRun(c())) return "Re-run";
+    return "Start";
   };
   const elapsedLabel = () => {
     const sec = liveElapsed(c());
@@ -166,39 +172,14 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
           >
             {elapsedLabel()}
           </span>
-          <Show
-            when={isRun(c())}
-            fallback={
-              <Show
-                when={isLive(c()) && c().status !== "frozen"}
-                fallback={
-                  <ActionButton size="sm" class="shrink-0" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
-                    {c().status === "frozen" ? "Resume" : "Start"}
-                  </ActionButton>
-                }
-              >
-                <ActionButton
-                  size="sm"
-                  class="shrink-0"
-                  reason={openReason()}
-                  tip={c().url ? `Open ${c().url} in your browser` : undefined}
-                  onClick={() => act(() => openUrl(c().url))}
-                >
-                  Open
-                </ActionButton>
-              </Show>
-            }
+          <ActionButton
+            size="sm"
+            class="shrink-0"
+            variant="outline"
+            onClick={() => act(() => cardAction(c(), primaryAction()))}
           >
-            <ActionButton
-              size="sm"
-              class="shrink-0"
-              variant="outline"
-              reason={isLive(c()) && "This run is still going"}
-              onClick={() => act(() => cardAction(c(), "rerun"))}
-            >
-              Re-run
-            </ActionButton>
-          </Show>
+            {primaryLabel()}
+          </ActionButton>
         </div>
       </div>
     </CardBox>

@@ -21,11 +21,10 @@ type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engi
 /** Fixed columns. A growing `1fr` track shrinks every card when the next column fits. */
 const cardGrid = "grid grid-cols-[repeat(auto-fill,340px)] justify-start gap-3.5";
 
-function HomeIcon() {
+function BackIcon() {
   return (
     <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M3 10.5 12 3l9 7.5" />
-      <path d="M5 10v10h5v-6h4v6h5V10" />
+      <path d="M15 18l-6-6 6-6" />
     </svg>
   );
 }
@@ -236,19 +235,22 @@ export default function App() {
         </ActionButton>
       </header>
 
-      <div class="flex h-11 shrink-0 items-center gap-1 border-b border-border-subtle bg-surface-0 px-3">
-        <nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-          <Show
-            when={view().kind !== "home"}
-            fallback={
-              <span class="inline-flex size-8 items-center justify-center text-foreground" aria-current="page">
-                <HomeIcon />
-                <span class="sr-only">Home</span>
-              </span>
-            }
-          >
-            <Button variant="quiet" size="icon" class="size-8 p-0" aria-label="Home" onClick={goUp}>
-              <HomeIcon />
+      <Show when={updateNotice()?.updateAvailable}>
+        <div role="status" class="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile sm:mx-6">
+          <p class="min-w-0">{updateNotice()!.message}</p>
+          <Show when={updateNotice()!.canApply}>
+            <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
+              {updating() ? "Installing…" : "Install and restart"}
+            </Button>
+          </Show>
+        </div>
+      </Show>
+
+      <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
+        <Show when={view().kind !== "home"}>
+          <nav aria-label="Breadcrumb" class="mb-4 flex min-w-0 items-center gap-1.5 text-sm">
+            <Button variant="quiet" size="icon" class="size-8 p-0" aria-label="Back" onClick={goUp}>
+              <BackIcon />
             </Button>
             <span class="text-muted-foreground/70" aria-hidden="true">
               /
@@ -267,22 +269,8 @@ export default function App() {
                 <span class="truncate font-medium text-muted-foreground">Missing card</span>
               </Match>
             </Switch>
-          </Show>
-        </nav>
-      </div>
-
-      <Show when={updateNotice()?.updateAvailable}>
-        <div role="status" class="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile sm:mx-6">
-          <p class="min-w-0">{updateNotice()!.message}</p>
-          <Show when={updateNotice()!.canApply}>
-            <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
-              {updating() ? "Installing…" : "Install and restart"}
-            </Button>
-          </Show>
-        </div>
-      </Show>
-
-      <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
+          </nav>
+        </Show>
         <Switch>
           <Match when={view().kind === "engine"}>
             <EngineStatusPage
