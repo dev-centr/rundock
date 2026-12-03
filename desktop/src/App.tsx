@@ -19,6 +19,15 @@ type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engi
 /** Fixed columns. A growing `1fr` track shrinks every card when the next column fits. */
 const cardGrid = "grid grid-cols-[repeat(auto-fill,340px)] justify-start gap-3.5";
 
+function HomeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 10v10h5v-6h4v6h5V10" />
+    </svg>
+  );
+}
+
 function focusFind() {
   const el = document.getElementById("rundock-find");
   const input = el instanceof HTMLInputElement ? el : el?.querySelector("input");
@@ -177,7 +186,11 @@ export default function App() {
         data-tauri-drag-region
         class="flex h-12 shrink-0 select-none items-center gap-2 border-b border-border-subtle bg-surface-1 px-4"
       >
-        <div class="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
+        <div class="flex min-w-0 flex-1 items-center self-stretch" data-tauri-drag-region>
+          <span class="font-display text-base font-semibold tracking-tight text-foreground" data-tauri-drag-region>
+            Rundock
+          </span>
+        </div>
 
         <button
           type="button"
@@ -243,10 +256,15 @@ export default function App() {
         <nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 pl-1 text-sm">
           <Show
             when={view().kind !== "home"}
-            fallback={<span class="font-display text-base font-semibold tracking-tight text-foreground">Rundock</span>}
+            fallback={
+              <span class="inline-flex size-8 items-center justify-center text-foreground" aria-current="page">
+                <HomeIcon />
+                <span class="sr-only">Home</span>
+              </span>
+            }
           >
-            <Button variant="quiet" size="sm" class="h-8 px-2 font-display text-base font-semibold" onClick={goUp}>
-              Rundock
+            <Button variant="quiet" size="icon" class="size-8 p-0" aria-label="Home" onClick={goUp}>
+              <HomeIcon />
             </Button>
             <span class="text-muted-foreground/70" aria-hidden="true">
               /
