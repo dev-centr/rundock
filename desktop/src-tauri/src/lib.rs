@@ -432,6 +432,7 @@ pub fn run() {
         .setup(move |app| {
             engine::start_event_relay(app.handle().clone());
             widget::start_wake_listener(app.handle().clone(), wake_handle);
+            widget::ensure_autostart_default();
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Rundock");
                 if background {
@@ -471,6 +472,7 @@ pub fn run() {
             widget::notify_service,
             widget::autostart_status,
             widget::set_autostart,
+            widget::surface_notice,
             widget::quit_app,
             update::update_check,
             update::update_apply,

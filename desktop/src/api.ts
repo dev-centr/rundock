@@ -339,6 +339,7 @@ export const startedInBackground = () => invoke<boolean>("started_in_background"
 export const isFullscreenActive = () => invoke<boolean>("is_fullscreen_active");
 export const setWidgetPresence = (visible: boolean, skipTaskbar: boolean, activate = false) =>
   invoke<PresenceResult>("set_widget_presence", { visible, skipTaskbar, activate });
+export const surfaceNotice = () => invoke<PresenceResult>("surface_notice");
 export const notifyService = (title: string, body: string) =>
   invoke<boolean>("notify_service", { title, body });
 export const autostartStatus = () => invoke<boolean>("autostart_status");

@@ -16,6 +16,7 @@ import {
   notifyService,
   setWidgetPresence,
   startedInBackground,
+  surfaceNotice,
 } from "./api";
 
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
@@ -42,8 +43,21 @@ const [now, setNow] = createSignal(Date.now());
 const [eventTick, setEventTick] = createSignal(0);
 const [autoHideWhenEmpty, setAutoHideSignal] = createSignal<boolean>(readAutoHide());
 const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
+const [noticeGlow, setNoticeGlow] = createSignal(false);
 
-export { cards, discovery, fetchedAt, conn, engine, lastError, now, eventTick, autoHideWhenEmpty, windowVisible };
+export {
+  cards,
+  discovery,
+  fetchedAt,
+  conn,
+  engine,
+  lastError,
+  now,
+  eventTick,
+  autoHideWhenEmpty,
+  windowVisible,
+  noticeGlow,
+};
 
 export const pendingDiscoveries = (): PendingDiscovery[] => discovery()?.pending ?? [];
 
@@ -76,6 +90,46 @@ let deferredToast: { title: string; body: string } | null = null;
 let bgMode = false;
 let initialPresenceSynced = false;
 let lastPresenceKey = "";
+let lastSurface = 0;
+let lastPulse = 0;
+let glowTimer: number | undefined;
+const seenNotices = new Set<string>();
+let noticesSeeded = false;
+
+function pulseNotice() {
+  const t = Date.now();
+  if (t - lastPulse < 2000 && noticeGlow()) return;
+  lastPulse = t;
+  setNoticeGlow(false);
+  requestAnimationFrame(() => setNoticeGlow(true));
+  window.clearTimeout(glowTimer);
+  glowTimer = window.setTimeout(() => setNoticeGlow(false), 9000);
+}
+
+function noticeIds(): string[] {
+  const ids: string[] = [];
+  for (const c of cards()) {
+    if (c.archived) continue;
+    if (isLive(c) || c.status === "frozen") ids.push(`card:${c.key}`);
+  }
+  for (const p of pendingDiscoveries()) ids.push(`pending:${p.id}`);
+  return ids;
+}
+
+/** A server that was not in the last snapshot. The first snapshot only counts when Rundock started hidden. */
+function noteNoticedServers() {
+  const ids = noticeIds();
+  if (!noticesSeeded) {
+    noticesSeeded = true;
+    for (const id of ids) seenNotices.add(id);
+    if (bgMode && ids.length > 0) void surfaceForNotice();
+    return;
+  }
+  const fresh = ids.some((id) => !seenNotices.has(id));
+  seenNotices.clear();
+  for (const id of ids) seenNotices.add(id);
+  if (fresh) void surfaceForNotice();
+}
 
 async function applyPresence(visible: boolean, skipTaskbar: boolean, activate = false) {
   const key = `${visible ? 1 : 0}:${skipTaskbar ? 1 : 0}`;
@@ -87,21 +141,33 @@ async function applyPresence(visible: boolean, skipTaskbar: boolean, activate = 
 }
 
 async function revealPolite(toast?: { title: string; body: string }) {
+  await surfaceForNotice(toast);
+}
+
+/** Bring the window forward and play the slow glow. Fullscreen apps wait. */
+async function surfaceForNotice(toast?: { title: string; body: string }) {
+  const t = Date.now();
+  const raise = t - lastSurface > 2000;
+  if (raise) lastSurface = t;
   try {
-    const fs = await isFullscreenActive();
-    if (fs) {
-      deferredReveal = true;
-      if (toast) deferredToast = toast;
-      return;
+    if (raise) {
+      const fs = await isFullscreenActive();
+      if (fs) {
+        deferredReveal = true;
+        if (toast) deferredToast = toast;
+        return;
+      }
+      const res = await surfaceNotice();
+      if (res.deferredFullscreen) {
+        deferredReveal = true;
+        if (toast) deferredToast = toast;
+        return;
+      }
+      setWindowVisible(true);
+      deferredReveal = false;
+      lastPresenceKey = "1:0";
     }
-    const res = await setWidgetPresence(true, false, false);
-    if (res.deferredFullscreen) {
-      deferredReveal = true;
-      if (toast) deferredToast = toast;
-      return;
-    }
-    setWindowVisible(true);
-    deferredReveal = false;
+    pulseNotice();
     if (toast) {
       deferredToast = null;
       await notifyService(toast.title, toast.body).catch(() => {});
@@ -117,11 +183,9 @@ async function syncIdlePresence() {
   const hasPending = pendingDiscoveries().length > 0;
   try {
     if (hasLive || hasPending) {
-      if (!windowVisible() || !initialPresenceSynced) {
-        await revealPolite();
-      } else {
-        await applyPresence(true, false, false);
-      }
+      // Stay hidden until a newly noticed server asks to surface. A live card
+      // alone must not pull the window back every refresh.
+      if (windowVisible()) await applyPresence(true, false, false);
     } else if (autoHideWhenEmpty()) {
       // Nothing active: drop from taskbar when idle/backgrounded; if launched explicitly
       // by the user on a visible desktop, only hide from taskbar once closed or started with --background.
@@ -164,6 +228,7 @@ export async function refresh(): Promise<void> {
     setFetchedAt(Date.now());
     setConn("connected");
     setLastError(null);
+    noteNoticedServers();
     if (d && d.initialScanDone === false) {
       queueRefresh(400);
     }
@@ -255,14 +320,14 @@ export async function startLive(): Promise<void> {
       const exe = String(p.data?.exeName || "Local service");
       const port = p.data?.port ? `:${p.data.port}` : "";
       const cwd = String(p.data?.cwd || "");
-      void revealPolite({
+      void surfaceForNotice({
         title: `New service detected (${exe}${port})`,
         body: cwd ? `Choose whether to include or exclude ${cwd} in Rundock.` : "Open Rundock to include or exclude this folder.",
       });
     } else if (p.type === "card.discovered") {
       const exe = String(p.data?.exe || "service");
       const port = p.data?.port ? ` on port ${p.data.port}` : "";
-      void revealPolite({
+      void surfaceForNotice({
         title: "Service auto-detected",
         body: `Rundock attached to ${exe}${port} (${p.cardId || "server"}).`,
       });
@@ -272,7 +337,7 @@ export async function startLive(): Promise<void> {
         const proj = String(p.data?.project || p.cardId || "Service");
         const name = p.data?.name && p.data.name !== proj ? ` / ${p.data.name}` : "";
         const url = p.data?.url ? ` · ${p.data.url}` : "";
-        void revealPolite({
+        void surfaceForNotice({
           title: "Service docked",
           body: `${proj}${name}${url}`,
         });

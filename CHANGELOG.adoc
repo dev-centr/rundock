@@ -3,6 +3,11 @@
 
 == Unreleased
 
+=== Sign-in start and notice glow
+
+* Rundock starts when you sign in to Windows. That setting stays on until you turn it off.
+* When a server is noticed, the window comes forward and a slow glow runs around the frame. A fullscreen app still waits.
+
 === Home card title and links
 
 * The project name and *Detected* stay on the first line. The branch, and a card name such as `web`, are text on the next line.

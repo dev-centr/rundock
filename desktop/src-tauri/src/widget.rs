@@ -4,7 +4,7 @@
 //! - Delivers native Windows toast notifications (registering AUMID in HKCU).
 //! - Single-instance wake-up via a named Win32 event so re-launching Rundock
 //!   brings back the hidden persistent window instead of spawning a duplicate.
-//! - Optional Windows sign-in autostart (`HKCU\...\Run` with `--background`).
+//! - Windows sign-in autostart (`HKCU\...\Run` with `--background`), on until turned off.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,6 +20,11 @@ pub fn allow_exit() -> bool {
 
 pub fn set_started_in_background(v: bool) {
     STARTED_IN_BACKGROUND.store(v, Ordering::SeqCst);
+}
+
+/// Missing preference means on. Only an explicit 0 turns sign-in start off.
+pub fn start_with_windows_from_pref(stored: Option<u32>) -> bool {
+    !matches!(stored, Some(0))
 }
 
 #[tauri::command]
@@ -82,6 +87,40 @@ mod win {
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    const FLASHW_ALL: u32 = 0x0000_0003;
+    const FLASHW_TIMERNOFG: u32 = 0x0000_000C;
+
+    #[repr(C)]
+    struct FlashWinfo {
+        cb_size: u32,
+        hwnd: isize,
+        dw_flags: u32,
+        u_count: u32,
+        dw_timeout: u32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FlashWindowEx(pfwi: *mut FlashWinfo) -> i32;
+    }
+
+    /// Slow taskbar flash until the window is in front. The in-app glow is separate.
+    pub fn flash_slow(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        let mut info = FlashWinfo {
+            cb_size: std::mem::size_of::<FlashWinfo>() as u32,
+            hwnd,
+            dw_flags: FLASHW_ALL | FLASHW_TIMERNOFG,
+            u_count: 4,
+            dw_timeout: 1400,
+        };
+        unsafe {
+            FlashWindowEx(&mut info);
+        }
     }
 
     pub fn is_fullscreen_active() -> bool {
@@ -184,28 +223,54 @@ mod win {
 
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const RUN_VALUE: &str = "Rundock";
+    const PREF_KEY: &str = "Software\\DevCentr\\Rundock";
+    const PREF_VALUE: &str = "StartWithWindows";
 
-    pub fn autostart_status() -> bool {
+    fn read_pref() -> Option<u32> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        hkcu.open_subkey(RUN_KEY)
+        hkcu.open_subkey(PREF_KEY)
             .ok()
-            .and_then(|k| k.get_value::<String, _>(RUN_VALUE).ok())
-            .map(|v| !v.trim().is_empty())
-            .unwrap_or(false)
+            .and_then(|k| k.get_value::<u32, _>(PREF_VALUE).ok())
     }
 
-    pub fn set_autostart(enabled: bool) -> Result<bool, String> {
+    fn write_pref(enabled: bool) -> Result<(), String> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu.create_subkey(PREF_KEY).map_err(|e| e.to_string())?;
+        key.set_value(PREF_VALUE, &if enabled { 1u32 } else { 0u32 })
+            .map_err(|e| e.to_string())
+    }
+
+    fn apply_run_key(enabled: bool) -> Result<(), String> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _) = hkcu.create_subkey(RUN_KEY).map_err(|e| e.to_string())?;
         if enabled {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let val = format!("\"{}\" --background", exe.display());
             key.set_value(RUN_VALUE, &val).map_err(|e| e.to_string())?;
-            Ok(true)
         } else {
             let _ = key.delete_value(RUN_VALUE);
-            Ok(false)
         }
+        Ok(())
+    }
+
+    pub fn autostart_status() -> bool {
+        super::start_with_windows_from_pref(read_pref())
+    }
+
+    pub fn set_autostart(enabled: bool) -> Result<bool, String> {
+        write_pref(enabled)?;
+        apply_run_key(enabled)?;
+        Ok(enabled)
+    }
+
+    /// First launch, and every launch until the user turns it off, registers sign-in start.
+    pub fn ensure_autostart_default() {
+        let stored = read_pref();
+        let enabled = super::start_with_windows_from_pref(stored);
+        if stored.is_none() {
+            let _ = write_pref(true);
+        }
+        let _ = apply_run_key(enabled);
     }
 }
 
@@ -230,6 +295,8 @@ mod win {
     pub fn set_autostart(_enabled: bool) -> Result<bool, String> {
         Ok(false)
     }
+    pub fn ensure_autostart_default() {}
+    pub fn flash_slow(_hwnd: isize) {}
 }
 
 pub fn acquire_single_instance(background: bool) -> Option<isize> {
@@ -259,6 +326,53 @@ pub fn reveal_and_focus(app: &AppHandle) {
         let _ = w.set_focus();
         let _ = app.emit("rundock://revealed", serde_json::json!({ "activated": true }));
     }
+}
+
+/// Bring the window forward. A brief always-on-top raises it when Windows
+/// would otherwise ignore a background focus request. Fullscreen apps wait.
+fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
+    if win::is_fullscreen_active() {
+        return Ok(PresenceResult {
+            visible: false,
+            skip_taskbar: true,
+            deferred_fullscreen: true,
+        });
+    }
+    let Some(w) = app.get_webview_window("main") else {
+        return Err("main window not found".into());
+    };
+    let _ = w.set_skip_taskbar(false);
+    let _ = w.set_always_on_top(true);
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        win::flash_slow(hwnd.0 as isize);
+    }
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Some(w) = app2.get_webview_window("main") {
+            let _ = w.set_always_on_top(false);
+        }
+    });
+    let _ = app.emit("rundock://revealed", serde_json::json!({ "activated": true, "notice": true }));
+    Ok(PresenceResult {
+        visible: true,
+        skip_taskbar: false,
+        deferred_fullscreen: false,
+    })
+}
+
+/// Show the window in front and flash it slowly. Used when a server is noticed.
+#[tauri::command]
+pub fn surface_notice(app: AppHandle) -> Result<PresenceResult, String> {
+    raise_main(&app)
+}
+
+pub fn ensure_autostart_default() {
+    win::ensure_autostart_default();
 }
 
 pub fn hide_to_background(app: &AppHandle) {
@@ -345,6 +459,18 @@ pub fn autostart_status() -> bool {
 #[tauri::command]
 pub fn set_autostart(enabled: bool) -> Result<bool, String> {
     win::set_autostart(enabled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_with_windows_from_pref;
+
+    #[test]
+    fn sign_in_start_is_on_until_turned_off() {
+        assert!(start_with_windows_from_pref(None));
+        assert!(start_with_windows_from_pref(Some(1)));
+        assert!(!start_with_windows_from_pref(Some(0)));
+    }
 }
 
 /// Explicit quit from the Engine Status page (normal window close hides instead).

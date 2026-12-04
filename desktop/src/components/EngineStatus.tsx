@@ -68,7 +68,7 @@ export default function EngineStatusPage(props: {
   const [info, setInfo] = createSignal<EngineInfo | null>(engine()?.info ?? null);
   const [busy, setBusy] = createSignal(false);
   const [copied, setCopied] = createSignal<string | null>(null);
-  const [autostart, setAutostartSignal] = createSignal(false);
+  const [autostart, setAutostartSignal] = createSignal(true);
   const [updateInfo, setUpdateInfo] = createSignal<UpdateStatus | null>(null);
   const [updateBusy, setUpdateBusy] = createSignal(false);
 
@@ -510,13 +510,13 @@ export default function EngineStatusPage(props: {
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
             <p class="text-sm text-muted-foreground">
-              Rundock behaves like a persistent desktop widget without a system tray icon. Closing the window hides it in the background; it reappears politely with a notification when a service is docked or detected (never over fullscreen apps).
+              Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. When a server is noticed, the window comes forward and glows. It waits while another app is fullscreen.
             </p>
             <div class="flex flex-col gap-2.5">
               <Checkbox
                 checked={autostart()}
                 onChange={(v) => void toggleAutostart(v)}
-                label="Start in background when I sign in to Windows"
+                label="Start when I sign in to Windows"
               />
               <Checkbox
                 checked={autoHideWhenEmpty()}

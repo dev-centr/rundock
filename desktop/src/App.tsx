@@ -3,7 +3,7 @@ import { Button } from "~/components/ui/button";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
 import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, isDockLive } from "./api";
-import { bootScanning, cards, conn, connect, engine, lastError, refresh, startLive } from "./store";
+import { bootScanning, cards, conn, connect, engine, lastError, noticeGlow, refresh, startLive } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
 import DiscoveryDialog from "./components/DiscoveryDialog";
@@ -176,7 +176,7 @@ export default function App() {
   };
 
   return (
-    <div class="flex h-full flex-col" data-view-check-page="workspace">
+    <div class={cn("flex h-full flex-col", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
         data-tauri-drag-region
         class="flex h-12 shrink-0 select-none items-center gap-2 border-b border-border-subtle bg-surface-1 px-4"

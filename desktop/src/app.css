@@ -153,6 +153,36 @@
     color: hsl(var(--link-hover));
   }
 
+  /* Slow copper glow when a server is noticed. Inset so the frameless window still shows it. */
+  .notice-glow {
+    position: relative;
+  }
+  .notice-glow::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    animation: rundock-notice-glow 2.8s ease-in-out 3;
+  }
+  @keyframes rundock-notice-glow {
+    0%,
+    100% {
+      box-shadow: inset 0 0 0 0 hsl(var(--copper) / 0);
+    }
+    45% {
+      box-shadow:
+        inset 0 0 0 4px hsl(var(--copper) / 0.9),
+        inset 0 0 42px hsl(var(--copper) / 0.38);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .notice-glow::after {
+      animation: none;
+      box-shadow: inset 0 0 0 3px hsl(var(--copper) / 0.85);
+    }
+  }
+
   /* Muted, unavailable controls stay focusable (aria-disabled) but look inert. */
   [aria-disabled="true"] {
     cursor: not-allowed;
