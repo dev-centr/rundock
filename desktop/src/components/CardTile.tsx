@@ -23,23 +23,17 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
   };
   const unused = () => c().section === "unused" || !!c().archived;
   const pathLines = () => {
-    const lines: { text: string; open?: "url" | "path" }[] = [];
-    if (c().url) lines.push({ text: c().url, open: "url" });
+    const lines: { text: string; open?: "path" }[] = [];
+    if (c().url) lines.push({ text: c().url });
     if (isRun(c()) && c().command?.length) lines.push({ text: c().command.join(" ") });
     if (!c().url && c().cwd && !lines.some((line) => line.text === c().cwd)) lines.push({ text: c().cwd, open: "path" });
     return lines.length ? lines : [{ text: "—" }];
   };
-  const primaryAction = (): "wake" | "stop" | "rerun" => {
-    if (c().status === "frozen") return "wake";
-    if (isLive(c())) return "stop";
-    if (isRun(c())) return "rerun";
-    return "wake";
-  };
-  const primaryLabel = () => {
-    if (c().status === "frozen") return "Resume";
-    if (isLive(c())) return "Stop";
-    if (isRun(c())) return "Re-run";
-    return "Start";
+  const openReason = () => {
+    if (c().url) return "";
+    const reason = c().lastReason || "";
+    if (reason.includes("not a web page")) return "This command is an HTTP server, but the port did not return a web page.";
+    return reason || "This card has no URL";
   };
   const elapsedLabel = () => {
     const sec = liveElapsed(c());
@@ -140,24 +134,28 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
         <For each={pathLines()}>
           {(line) => (
             <Show
-              when={line.open}
+              when={line.open === "path"}
               fallback={
-                <div class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground" title={line.text}>
+                <div
+                  class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
+                  title={line.text}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {line.text}
                 </div>
               }
             >
               <a
-                href={line.open === "url" ? line.text : "#"}
+                href="#"
                 class="cursor-pointer break-all font-mono text-xs leading-relaxed text-link underline decoration-current/40 underline-offset-2 hover:text-link-hover"
-                title={line.open === "url" ? `Open ${line.text}` : `Open ${line.text} on disk`}
+                title={`Open ${line.text} on disk`}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   if (window.getSelection()?.toString()) return;
-                  if (line.open === "url") void act(() => openUrl(line.text));
-                  else void act(() => openPath(line.text));
+                  void act(() => openPath(line.text));
                 }}
               >
                 {line.text}
@@ -172,14 +170,39 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
           >
             {elapsedLabel()}
           </span>
-          <ActionButton
-            size="sm"
-            class="shrink-0"
-            variant="outline"
-            onClick={() => act(() => cardAction(c(), primaryAction()))}
+          <Show
+            when={isRun(c())}
+            fallback={
+              <Show
+                when={isLive(c()) && c().status !== "frozen"}
+                fallback={
+                  <ActionButton size="sm" class="shrink-0" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
+                    {c().status === "frozen" ? "Resume" : "Start"}
+                  </ActionButton>
+                }
+              >
+                <ActionButton
+                  size="sm"
+                  class="shrink-0"
+                  reason={openReason()}
+                  tip={c().url ? `Open ${c().url} in your browser` : undefined}
+                  onClick={() => act(() => openUrl(c().url))}
+                >
+                  Open
+                </ActionButton>
+              </Show>
+            }
           >
-            {primaryLabel()}
-          </ActionButton>
+            <ActionButton
+              size="sm"
+              class="shrink-0"
+              variant="outline"
+              reason={isLive(c()) && "This run is still going"}
+              onClick={() => act(() => cardAction(c(), "rerun"))}
+            >
+              Re-run
+            </ActionButton>
+          </Show>
         </div>
       </div>
     </CardBox>
