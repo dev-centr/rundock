@@ -25,6 +25,9 @@
 !profiles/**
 !desktop/
 !desktop/**
+!theme-engine/
+!theme-engine/**
+theme-engine/node_modules/
 desktop/node_modules/
 desktop/dist/
 desktop/src-tauri/target/

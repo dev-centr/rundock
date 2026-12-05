@@ -5,9 +5,12 @@
 
 === Theme presets and a theme builder
 
-* A theme is a named file with a light half and a dark half. *OLED* is black and white, close to the shadcn default, with a white complement. *Dusk* is the warm parchment and walnut pair.
-* The Themes page picks a theme and changes its primary color. An editor builds a new theme from one color or two, using common palette patterns, then saves it on this computer.
-* Export writes a `.json5` file. Publish posts that file to the Rundock GitHub discussions.
+* Light and dark are chosen separately. A theme file is one scheme, so a light theme can be paired with any dark theme.
+* *Leather* is the warm parchment and walnut look, as a light theme and a dark theme. Each one takes a ground color and an accent, and changing those colors re-derives that theme.
+* *Paper* is white. *OLED* is true black. *Day* and *Dusk* are near-neutral, and Dusk is not brown. Those four are fixed palettes, so they have no color inputs.
+* The editor builds a light theme and a dark theme from one color or two. Save both, or save one.
+* `@devcentr/theme-engine` holds the theme file, the palette recipes, and converters to CSS, SCSS, XAML, dui `ThemeColors`, Android colors, SwiftUI, and W3C design tokens.
+* Export writes a `.json5` file, or one of those converted stylesheets. Publish posts one scheme to the Rundock GitHub discussions.
 
 === Sign-in start and notice glow
 

@@ -54,8 +54,18 @@ fn find_gh() -> Option<PathBuf> {
 }
 
 fn safe_file_name(name: &str) -> String {
-    let stem = name.trim();
-    let stem = stem.strip_suffix(".json5").or_else(|| stem.strip_suffix(".json")).unwrap_or(stem);
+    let raw = name.trim();
+    let known = ["json5", "json", "css", "scss", "xaml", "xml", "swift", "d"];
+    let mut ext = "json5";
+    let mut stem = raw;
+    for candidate in known {
+        let suffix = format!(".{candidate}");
+        if let Some(prefix) = raw.strip_suffix(&suffix) {
+            ext = candidate;
+            stem = prefix;
+            break;
+        }
+    }
     let mut out = String::new();
     for c in stem.chars() {
         if c.is_alphanumeric() || c == '-' || c == '_' {
@@ -75,7 +85,7 @@ fn safe_file_name(name: &str) -> String {
     if base.is_empty() {
         base = "rundock-theme".into();
     }
-    format!("{base}.json5")
+    format!("{base}.{ext}")
 }
 
 fn parent_dialog(app: &tauri::AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
@@ -107,6 +117,7 @@ pub async fn save_theme_file(app: tauri::AppHandle, suggested_name: String, cont
         let picked = parent_dialog(&app)
             .set_title("Export theme")
             .add_filter("Rundock theme", &["json5", "json"])
+            .add_filter("Stylesheet", &["css", "scss", "xaml", "xml", "swift", "d"])
             .set_file_name(&suggested)
             .blocking_save_file();
         let Some(file) = picked else {
@@ -272,5 +283,7 @@ mod tests {
         assert_eq!(safe_file_name("OLED"), "OLED.json5");
         assert_eq!(safe_file_name("My theme"), "My-theme.json5");
         assert_eq!(safe_file_name("../../nope"), "nope.json5");
+        assert_eq!(safe_file_name("Leather.css"), "Leather.css");
+        assert_eq!(safe_file_name("Leather.xaml"), "Leather.xaml");
     }
 }

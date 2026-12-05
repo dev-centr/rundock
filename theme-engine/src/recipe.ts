@@ -9,7 +9,7 @@ import {
   parseHsl,
   wrapHue,
 } from "./color";
-import type { ThemeMode, ThemeTokens } from "./theme-packs";
+import type { ThemeMode, ThemeTokens } from "./tokens";
 
 export type SoloPattern = "neutral" | "tinted" | "monochrome" | "analogous" | "complementary" | "split" | "triadic";
 export type DuoPattern = "ground-accent" | "split-roles" | "trade" | "duotone";
@@ -326,6 +326,20 @@ export function generateDuo(pattern: DuoPattern, groundHex: string, accentHex: s
     light: buildTokens("light", duoRoles(pattern, a, b, "light")),
     dark: buildTokens("dark", duoRoles(pattern, a, b, "dark")),
   };
+}
+
+/** Paint one scheme from a pattern and its input colors. Solo patterns use the first color. Duo patterns use two. */
+export function paintScheme(scheme: ThemeMode, pattern: SoloPattern | DuoPattern, colors: string[]): ThemeTokens | null {
+  if ((SOLO_PATTERNS as { id: string }[]).some((item) => item.id === pattern)) {
+    const both = colors[0] ? generateSolo(pattern as SoloPattern, colors[0]) : null;
+    return both ? both[scheme] : null;
+  }
+  const both = colors[0] && colors[1] ? generateDuo(pattern as DuoPattern, colors[0], colors[1]) : null;
+  return both ? both[scheme] : null;
+}
+
+export function patternInputCount(pattern: SoloPattern | DuoPattern): 1 | 2 {
+  return (DUO_PATTERNS as { id: string }[]).some((item) => item.id === pattern) ? 2 : 1;
 }
 
 /** Recolor the accent of an existing theme. Surfaces stay. Lightness moves until the button text clears 4.5:1. */

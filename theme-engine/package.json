@@ -1,0 +1,12 @@
+{
+  "name": "@devcentr/theme-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Theme documents, palette recipes, and converters to CSS, XAML, dui, and other styling languages.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts"
+}

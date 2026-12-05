@@ -1,5 +1,14 @@
-import { parseHex } from "./color";
-import { activeThemeId, clearPrimary, selectTheme, setPrimary, theme, themePacks } from "./theme";
+import { parseHex } from "@devcentr/theme-engine";
+import {
+  clearThemeColors,
+  darkThemeId,
+  lightThemeId,
+  selectTheme,
+  setThemeColors,
+  theme,
+  themeEntries,
+  themeInputColors,
+} from "./theme";
 
 interface WebMcpTool {
   name: string;
@@ -15,36 +24,58 @@ export function registerThemeTools() {
 
   mc.registerTool({
     name: "list_themes",
-    description: "List Rundock theme names and which theme and light or dark half are active.",
+    description: "List Rundock themes. Light and dark are selected separately.",
     inputSchema: { type: "object", properties: {} },
     execute: () =>
       JSON.stringify({
-        active: activeThemeId(),
+        lightId: lightThemeId(),
+        darkId: darkThemeId(),
         mode: theme(),
-        themes: themePacks().map((pack) => ({ id: pack.id, name: pack.name, builtin: pack.builtin })),
+        themes: themeEntries().map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          scheme: entry.scheme,
+          builtin: entry.builtin,
+          inputs: entry.inputs,
+        })),
       }),
   });
 
   mc.registerTool({
     name: "apply_theme",
-    description: "Switch the Rundock desktop to a saved theme by id.",
+    description: "Select a theme for the slot that matches its scheme. A light theme sets the light slot. A dark theme sets the dark slot.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-    execute: ({ id }) => JSON.stringify({ ok: selectTheme(String(id ?? "")), active: activeThemeId() }),
+    execute: ({ id }) =>
+      JSON.stringify({
+        ok: selectTheme(String(id ?? "")),
+        lightId: lightThemeId(),
+        darkId: darkThemeId(),
+      }),
   });
 
   mc.registerTool({
-    name: "set_theme_primary",
-    description: "Set the active theme's primary color from a hex value. Pass an empty hex to restore the theme's own primary.",
-    inputSchema: { type: "object", properties: { hex: { type: "string" } }, required: ["hex"] },
-    execute: ({ hex }) => {
-      const value = String(hex ?? "").trim();
-      if (!value) {
-        clearPrimary();
-        return JSON.stringify({ ok: true, primary: null });
+    name: "set_theme_inputs",
+    description: "Set the input colors of a theme that derives its palette. Pass one hex color, or two, matching that theme. Pass an empty list to restore the theme's own colors. A fixed theme has no inputs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        colors: { type: "array", items: { type: "string" } },
+      },
+      required: ["id", "colors"],
+    },
+    execute: ({ id, colors }) => {
+      const themeId = String(id ?? "");
+      const list = Array.isArray(colors) ? colors.map((color) => String(color)) : [];
+      if (!list.length || list.every((color) => !color.trim())) {
+        clearThemeColors(themeId);
+        return JSON.stringify({ ok: true, colors: themeInputColors(themeId) });
       }
-      if (!parseHex(value)) return JSON.stringify({ ok: false, error: "Pass a hex color such as #336699." });
-      setPrimary(value);
-      return JSON.stringify({ ok: true, primary: value });
+      if (list.some((color) => !parseHex(color))) {
+        return JSON.stringify({ ok: false, error: "Pass hex colors such as #336699." });
+      }
+      const ok = setThemeColors(themeId, list);
+      return JSON.stringify({ ok, colors: themeInputColors(themeId) });
     },
   });
 }

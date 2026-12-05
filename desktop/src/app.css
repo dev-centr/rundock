@@ -3,10 +3,11 @@
 @tailwind utilities;
 
 /*
- * Dusk, the default theme. Other themes override these variables at runtime
- * (see src/lib/theme.ts). Light and dark travel together as one named theme.
+ * Leather, the fallback paint. Other themes override these variables at runtime
+ * (see src/lib/theme.ts). Light and dark are chosen separately.
  * Light: parchment and limestone surfaces, walnut ink, a copper accent.
  * Dark: walnut-charcoal surfaces, warm bone text, the same copper, brighter.
+ * Dusk is a different theme: a near-neutral charcoal, not this brown.
  * Status hues are named for materials so they never read as brand color:
  * verdigris (running), lapis (paused), stone (stopped), saffron (push waiting
  * and starting), brick (failed). Every text token passes WCAG AA (4.5:1) on

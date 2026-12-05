@@ -3,16 +3,20 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { openUrl, publishThemeDiscussion, saveThemeFile } from "../api";
-import { hslToHex, parseHex } from "../lib/color";
 import {
   DUO_PATTERNS,
   SOLO_PATTERNS,
+  hslToHex,
+  parseHex,
+  previewVars,
+  serializeTheme,
   type DuoPattern,
   type SoloPattern,
+  type ThemeDocument,
+  type ThemeTokens,
   generateDuo,
   generateSolo,
-} from "../lib/theme-generate";
-import { type ThemeFile, type ThemeTokens, previewVars, serializeTheme } from "../lib/theme-packs";
+} from "@devcentr/theme-engine";
 import { discussionBody, saveCustomTheme } from "../lib/theme";
 import { cn } from "~/lib/utils";
 
@@ -94,19 +98,29 @@ export default function ThemeEditor(props: {
     return suggestions().find((item) => item.id === id) ?? suggestions()[0] ?? null;
   };
 
-  const file = (): ThemeFile | null => {
+  const docs = (): { light: ThemeDocument; dark: ThemeDocument } | null => {
     const pick = selected();
     const themeName = name().trim();
     if (!pick || !themeName) return null;
-    return { rundockTheme: 1, name: themeName, modes: pick.modes };
+    const pattern = duo() ? duoPattern() : soloPattern();
+    const colors = (duo() ? [ground(), accent()] : [base()]).map((color) => hslToHex(parseHex(color)!));
+    const make = (scheme: "light" | "dark"): ThemeDocument => ({
+      themeEngine: 1,
+      name: themeName,
+      scheme,
+      recipe: { pattern, colors },
+      authoredColors: colors,
+      tokens: pick.modes[scheme],
+    });
+    return { light: make("light"), dark: make("dark") };
   };
 
-  const requireFile = (): ThemeFile | null => {
+  const requireDocs = () => {
     if (!name().trim()) {
       setNotice("Name the theme first.");
       return null;
     }
-    const next = file();
+    const next = docs();
     if (!next) {
       setNotice("Enter a color first.");
       return null;
@@ -115,21 +129,23 @@ export default function ThemeEditor(props: {
     return next;
   };
 
-  const onSave = () => {
-    const next = requireFile();
+  const onSave = (which: "light" | "dark" | "both") => {
+    const next = requireDocs();
     if (!next) return;
-    saveCustomTheme(next);
-    setNotice(`Saved ${next.name}.`);
+    if (which !== "dark") saveCustomTheme(next.light);
+    if (which !== "light") saveCustomTheme(next.dark);
+    setNotice(which === "both" ? `Saved ${name().trim()}.` : `Saved the ${which} theme.`);
     props.onOpenChange(false);
   };
 
-  const onExport = async () => {
-    const next = requireFile();
+  const onExport = async (scheme: "light" | "dark") => {
+    const next = requireDocs();
     if (!next) return;
+    const doc = next[scheme];
     setBusy(true);
     try {
-      const path = await saveThemeFile(`${next.name}.json5`, serializeTheme(next));
-      if (path) setNotice(`Exported to ${path}.`);
+      const path = await saveThemeFile(`${doc.name}-${scheme}.json5`, serializeTheme(doc));
+      if (path) setNotice(`Exported the ${scheme} theme.`);
     } catch (e) {
       props.onError(String(e));
     } finally {
@@ -137,15 +153,16 @@ export default function ThemeEditor(props: {
     }
   };
 
-  const onPublish = async () => {
-    const next = requireFile();
+  const onPublish = async (scheme: "light" | "dark") => {
+    const next = requireDocs();
     if (!next) return;
+    const doc = next[scheme];
     setBusy(true);
     try {
-      saveCustomTheme(next);
-      const url = await publishThemeDiscussion(`Theme: ${next.name}`, discussionBody(next));
+      saveCustomTheme(doc);
+      const url = await publishThemeDiscussion(`Theme: ${doc.name} (${scheme})`, discussionBody(doc));
       setConfirmPublish(false);
-      setNotice("Published to the Rundock discussions.");
+      setNotice(`Published the ${scheme} theme.`);
       if (url) await openUrl(url);
     } catch (e) {
       props.onError(String(e));
@@ -178,7 +195,7 @@ export default function ThemeEditor(props: {
         <DialogHeader>
           <DialogTitle>New theme</DialogTitle>
           <DialogDescription>
-            Pick one color, or two. Each pattern builds a light half and a dark half you can save under a name.
+            Pick one color, or two. Each pattern builds a light theme and a dark theme. Save both, or save just one. They stay separate.
           </DialogDescription>
         </DialogHeader>
 
@@ -281,11 +298,20 @@ export default function ThemeEditor(props: {
           when={confirmPublish()}
           fallback={
             <div class="flex flex-wrap gap-2">
-              <Button onClick={onSave} disabled={busy()}>
-                Save theme
+              <Button onClick={() => onSave("both")} disabled={busy()}>
+                Save both
               </Button>
-              <Button variant="outline" onClick={() => void onExport()} disabled={busy()}>
-                Export
+              <Button variant="outline" onClick={() => onSave("light")} disabled={busy()}>
+                Save light
+              </Button>
+              <Button variant="outline" onClick={() => onSave("dark")} disabled={busy()}>
+                Save dark
+              </Button>
+              <Button variant="outline" onClick={() => void onExport("light")} disabled={busy()}>
+                Export light
+              </Button>
+              <Button variant="outline" onClick={() => void onExport("dark")} disabled={busy()}>
+                Export dark
               </Button>
               <Button variant="outline" onClick={() => setConfirmPublish(true)} disabled={busy()}>
                 Publish
@@ -295,11 +321,14 @@ export default function ThemeEditor(props: {
         >
           <div class="rounded-lg border border-border-subtle bg-surface-2 p-3">
             <p class="text-sm">
-              Publish <span class="font-medium">{name().trim() || "this theme"}</span> to the Rundock discussions on GitHub? The theme file is public.
+              Publish <span class="font-medium">{name().trim() || "this theme"}</span> to the Rundock discussions on GitHub? Each post is one scheme, and the file is public.
             </p>
             <div class="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => void onPublish()} disabled={busy()}>
-                {busy() ? "Publishing…" : "Publish"}
+              <Button onClick={() => void onPublish("light")} disabled={busy()}>
+                {busy() ? "Publishing…" : "Publish light"}
+              </Button>
+              <Button onClick={() => void onPublish("dark")} disabled={busy()}>
+                {busy() ? "Publishing…" : "Publish dark"}
               </Button>
               <Button variant="outline" onClick={() => setConfirmPublish(false)} disabled={busy()}>
                 Cancel

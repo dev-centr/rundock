@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@devcentr/theme-engine':
+        specifier: file:../theme-engine
+        version: file:../theme-engine
       '@kobalte/core':
         specifier: ^0.13.11
         version: 0.13.14(solid-js@1.9.20)
@@ -146,6 +149,9 @@ packages:
     resolution: {integrity: sha512-Ox2kYyxy7NoXdKWdHeDEjZxClwzO4SKM8plAaVwmAJPxHMqA0rLOoAsa+hBDwRLpctf+ZRnAd/ykguuJidnaTA==}
     peerDependencies:
       solid-js: ^1.8
+
+  '@devcentr/theme-engine@file:../theme-engine':
+    resolution: {directory: ../theme-engine, type: directory}
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -1201,6 +1207,8 @@ snapshots:
     dependencies:
       '@floating-ui/dom': 1.8.0
       solid-js: 1.9.20
+
+  '@devcentr/theme-engine@file:../theme-engine': {}
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true

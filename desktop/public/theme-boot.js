@@ -22,7 +22,7 @@
   var applied = null;
   try {
     var saved = JSON.parse(localStorage.getItem("rundock-theme-settings") || "null");
-    if (saved && saved.v === 1) {
+    if (saved && (saved.v === 1 || saved.v === 2)) {
       var choice = saved.mode;
       if (choice && choice.system === system && (choice.theme === "light" || choice.theme === "dark")) {
         mode = choice.theme;

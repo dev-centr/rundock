@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@devcentr/theme-engine": "file:../theme-engine",
     "@kobalte/core": "^0.13.11",
     "@tauri-apps/api": "~2.12.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",

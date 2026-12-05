@@ -1,22 +1,62 @@
-import { contrastIssues, parseThemeDocument, serializeTheme, BUILTIN_PACKS } from "../src/lib/theme-packs.ts";
-import { DUO_PATTERNS, SOLO_PATTERNS, generateDuo, generateSolo } from "../src/lib/theme-generate.ts";
+import { parseHsl } from "../../theme-engine/src/color.ts";
+import {
+  CONVERT_TARGETS,
+  DUO_PATTERNS,
+  PRESETS,
+  SOLO_PATTERNS,
+  contrastIssues,
+  convertTheme,
+  generateDuo,
+  generateSolo,
+  parseThemeDocuments,
+  resolveTheme,
+  serializeTheme,
+} from "../../theme-engine/src/index.ts";
 
 let failed = 0;
-function report(issues: string[]) {
-  for (const issue of issues) {
-    console.error(issue);
+function report(label: string, tokens: Parameters<typeof contrastIssues>[0]) {
+  for (const issue of contrastIssues(tokens)) {
+    console.error(`${label}: ${issue.pair} is ${issue.ratio.toFixed(2)} (needs ${issue.minimum})`);
     failed++;
   }
 }
 
-for (const pack of BUILTIN_PACKS) {
-  report(contrastIssues(pack.modes.light, `${pack.name} light`));
-  report(contrastIssues(pack.modes.dark, `${pack.name} dark`));
-  const parsed = parseThemeDocument(serializeTheme({ rundockTheme: 1, name: pack.name, modes: pack.modes }));
-  if (parsed.name !== pack.name || parsed.modes.light.copper !== pack.modes.light.copper) {
-    console.error(`round-trip failed for ${pack.name}`);
+for (const theme of PRESETS) {
+  report(`${theme.name} ${theme.scheme}`, theme.tokens);
+  const parsed = parseThemeDocuments(serializeTheme(theme))[0];
+  if (!parsed || parsed.name !== theme.name || parsed.scheme !== theme.scheme || parsed.tokens.copper !== theme.tokens.copper) {
+    console.error(`round-trip failed for ${theme.id}`);
     failed++;
   }
+  if (theme.id === "dusk" || theme.id === "day") {
+    for (const [key, value] of Object.entries(theme.tokens)) {
+      if (key.startsWith("status")) continue;
+      const sat = parseHsl(value).s;
+      if (sat > 12) {
+        console.error(`${theme.id} ${key} saturation ${sat} is too strong for a near-neutral theme`);
+        failed++;
+      }
+    }
+  }
+  const painted = resolveTheme(theme);
+  if (painted.copper !== theme.tokens.copper) {
+    console.error(`${theme.id} resolved away from its authored tokens`);
+    failed++;
+  }
+  for (const target of CONVERT_TARGETS) {
+    const text = convertTheme(theme, target.id);
+    if (!text.trim()) {
+      console.error(`${theme.id} ${target.id} converter was empty`);
+      failed++;
+    }
+  }
+}
+
+const leather = PRESETS.find((theme) => theme.id === "leather-dark")!;
+const shifted = resolveTheme(leather, [leather.recipe!.colors[0], "#2255aa"]);
+if (shifted.copper === leather.tokens.copper) {
+  console.error("leather dark did not re-derive from a new accent");
+  failed++;
 }
 
 const seeds = ["#2563eb", "#f5d90a", "#111111", "#e11d48"];
@@ -28,8 +68,8 @@ for (const seed of seeds) {
       failed++;
       continue;
     }
-    report(contrastIssues(modes.light, `solo ${pattern.id} ${seed} light`));
-    report(contrastIssues(modes.dark, `solo ${pattern.id} ${seed} dark`));
+    report(`solo ${pattern.id} ${seed} light`, modes.light);
+    report(`solo ${pattern.id} ${seed} dark`, modes.dark);
   }
 }
 
@@ -40,12 +80,22 @@ for (const pattern of DUO_PATTERNS) {
     failed++;
     continue;
   }
-  report(contrastIssues(modes.light, `duo ${pattern.id} light`));
-  report(contrastIssues(modes.dark, `duo ${pattern.id} dark`));
+  report(`duo ${pattern.id} light`, modes.light);
+  report(`duo ${pattern.id} dark`, modes.dark);
+}
+
+const pair = parseThemeDocuments(JSON.stringify({
+  rundockTheme: 1,
+  name: "Old",
+  modes: { light: PRESETS[0].tokens, dark: PRESETS[1].tokens },
+}));
+if (pair.length !== 2 || pair[0].scheme !== "light" || pair[1].scheme !== "dark") {
+  console.error("a pair file should become two themes");
+  failed++;
 }
 
 if (failed) {
-  console.error(`${failed} theme issues`);
+  console.error(`${failed} theme checks failed`);
   process.exit(1);
 }
 console.log("theme contrast ok");

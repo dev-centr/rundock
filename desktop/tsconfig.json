@@ -12,7 +12,10 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "baseUrl": ".",
-    "paths": { "~/*": ["./src/*"] },
+    "paths": {
+      "~/*": ["./src/*"],
+      "@devcentr/theme-engine": ["../theme-engine/src/index.ts"]
+    },
     "types": ["vite/client", "node"]
   },
   "include": ["src", "vite.config.ts"]
