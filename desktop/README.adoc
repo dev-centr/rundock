@@ -28,7 +28,7 @@ The fallback paint is *Leather*: parchment and walnut, a copper accent, and stat
 Status colors stay colored on the grayscale themes so a failure still reads as one.
 
 A theme file is one scheme. The Themes page (the palette button at the bottom right, and *Themes* on the Engine page) picks a light theme and a dark theme separately.
-Edit lists every color in a theme and shows a sample. Paper and OLED take an accent. Day and Dusk take a tint. Pastels takes lilac, mint, and blush. Leather takes a ground and an accent. Changing an input rebuilds the derived colors, and any of those colors can still be edited on its own.
+Edit lists every color in a theme. The preview stays on screen while those colors scroll. Paper and OLED take an accent. Day and Dusk take a tint. Pastels takes lilac, mint, and blush. Leather takes a ground and an accent. Changing an input rebuilds the derived colors, and any of those colors can still be edited on its own.
 *New theme* opens an editor that takes one color or two and offers palette patterns: neutral, tinted, monochrome, analogous, complementary, split complementary, triadic, and duo-tone layouts.
 Save both schemes, or save one. They stay independent.
 The format, the component specification, the recipes, and the converters live in `@devcentr/theme-engine` (`../theme-engine`).

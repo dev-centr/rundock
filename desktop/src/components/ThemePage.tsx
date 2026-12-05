@@ -78,13 +78,13 @@ function ThemeColumn(props: {
       <div class="flex flex-col gap-2" role="listbox" aria-label={props.heading}>
         <For each={entries()}>
           {(entry) => (
-            <div class="flex flex-wrap items-stretch gap-2">
+            <div class="flex items-center gap-2">
               <button
                 type="button"
                 role="option"
                 aria-selected={props.selectedId === entry.id}
                 class={cn(
-                  "flex min-h-10 min-w-[12rem] flex-1 items-center gap-3 rounded-lg border px-3 py-2 text-left",
+                  "flex h-20 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-lg border px-3 text-left",
                   props.selectedId === entry.id
                     ? "border-border-strong bg-surface-2"
                     : "border-border-subtle bg-surface-1 hover:bg-surface-2",
@@ -96,41 +96,43 @@ function ThemeColumn(props: {
               >
                 <Swatch id={entry.id} />
                 <span class="min-w-0">
-                  <span class="block text-sm font-medium">{entry.name}</span>
-                  <span class="block text-xs text-muted-foreground">{entry.blurb}</span>
+                  <span class="block truncate text-sm font-medium">{entry.name}</span>
+                  <span class="mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground">{entry.blurb}</span>
                 </span>
               </button>
-              <Button variant="outline" size="sm" class="h-10" onClick={() => props.onEdit(entry.id)}>
-                Edit
-              </Button>
-              <Button variant="outline" size="sm" class="h-10" onClick={() => void onExport(entry.id)}>
-                Export
-              </Button>
-              <Show when={!entry.builtin}>
-                <Show
-                  when={props.pendingDelete === entry.id}
-                  fallback={
-                    <Button variant="delete" size="sm" class="h-10" onClick={() => props.setPendingDelete(entry.id)}>
-                      Delete
-                    </Button>
-                  }
-                >
-                  <Button
-                    variant="delete-confirm"
-                    size="sm"
-                    class="h-10"
-                    onClick={() => {
-                      deleteCustomTheme(entry.id);
-                      props.setPendingDelete(null);
-                    }}
+              <div class="flex shrink-0 items-center gap-2">
+                <Button variant="outline" size="sm" class="h-10" onClick={() => props.onEdit(entry.id)}>
+                  Edit
+                </Button>
+                <Button variant="outline" size="sm" class="h-10" onClick={() => void onExport(entry.id)}>
+                  Export
+                </Button>
+                <Show when={!entry.builtin}>
+                  <Show
+                    when={props.pendingDelete === entry.id}
+                    fallback={
+                      <Button variant="delete" size="sm" class="h-10" onClick={() => props.setPendingDelete(entry.id)}>
+                        Delete
+                      </Button>
+                    }
                   >
-                    Delete {entry.name}
-                  </Button>
-                  <Button variant="outline" size="sm" class="h-10" onClick={() => props.setPendingDelete(null)}>
-                    Cancel
-                  </Button>
+                    <Button
+                      variant="delete-confirm"
+                      size="sm"
+                      class="h-10"
+                      onClick={() => {
+                        deleteCustomTheme(entry.id);
+                        props.setPendingDelete(null);
+                      }}
+                    >
+                      Delete {entry.name}
+                    </Button>
+                    <Button variant="outline" size="sm" class="h-10" onClick={() => props.setPendingDelete(null)}>
+                      Cancel
+                    </Button>
+                  </Show>
                 </Show>
-              </Show>
+              </div>
             </div>
           )}
         </For>
@@ -174,7 +176,7 @@ export default function ThemePage(props: { onError: (message: string) => void })
       <header>
         <h1 class="font-display text-2xl font-semibold tracking-tight">Themes</h1>
         <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Pick a light theme and a dark theme. They do not have to be a pair. Edit opens every color in that theme, including the ones derived from its inputs, with a sample of the result.
+          Pick a light theme and a dark theme. They do not have to be a pair. Edit opens every color in that theme, including the ones derived from its inputs, with a preview that stays in view.
         </p>
       </header>
 

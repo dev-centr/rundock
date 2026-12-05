@@ -8,7 +8,7 @@
 * Light and dark are chosen separately. A theme file is one scheme, so a light theme can be paired with any dark theme.
 * *Leather* is the warm parchment and walnut look, as a light theme and a dark theme. Each one takes a ground color and an accent, and changing those colors re-derives that theme.
 * *Paper* and *OLED* take an accent. *Day* and *Dusk* take a tint, and Dusk stays near-neutral rather than turning brown. *Pastels* takes lilac, mint, and blush. *Leather* takes a ground and an accent.
-* Edit on any theme lists every color, including colors derived from those inputs, and shows a sample of the result.
+* Edit on any theme lists every color, including colors derived from those inputs. The preview stays on screen while those colors scroll.
 * Component parts (a button face, a field outline, a card) are named in the theme-engine format. solid-ui, dui, and the other kits bind their own names to those parts. Solid itself is not a kit.
 * The editor builds a light theme and a dark theme from one color or two. Save both, or save one.
 * `@devcentr/theme-engine` holds the theme file, the component specification, the palette recipes, and converters to CSS, solid-ui variables, SCSS, XAML, dui `ThemeColors`, Android colors, SwiftUI, and W3C design tokens.

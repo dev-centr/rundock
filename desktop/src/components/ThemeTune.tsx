@@ -21,30 +21,31 @@ import {
   themeTokens,
 } from "../lib/theme";
 
-function Sample(props: { id: string; scheme: ThemeMode }) {
+function Preview(props: { id: string; scheme: ThemeMode }) {
   const style = (): JSX.CSSProperties => {
     const paint = themeTokens(props.id);
     if (!paint) return {};
     return { ...solidUiPreviewVars(paint), "color-scheme": props.scheme };
   };
   return (
-    <div style={style()} class="rounded-lg border border-border bg-background p-3 text-foreground">
-      <div class="text-xs font-medium text-muted-foreground">Sample</div>
-      <div class="mt-2 rounded-md border border-border bg-card p-3 shadow-tile">
-        <div class="text-sm font-semibold">Card title</div>
-        <p class="mt-0.5 text-xs text-muted-foreground">Secondary text on a panel.</p>
-        <a href="#theme-sample" class="mt-1 inline-block text-xs" onClick={(e) => e.preventDefault()}>
-          A link
-        </a>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <span class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground">Primary</span>
-          <span class="inline-flex h-9 items-center rounded-md bg-status-running/15 px-3 text-sm font-medium text-status-running">Running</span>
-          <span class="inline-flex h-9 items-center rounded-md bg-status-error/15 px-3 text-sm font-medium text-status-error">Failed</span>
+    <div style={style()} class="border-y border-border bg-background text-foreground">
+      <div class="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_11rem] sm:items-stretch">
+        <div class="rounded-md border border-border bg-card p-3 shadow-tile">
+          <div class="text-sm font-semibold">Card title</div>
+          <p class="mt-0.5 text-xs text-muted-foreground">Secondary text on a panel.</p>
+          <a href="#theme-preview" class="mt-1 inline-block text-xs" onClick={(e) => e.preventDefault()}>
+            A link
+          </a>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <span class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground">Primary</span>
+            <span class="inline-flex h-9 items-center rounded-md bg-status-running/15 px-3 text-sm font-medium text-status-running">Running</span>
+            <span class="inline-flex h-9 items-center rounded-md bg-status-error/15 px-3 text-sm font-medium text-status-error">Failed</span>
+          </div>
         </div>
-      </div>
-      <div class="mt-2 flex flex-col gap-1 text-xs">
-        <div class="rounded-md border border-toolbar-2-border bg-toolbar-2 px-2 py-1.5 font-medium text-toolbar-2-accent">Toolbar</div>
-        <div class="rounded-md border border-toolbar-3-border bg-toolbar-3 px-2 py-1.5 font-medium text-toolbar-3-accent">Another toolbar</div>
+        <div class="flex flex-col justify-center gap-2 text-xs">
+          <div class="rounded-md border border-toolbar-2-border bg-toolbar-2 px-2 py-1.5 font-medium text-toolbar-2-accent">Toolbar</div>
+          <div class="rounded-md border border-toolbar-3-border bg-toolbar-3 px-2 py-1.5 font-medium text-toolbar-3-accent">Another toolbar</div>
+        </div>
       </div>
     </div>
   );
@@ -97,88 +98,93 @@ export default function ThemeTune(props: { id: string | null; onOpenChange: (ope
 
   return (
     <Dialog open={props.id != null} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>Edit {entry()?.name ?? "theme"}</DialogTitle>
-          <DialogDescription>
-            {entry()?.scheme === "dark" ? "Dark" : "Light"} theme. Input colors rebuild the variables. Every variable stays editable, including the ones that were derived.
-          </DialogDescription>
-        </DialogHeader>
-
+      <DialogContent class="flex h-[calc(100vh-2rem)] max-w-4xl flex-col gap-0 !overflow-hidden p-0">
         <Show when={entry()}>
           {(theme) => (
             <>
-              <Sample id={theme().id} scheme={theme().scheme} />
-
-              <Show when={theme().inputs > 0}>
-                <div>
-                  <h2 class="text-sm font-semibold">Input colors</h2>
-                  <div class="mt-2 flex flex-wrap items-end gap-3">
-                    <For each={theme().labels}>
-                      {(label, index) => (
-                        <div class="flex items-end gap-2">
-                          <label class="flex flex-col gap-1.5 text-sm font-medium">
-                            {label}
-                            <input
-                              type="color"
-                              class="h-10 w-14 cursor-pointer rounded-md border border-input bg-surface-1 p-1"
-                              value={parseHex(colorDrafts()[index()] ?? "") ? colorDrafts()[index()] : "#000000"}
-                              onInput={(e) => writeInput(index(), e.currentTarget.value)}
-                            />
-                          </label>
-                          <TextField class="w-32" value={colorDrafts()[index()] ?? ""} onChange={(value) => writeInput(index(), value)}>
-                            <TextFieldLabel class="sr-only">{label} hex</TextFieldLabel>
-                            <TextFieldInput spellcheck={false} class="font-mono" autocomplete="off" />
-                          </TextField>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </Show>
-
-              <div class="flex flex-col gap-4">
-                <For each={TOKEN_GROUPS}>
-                  {(group) => (
-                    <section>
-                      <h2 class="text-sm font-semibold">{group.label}</h2>
-                      <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                        <For each={group.items}>
-                          {(item) => (
-                            <div class="flex items-end gap-2">
-                              <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium">
-                                {item.label}
-                                <input
-                                  type="color"
-                                  class="h-10 w-full cursor-pointer rounded-md border border-input bg-surface-1 p-1"
-                                  value={parseHex(tokenDrafts()[item.key] ?? "") ? tokenDrafts()[item.key] : "#000000"}
-                                  onInput={(e) => writeToken(item.key, e.currentTarget.value)}
-                                />
-                              </label>
-                              <TextField class="w-28" value={tokenDrafts()[item.key] ?? ""} onChange={(value) => writeToken(item.key, value)}>
-                                <TextFieldLabel class="sr-only">{item.label} hex</TextFieldLabel>
-                                <TextFieldInput spellcheck={false} class="font-mono" autocomplete="off" />
-                              </TextField>
-                            </div>
-                          )}
-                        </For>
-                      </div>
-                    </section>
-                  )}
-                </For>
+              <div class="shrink-0 px-6 pb-3 pt-6">
+                <DialogHeader>
+                  <DialogTitle>Edit {theme().name}</DialogTitle>
+                  <DialogDescription>
+                    {theme().scheme === "dark" ? "Dark" : "Light"} theme. Input colors rebuild the variables. Every variable stays editable, including the ones that were derived.
+                  </DialogDescription>
+                </DialogHeader>
+                <p class="mt-4 text-xs font-medium text-muted-foreground">Preview</p>
               </div>
 
-              <Button
-                variant="outline"
-                aria-disabled={!dirty()}
-                title={dirty() ? undefined : `${theme().name} is already using its own colors`}
-                onClick={() => {
-                  if (!props.id || !dirty()) return;
-                  resetTheme(props.id);
-                }}
-              >
-                Use the theme colors
-              </Button>
+              <Preview id={theme().id} scheme={theme().scheme} />
+
+              <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
+                <Show when={theme().inputs > 0}>
+                  <div>
+                    <h2 class="text-sm font-semibold">Input colors</h2>
+                    <div class="mt-2 flex flex-wrap items-end gap-3">
+                      <For each={theme().labels}>
+                        {(label, index) => (
+                          <div class="flex items-end gap-2">
+                            <label class="flex flex-col gap-1.5 text-sm font-medium">
+                              {label}
+                              <input
+                                type="color"
+                                class="h-10 w-14 cursor-pointer rounded-md border border-input bg-surface-1 p-1"
+                                value={parseHex(colorDrafts()[index()] ?? "") ? colorDrafts()[index()] : "#000000"}
+                                onInput={(e) => writeInput(index(), e.currentTarget.value)}
+                              />
+                            </label>
+                            <TextField class="w-32" value={colorDrafts()[index()] ?? ""} onChange={(value) => writeInput(index(), value)}>
+                              <TextFieldLabel class="sr-only">{label} hex</TextFieldLabel>
+                              <TextFieldInput spellcheck={false} class="font-mono" autocomplete="off" />
+                            </TextField>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+
+                <div class="flex flex-col gap-4">
+                  <For each={TOKEN_GROUPS}>
+                    {(group) => (
+                      <section>
+                        <h2 class="text-sm font-semibold">{group.label}</h2>
+                        <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                          <For each={group.items}>
+                            {(item) => (
+                              <div class="flex items-end gap-2">
+                                <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium">
+                                  {item.label}
+                                  <input
+                                    type="color"
+                                    class="h-10 w-full cursor-pointer rounded-md border border-input bg-surface-1 p-1"
+                                    value={parseHex(tokenDrafts()[item.key] ?? "") ? tokenDrafts()[item.key] : "#000000"}
+                                    onInput={(e) => writeToken(item.key, e.currentTarget.value)}
+                                  />
+                                </label>
+                                <TextField class="w-28" value={tokenDrafts()[item.key] ?? ""} onChange={(value) => writeToken(item.key, value)}>
+                                  <TextFieldLabel class="sr-only">{item.label} hex</TextFieldLabel>
+                                  <TextFieldInput spellcheck={false} class="font-mono" autocomplete="off" />
+                                </TextField>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </section>
+                    )}
+                  </For>
+                </div>
+
+                <Button
+                  variant="outline"
+                  aria-disabled={!dirty()}
+                  title={dirty() ? undefined : `${theme().name} is already using its own colors`}
+                  onClick={() => {
+                    if (!props.id || !dirty()) return;
+                    resetTheme(props.id);
+                  }}
+                >
+                  Use the theme colors
+                </Button>
+              </div>
             </>
           )}
         </Show>
