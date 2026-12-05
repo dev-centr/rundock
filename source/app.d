@@ -2,11 +2,12 @@ module app;
 
 import std.stdio : stderr;
 
-import prohelp.config : InterceptConfig;
+import prohelp.config : InterceptConfig, loadCommand;
 import prohelp.intercept : intercept;
 
 import rundock.cli : run, UsageException;
 import rundock.client : RundockError, EngineUnavailable;
+import rundock.helppath : isHelpTrigger, rewriteHelpArgs;
 
 private immutable string embeddedHelpSdl = import("help.sdl");
 
@@ -25,6 +26,15 @@ int main(string[] args)
 		if (a == "--")
 			break;
 		own ~= a;
+	}
+	// `rundock ? ensure` means `rundock ? commands ensure`. Load help.sdl for this only when asking for help.
+	if (own.length >= 3 && isHelpTrigger(own[1]))
+	{
+		try
+			own = rewriteHelpArgs(loadCommand(helpCfg), own);
+		catch (Exception)
+		{
+		}
 	}
 	if (intercept(own, helpCfg))
 		return 0;

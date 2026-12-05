@@ -12,6 +12,7 @@ import std.path : buildPath;
 import std.process : environment, thisProcessID;
 
 import rundock.client.protocol;
+import rundock.client.transport : addressInUse;
 import rundock.engine.http : HttpApi;
 import rundock.engine.ipc : startIpc, AddressInUse, openClients;
 import rundock.engine.model : iso, nowMs;
@@ -48,6 +49,13 @@ int runEngine()
 {
 	auto dir = stateDir();
 	mkdirRecurse(dir);
+	// Check the address before the Registry loads state. A second engine that loses the
+	// race must not re-attach cards, write events, or save the registry the first one owns.
+	if (addressInUse(ipcAddress()))
+	{
+		log(dir, "another Rundock engine already owns " ~ ipcAddress());
+		return 3;
+	}
 	auto reg = new Registry(dir, platformLauncher(), thisExePath());
 	reg.timing.disconnectMs = envLong("RUNDOCK_DISCONNECT_SEC", 15 * 60) * 1000;
 	reg.timing.offerMs = envLong("RUNDOCK_OFFER_SEC", 5 * 60) * 1000;

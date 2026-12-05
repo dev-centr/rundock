@@ -4,6 +4,7 @@ module rundock.engine.ipc;
 
 import core.atomic : atomicOp;
 import core.thread : Thread;
+import core.time : msecs;
 
 import rundock.client.transport : Connection, LineReader;
 import rundock.engine.rpc : Dispatcher;
@@ -108,6 +109,10 @@ version (Windows)
 			return got;
 		}
 
+		void setReadTimeout(uint ms)
+		{
+		}
+
 		void close()
 		{
 			if (h !is null && h != INVALID_HANDLE_VALUE)
@@ -148,6 +153,8 @@ version (Windows)
 				if (!ok)
 				{
 					CloseHandle(h);
+					// A client that vanished mid-connect must not turn this loop into a spin.
+					Thread.sleep(dur!"msecs"(10));
 					h = makeInstance(name, false);
 					continue;
 				}
@@ -189,6 +196,10 @@ else version (Posix)
 		{
 			auto n = s.receive(buf);
 			return n > 0 ? cast(size_t) n : 0;
+		}
+
+		void setReadTimeout(uint ms)
+		{
 		}
 
 		void close()
@@ -235,7 +246,10 @@ else version (Posix)
 				try
 					s = listener.accept();
 				catch (Exception)
+				{
+					Thread.sleep(50.msecs);
 					continue;
+				}
 				spawnServe(new ServerSocket(s), d);
 			}
 		});

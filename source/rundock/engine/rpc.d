@@ -100,6 +100,8 @@ final class Dispatcher
 			return reg.freeze(card);
 		case "cards.rerun":
 			return reg.rerun(card, actorOf(params, via));
+		case "cards.restart":
+			return reg.restart(card, actorOf(params, via));
 		case "cards.archive":
 			return reg.archive(card);
 		case "cards.unarchive":

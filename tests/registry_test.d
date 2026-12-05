@@ -805,3 +805,55 @@ rundock {
 	assert(reg.state()["cards"].array.length == 1, "a profiled server stays after it stops");
 	assert(reg.state()["cards"][0]["status"].str == "exited");
 }
+
+unittest
+{
+	// restart: stops the whole tree of a live card and starts the same command again; the
+	// card keeps its id, subscribers, and port. A stopped card just starts. Names resolve.
+	auto dir = freshDir("restart");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+	auto first = reg.upsert(serverSpec("main"), agent("A"));
+	reg.upsert(serverSpec("main"), agent("B"));
+	auto oldPid = cast(int) getLong(first["card"], "pid");
+	auto port = getLong(first["card"], "port");
+
+	auto r = reg.restart("server 1", agent("A"));
+	auto c = r["card"];
+	assert(r["action"].str == "restarted" && r["wasRunning"].boolean);
+	assert(getLong(r, "previousPid") == oldPid);
+	assert(!fl.launched[0].running, "the old process tree is stopped");
+	assert(fl.launched.length == 2 && cast(int) getLong(c, "pid") == fl.launched[1].id && getLong(c, "pid") != oldPid);
+	assert(c["id"].str == "server 1" && c["key"].str == "FTN/solid/main/web", "same card identity");
+	assert(c["subscribers"].array.length == 2, "subscribers are kept");
+	assert(getLong(c, "port") == port && c["url"].str == first["card"]["url"].str, "the URL stays the same");
+	assert(c["status"].str == "starting" || c["status"].str == "running");
+	assert(reg.state()["cards"].array.length == 1, "no duplicate card");
+
+	// By name (unique) and by bare number.
+	assert(reg.restart("web", Actor.init)["card"]["id"].str == "server 1");
+	assert(reg.restart("1", Actor.init)["card"]["id"].str == "server 1");
+	assert(fl.launched.length == 4);
+
+	// A stopped card starts again and reports that it was not running.
+	reg.stop("server 1");
+	auto again = reg.restart("server 1", Actor.init);
+	assert(!again["wasRunning"].boolean && getLong(again["card"], "pid") > 0);
+
+	// An unknown card is a not-found error; an ambiguous name asks for an id.
+	bool notFound;
+	try
+		reg.restart("nope", Actor.init);
+	catch (RpcError e)
+		notFound = e.code == ErrCode.notFound;
+	assert(notFound);
+	reg.upsert(serverSpec("fix-nav"), agent("C"));
+	bool ambiguous;
+	try
+		reg.restart("web", Actor.init);
+	catch (RpcError e)
+		ambiguous = e.code == ErrCode.invalidParams && e.msg.length > 0;
+	assert(ambiguous);
+}

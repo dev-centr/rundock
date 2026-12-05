@@ -94,7 +94,21 @@ final class RundockClient
 		req["params"] = params;
 		auto line = req.toString() ~ "\n";
 		conn.writeAll(cast(const(ubyte)[]) line);
-		auto resp = reader.readLine();
+		// Never wait forever on an engine that accepted the connection but does not answer.
+		long extraMs;
+		if (auto w = "waitMs" in params.object)
+			if (w.type == JSONType.integer)
+				extraMs = w.integer;
+		immutable base = rpcTimeoutMs();
+		conn.setReadTimeout(base > 0 ? cast(uint)(base + (extraMs > 0 ? extraMs : 0)) : 0);
+		string resp;
+		try
+			resp = reader.readLine();
+		catch (EngineUnavailable e)
+		{
+			close();
+			throw e;
+		}
 		if (resp is null)
 		{
 			close();
@@ -137,6 +151,47 @@ final class RundockClient
 		return call("events.since", p);
 	}
 
+	/// " (pid N)" from the engine lock file, or "" when it cannot be read.
+	private static string enginePidHint()
+	{
+		import std.conv : to;
+		import std.file : exists, readText;
+		import std.path : buildPath;
+
+		try
+		{
+			auto lock = buildPath(stateDir(), "engine.json");
+			if (exists(lock))
+			{
+				auto j = parseJSON(readText(lock));
+				if (auto p = "pid" in j)
+					return " (pid " ~ p.integer.to!string ~ ")";
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return "";
+	}
+
+	/// Milliseconds to wait for the engine to answer one call (default 30s; `RUNDOCK_RPC_TIMEOUT_SEC`, 0 waits forever).
+	static long rpcTimeoutMs()
+	{
+		import std.conv : to;
+		import std.process : environment;
+
+		auto v = environment.get("RUNDOCK_RPC_TIMEOUT_SEC", "");
+		if (v.length)
+		{
+			try
+				return v.to!long * 1000;
+			catch (Exception)
+			{
+			}
+		}
+		return 30_000;
+	}
+
 	/// Connect to the engine at `address`, starting `enginePath engine run` detached when nothing is listening.
 	static RundockClient connectOrStart(string enginePath, string address = null, uint timeoutMs = 10_000)
 	{
@@ -146,6 +201,15 @@ final class RundockClient
 		auto c = new RundockClient(address);
 		if (c.tryConnect())
 			return c;
+		if (addressInUse(c.address))
+		{
+			// An engine owns the address but is not answering (busy or stuck). Starting a
+			// second engine cannot help, so wait a little, then report it instead of hanging.
+			if (c.tryConnect(5000))
+				return c;
+			throw new EngineUnavailable("a Rundock engine owns " ~ c.address ~ enginePidHint()
+				~ " but is not answering (it may be stuck). End that process; running cards keep running and re-attach when a fresh engine starts");
+		}
 		spawnDetached([enginePath, "engine", "run"]);
 		auto deadline = MonoTime.currTime + timeoutMs.msecs;
 		while (MonoTime.currTime < deadline)

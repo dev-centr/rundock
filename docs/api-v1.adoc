@@ -45,7 +45,7 @@ Codes: `-32700` parse, `-32600` invalid request, `-32601` unknown method, `-3260
 
 == Methods and routes
 
-A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 3`), a bare number when unambiguous, or the full key (`project/variant/worktree/name`, URL-encoded in paths).
+A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 3`), a bare number when unambiguous, the full key (`project/variant/worktree/name`, URL-encoded in paths), or a card name (`web`) when exactly one card has it. An ambiguous name is an `invalid params` error that lists the matching ids.
 `as` is the caller's subscriber identity, `harness:chatId`.
 
 [cols="2,2,3"]
@@ -67,6 +67,7 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | `cards.ensure` | `POST /v1/cards/ensure` | reuse, wake, or start; subscribes `as`
 | `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)
 | `cards.stop` / `cards.wake` / `cards.freeze` / `cards.rerun` / `cards.takeover` `{card}` | `POST /v1/cards/{card}/stop` (`wake`, `freeze`, `rerun`, `takeover`) | lifecycle (`takeover` stops an externally `observed` process and restarts it inside Rundock for live logs)
+| `cards.restart` `{card, as?}` | `POST /v1/cards/{card}/restart` | stop the card's whole process tree when it is live, then start it again with the recorded command, folder, environment, and steps. Works on a running, frozen, stopped, or `observed` card (`cards.rerun` needs a stopped one). The card keeps its id, subscribers, and log, and (for an auto port) its port, so the URL stays the same. Returns `{action: "restarted", wasRunning, previousPid, card}`
 | `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Unused while keeping logs, or restore it
 | `cards.destroy` `{card, confirm: true}` | `POST /v1/cards/{card}/destroy` | remove the card and its subscriber list (user action)
 | `sub.subscribe` / `sub.unsubscribe` `{card, as, purpose?}` | `POST /v1/cards/{card}/subscribe` (`unsubscribe`) | subscriber registry; unsubscribe marks disconnected and keeps the entry
@@ -141,3 +142,5 @@ Types: `engine.started`, `card.added`, `card.discovered`, `card.state`, `card.st
 * A subscriber with no activity for 15 minutes becomes `disconnected` (`RUNDOCK_DISCONNECT_SEC`).
 * A push offer lasts 5 minutes (`RUNDOCK_OFFER_SEC`).
 * The engine exits after 2 minutes with no live card and no connected client (`RUNDOCK_ENGINE_IDLE_EXIT_SEC`, `0` = never).
+* `rundock:client` (and so the CLI) gives up on a call when the engine sends no answer for 30 seconds, plus `waitMs` for `events.since` (`RUNDOCK_RPC_TIMEOUT_SEC`, `0` = wait forever), and throws `EngineUnavailable`. When an engine owns the pipe but never answers, `connectOrStart` reports that instead of starting a second engine.
+* A second engine started while one owns the pipe or socket exits with code 3 before it reads the registry, so it cannot re-attach cards, add events, or save over the running engine.

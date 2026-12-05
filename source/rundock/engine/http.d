@@ -7,6 +7,7 @@ module rundock.engine.http;
 
 import core.atomic : atomicOp;
 import core.thread : Thread;
+import core.time : msecs;
 import std.array : join, split;
 import std.conv : to;
 import std.json;
@@ -137,6 +138,7 @@ string[2] route(string method, string path)
 			case "wake":
 			case "freeze":
 			case "rerun":
+			case "restart":
 			case "archive":
 			case "unarchive":
 			case "takeover":
@@ -209,7 +211,11 @@ final class HttpApi
 			try
 				s = listener.accept();
 			catch (Exception)
+			{
+				// Persistent accept failures (for example out of sockets) must not spin a core.
+				Thread.sleep(50.msecs);
 				continue;
+			}
 			spawnHandle(s);
 		}
 	}

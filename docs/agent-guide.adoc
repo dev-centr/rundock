@@ -13,7 +13,7 @@ rundock mcp
 
 It starts the Rundock engine on demand, requires no extra runtime, and exposes:
 
-* *Tools:* `rundock_status`, `rundock_ensure`, `rundock_folder`, `rundock_run`, `rundock_show`, `rundock_output`, `rundock_control` (`stop`, `wake`, `freeze`, `rerun`, `archive`, `unarchive` -- never `destroy`), `rundock_subscribe`, `rundock_poll`, `rundock_push`, and `rundock_validate_manifest`.
+* *Tools:* `rundock_status`, `rundock_ensure`, `rundock_folder`, `rundock_run`, `rundock_show`, `rundock_output`, `rundock_control` (`stop`, `wake`, `freeze`, `rerun`, `restart`, `archive`, `unarchive` -- never `destroy`), `rundock_subscribe`, `rundock_poll`, `rundock_push`, and `rundock_validate_manifest`.
 * *Resources:* `rundock://guide/agent`, `rundock://guide/manifest` (full `.devcentr.sdl` schema + example), and `rundock://state`.
 
 In Rundock desktop, click *Connect agent* on the bottom bar (or *Connect an agent* on the empty home screen) to copy a ready-to-paste setup prompt for your agent, use a CLI one-liner (`claude mcp add`, `codex mcp add`, `gemini mcp add`), open the Cursor install link, or grab the `mcpServers` JSON.

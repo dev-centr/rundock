@@ -103,6 +103,7 @@ try {
 
 	$s1 = WaitRunning 'server 1'
 	$s2 = WaitRunning 'server 2'
+	$origUrl1 = $s1.url
 	Check ($s1.status -eq 'running' -and $s2.status -eq 'running') "both servers report running (readiness probe)"
 	Check ((HttpStatus 'GET' $s1.url $null $null) -eq 200) "server 1 serves $($s1.url)"
 
@@ -180,6 +181,70 @@ try {
 	Check ($c.status -eq 'stopped') "server 2 stopped; card kept"
 	Check ($before -ge 2 -and $after -eq 0) "cmd.exe and its rundock child were both in the job and both ended ($before -> $after processes)"
 
+	Write-Host "== no-argument usage: ensure and serve fail fast instead of hanging"
+	foreach ($cmdName in @('ensure', 'serve')) {
+		$sw = [Diagnostics.Stopwatch]::StartNew()
+		$errText = (& $exe $cmdName 2>&1 | Out-String)
+		$code = $LASTEXITCODE
+		$sw.Stop()
+		Check ($code -eq 2 -and $errText -match "usage: rundock $cmdName" -and $errText -match 'none was given') "rundock $cmdName with no arguments prints usage and exits 2 (exit $code)"
+		Check ($sw.Elapsed.TotalSeconds -lt 5) "rundock $cmdName with no arguments returned in $([math]::Round($sw.Elapsed.TotalSeconds, 2))s"
+	}
+	$errText = (& $exe restart 2>&1 | Out-String)
+	Check ($LASTEXITCODE -eq 2 -and $errText -match 'restart needs a card') "rundock restart with no card prints usage and exits 2"
+
+	Write-Host "== cards lists id, name, status, pid, and url"
+	$cardsOut = & $exe cards | Out-String
+	$cardsLines = @($cardsOut -split "`r?`n" | Where-Object { $_.Trim() })
+	Check ($cardsLines[0] -match '^ID\s+NAME\s+STATUS\s+PID\s+URL') "cards prints a header row"
+	Check (($cardsLines | Where-Object { $_ -match '^server 1\s' -and $_ -match 'running' -and $_ -match [string]$s1.pid -and $_ -match [regex]::Escape($s1.url) }).Count -eq 1) "cards lists server 1 with its status, pid $($s1.pid), and url"
+	Check (($cardsLines | Where-Object { $_ -match '^server 2\s' -and $_ -match 'stopped' }).Count -eq 1) "cards lists the stopped server 2"
+	$cj = & $exe cards -json | Out-String | ConvertFrom-Json
+	Check (@($cj.cards).Count -ge 3) "cards -json returns the cards ($(@($cj.cards).Count))"
+
+	Write-Host "== help for every command"
+	$h = & $exe '?' ensure | Out-String
+	Check ($h -match 'commands > ensure' -and $h -notmatch 'not found') "rundock ? ensure shows the ensure section"
+	$h = & $exe '?' restart | Out-String
+	Check ($h -match 'commands > restart' -and $h -match 'rundock restart <card>') "rundock ? restart shows the restart section"
+	$allOk = $true
+	foreach ($cmdName in @('serve', 'folder', 'app', 'run', 'rerun', 'subscribe', 'poll', 'push', 'status', 'cards', 'stop', 'engine', 'mcp', 'version')) {
+		$h = & $exe '?' $cmdName | Out-String
+		if ($h -match 'not found' -or $h -notmatch 'commands >') { $allOk = $false; Write-Host "  no help for $cmdName" }
+	}
+	Check $allOk "rundock ? <command> works for the other commands"
+
+	Write-Host "== restart: whole process tree, same card, same URL, subscribers kept"
+	$subsBefore = @((RdJson @('show') @('server 2')).subscribers).Count
+	$r0 = RdJson @('restart') @('server 2')
+	Check ($r0.action -eq 'restarted' -and $r0.wasRunning -eq $false -and $r0.card.pid -gt 0) "restart of the stopped server 2 starts it (pid $($r0.card.pid))"
+	$s2 = WaitRunning 'server 2'
+	Check ($s2.status -eq 'running' -and (HttpStatus 'GET' $s2.url $null $null) -eq 200) "server 2 serves $($s2.url) after restart"
+	$oldPid2 = $s2.pid
+	$oldUrl2 = $s2.url
+	$port2 = $s2.port
+	$treeBefore = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*static-serve*--port*$port2*" }).Count
+	$restartOut = & $exe restart 'server 2' | Out-String
+	$restartCode = $LASTEXITCODE
+	Write-Host $restartOut
+	Check ($restartCode -eq 0 -and $restartOut -match '^server 2 restarted \(pid \d+\)' -and $restartOut -match 'url:\s+http://localhost:' -and $restartOut -match "stopped pid $oldPid2") "restart prints the new pid and url, and the pid it stopped"
+	$s2 = WaitRunning 'server 2'
+	Check ($s2.pid -ne $oldPid2 -and $null -eq (Get-Process -Id $oldPid2 -ErrorAction SilentlyContinue)) "restart replaced pid $oldPid2 with $($s2.pid); the old process is gone"
+	Start-Sleep -Milliseconds 500
+	$treeAfter = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*static-serve*--port*$port2*" }).Count
+	Check ($treeBefore -ge 2 -and $treeAfter -eq $treeBefore) "the whole tree was replaced, not added to ($treeBefore -> $treeAfter processes on port $port2)"
+	Check ($s2.url -eq $oldUrl2 -and (HttpStatus 'GET' $s2.url $null $null) -eq 200) "server 2 serves the same url $($s2.url) after restart"
+	Check ($s2.id -eq 'server 2' -and $s2.key -eq $b.card.key -and @($s2.subscribers).Count -eq $subsBefore) "same card id, key, and $subsBefore subscriber(s) kept"
+	$s1 = WaitRunning 'server 1'
+	$oldPid1 = $s1.pid
+	$r1 = RdJson @('restart') @('server 1')
+	Check ($r1.action -eq 'restarted' -and $r1.wasRunning -eq $true -and $r1.previousPid -eq $oldPid1 -and $r1.card.pid -ne $oldPid1) "restart -json reports wasRunning and previousPid for server 1"
+	$s1 = WaitRunning 'server 1'
+	Check ($s1.status -eq 'running' -and @($s1.subscribers).Count -eq 2 -and $s1.url -eq $origUrl1) "server 1 running again at the same url with its 2 subscribers"
+	$errText = (& $exe restart 'no such card' 2>&1 | Out-String)
+	Check ($LASTEXITCODE -eq 1 -and $errText -match 'no card') "restart of an unknown card exits 1 with a clear message"
+	$st = RdJson @('status') @()
+	Check (@($st.cards).Count -eq 3) "restart added no cards"
 	Write-Host "== discovery endpoint"
 	$disc = (Invoke-WebRequest -Uri "$api/v1/discovery" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
 	Check ($null -ne $disc.rules -and $disc.rules.Count -ge 1) "GET /v1/discovery returns declarative profile rules ($($disc.rules.Count) rule(s))"

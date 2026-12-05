@@ -2,6 +2,7 @@
 /// a Unix domain socket elsewhere. Framing is newline-delimited JSON.
 module rundock.client.transport;
 
+import std.conv : to;
 import std.exception : enforce;
 
 /// Thrown when the engine cannot be reached at its local address.
@@ -22,6 +23,42 @@ interface Connection
 	size_t readSome(ubyte[] buf);
 	/// Close the stream. Safe to call twice.
 	void close();
+	/// Give up on a read that gets no bytes for `ms` milliseconds (0 waits forever).
+	/// A timed-out read throws EngineUnavailable. Only client connections honor this.
+	void setReadTimeout(uint ms);
+}
+
+/// True when something already owns `address` (an engine, even one too busy or stuck to answer).
+bool addressInUse(string address)
+{
+	version (Windows)
+	{
+		import core.sys.windows.windows : GetLastError, WaitNamedPipeW;
+		import std.utf : toUTF16z;
+
+		enum ERROR_FILE_NOT_FOUND_ = 2;
+		if (WaitNamedPipeW(address.toUTF16z, 1))
+			return true;
+		return GetLastError() != ERROR_FILE_NOT_FOUND_;
+	}
+	else
+	{
+		import std.file : exists;
+		import std.socket : Socket, AddressFamily, SocketType, UnixAddress;
+
+		if (!exists(address))
+			return false;
+		try
+		{
+			auto probe = new Socket(AddressFamily.UNIX, SocketType.STREAM);
+			scope (exit)
+				probe.close();
+			probe.connect(new UnixAddress(address));
+			return true;
+		}
+		catch (Exception)
+			return false;
+	}
 }
 
 /// Reads newline-terminated lines from a Connection.
@@ -77,6 +114,12 @@ version (Windows)
 	final class PipeConnection : Connection
 	{
 		private HANDLE h = INVALID_HANDLE_VALUE;
+		private uint readTimeoutMs;
+
+		void setReadTimeout(uint ms)
+		{
+			readTimeoutMs = ms;
+		}
 
 		/// Open `name` (for example `\\.\pipe\rundock-v1-ryan`), waiting up to timeoutMs while busy.
 		this(string name, uint timeoutMs = 2000)
@@ -114,6 +157,30 @@ version (Windows)
 
 		size_t readSome(ubyte[] buf)
 		{
+			if (readTimeoutMs > 0)
+			{
+				import core.thread : Thread;
+				import core.time : MonoTime, msecs;
+
+				// A blocking ReadFile never gives up when the engine is stuck, so wait for
+				// bytes with PeekNamedPipe and a deadline.
+				auto deadline = MonoTime.currTime + readTimeoutMs.msecs;
+				long napMs = 1;
+				while (true)
+				{
+					DWORD avail;
+					if (!PeekNamedPipe(h, null, 0, null, &avail, null))
+						return 0; // broken pipe: the engine went away
+					if (avail > 0)
+						break;
+					if (MonoTime.currTime >= deadline)
+						throw new EngineUnavailable("the Rundock engine did not answer within "
+							~ ((readTimeoutMs + 999) / 1000).to!string ~ "s; it may be stuck. Check `rundock engine status`");
+					Thread.sleep(napMs.msecs);
+					if (napMs < 20)
+						napMs *= 2;
+				}
+			}
 			DWORD got;
 			if (!ReadFile(h, buf.ptr, cast(DWORD) buf.length, &got, null))
 				return 0;
@@ -174,12 +241,20 @@ version (Windows)
 }
 else version (Posix)
 {
-	import std.socket : Socket, AddressFamily, SocketType, UnixAddress, SocketShutdown;
+	import std.socket : Socket, AddressFamily, SocketType, UnixAddress, SocketShutdown, SocketOptionLevel,
+			SocketOption, wouldHaveBlocked;
 
 	/// Client end of a Unix domain socket.
 	final class SocketConnection : Connection
 	{
 		private Socket s;
+
+		void setReadTimeout(uint ms)
+		{
+			import core.time : msecs;
+
+			s.setOption(SocketOptionLevel.SOCKET, SocketOption.RCVTIMEO, ms.msecs);
+		}
 
 		this(string path)
 		{
@@ -207,6 +282,8 @@ else version (Posix)
 		size_t readSome(ubyte[] buf)
 		{
 			auto n = s.receive(buf);
+			if (n == Socket.ERROR && wouldHaveBlocked())
+				throw new EngineUnavailable("the Rundock engine did not answer in time; it may be stuck. Check `rundock engine status`");
 			return n > 0 ? cast(size_t) n : 0;
 		}
 

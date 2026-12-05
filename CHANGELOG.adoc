@@ -3,6 +3,22 @@
 
 == Unreleased
 
+=== `rundock restart`
+
+* `rundock restart <card>` stops the card's whole process tree (the Job Object on Windows, the session on POSIX) and starts it again with the same command, folder, environment, and steps. It prints the new pid and URL, and the pid it stopped.
+* The card keeps its id, key, subscribers, and log. An auto port is kept when it frees up, so the URL does not change. A stopped card just starts. A server that was running outside Rundock is restarted inside Rundock so its output is captured.
+* `rundock rerun` still needs a stopped card. `restart` works on a running one.
+* A card can now be named by its name (`rundock restart web`) as well as by id or key, when exactly one card has that name. A name shared by several cards is an error that lists their ids.
+* Engine API: `cards.restart` (`POST /v1/cards/{card}/restart`) returns `{action, wasRunning, previousPid, card}`. The MCP `rundock_control` tool accepts `restart`.
+
+=== CLI fixes
+
+* `rundock ensure` and `rundock serve` with nothing to run print usage to stderr and exit 2 straight away. They check for a command after `--`, steps, or a card declared in `.devcentr.sdl` before they contact the engine.
+* `rundock cards` is a command now. It was a section in `rundock ?` but not a subcommand, so it answered `unknown command` on stderr and printed nothing on stdout. It lists one line per card with id, name, status, pid, and URL (`-json` for the full records), and says so when nothing is docked.
+* `rundock ? ensure` works. `help.sdl` nests every command under `commands`, and prohelp only matches a path from the top, so a bare command name was not found. A bare command name, and every subcommand that shares a section (`stop`, `rerun`, `poll`, and so on), now resolves to its section. `rundock ? restart` has its own section, and a test checks that every command the CLI accepts has help.
+* The CLI and `rundock:client` stop waiting when the engine does not answer. A call gives up after 30 seconds (`RUNDOCK_RPC_TIMEOUT_SEC`, `0` waits forever), and when an engine owns the pipe but never answers, the CLI says so and names its pid instead of starting another engine. `rundock engine status` reports that state instead of "not running".
+* A second engine that finds the pipe or socket taken exits before it reads the registry. Before, each failed start re-attached cards, wrote an `engine.started` event, and could save over the running engine's registry.
+* The pipe and HTTP accept loops sleep briefly after a failed accept instead of spinning a core.
 === Theme presets and a theme builder
 
 * Light and dark are chosen separately. A theme file is one scheme, so a light theme can be paired with any dark theme.

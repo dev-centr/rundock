@@ -205,12 +205,12 @@ private immutable string toolsJson = q"JSON
   },
   {
     "name": "rundock_control",
-    "description": "Run an agent-safe lifecycle action on a card: stop, wake, freeze, rerun, archive, or unarchive. Card destruction is intentionally user-only and not exposed here.",
+    "description": "Run an agent-safe lifecycle action on a card: stop, wake, freeze, rerun, restart (stop the whole process tree if live, then start it again with the same command, folder, environment, and subscribers), archive, or unarchive. Card destruction is intentionally user-only and not exposed here.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "card": { "type": "string", "description": "Card id or full key." },
-        "action": { "type": "string", "enum": ["stop", "wake", "freeze", "rerun", "archive", "unarchive"] },
+        "action": { "type": "string", "enum": ["stop", "wake", "freeze", "rerun", "restart", "archive", "unarchive"] },
         "as": { "type": "string", "description": "Optional caller subscriber identity '<harness>:<chatId>'." }
       },
       "required": ["card", "action"]
@@ -690,9 +690,9 @@ private JSONValue callTool(string name, JSONValue a, McpBackend backend)
 			auto action = getStr(a, "action");
 			if (!card.length || !action.length)
 				return toolText("error: `card` and `action` are required.", true);
-			immutable allowed = ["stop", "wake", "freeze", "rerun", "archive", "unarchive"];
+			immutable allowed = ["stop", "wake", "freeze", "rerun", "restart", "archive", "unarchive"];
 			if (!allowed.canFind(action))
-				return toolText("error: unsupported action '" ~ action ~ "' (allowed: stop, wake, freeze, rerun, archive, unarchive).", true);
+				return toolText("error: unsupported action '" ~ action ~ "' (allowed: stop, wake, freeze, rerun, restart, archive, unarchive).", true);
 			JSONValue p = JSONValue.emptyObject;
 			p["card"] = card;
 			if (getStr(a, "as").length)

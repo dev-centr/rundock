@@ -91,6 +91,12 @@ rundock run --name smoke --wait -- dub run -- --version
 # See everything, with Unused at the bottom
 rundock status
 
+# One line per card: id, name, status, pid, and url
+rundock cards
+
+# Stop the whole process tree of a card and start it again with the same setup (by id or name)
+rundock restart "server 1"
+
 # Hand a push to the most recently active connected chat
 rundock push request "server 1"
 ----

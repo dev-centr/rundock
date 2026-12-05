@@ -18,6 +18,9 @@ import std.string : leftJustify;
 
 import rundock.client;
 import rundock.colorize;
+import rundock.client.transport : addressInUse;
+import rundock.engine.identity : probe;
+import rundock.engine.manifest : loadManifest, ManifestException;
 import rundock.engine.model : getStr, getLong, getBool;
 
 /// Bad command-line usage (exit code 2).
@@ -197,11 +200,13 @@ private void printCards(const JSONValue[] cards)
 }
 
 /// SM-6 style report after starting or reusing a card. Log path last.
-private void printStarted(const JSONValue c, string action)
+private void printStarted(const JSONValue c, string action, string was = "")
 {
 	auto id = getStr(c, "id");
 	writeln(id, " ", action, getLong(c, "pid") ? " (pid " ~ getLong(c, "pid").to!string ~ ")" : "");
 	writeln("  card:    ", getStr(c, "key"));
+	if (was.length)
+		writeln("  was:     ", was);
 	if (getStr(c, "url").length)
 		writeln("  url:     ", getStr(c, "url"));
 	auto wt = c["worktree"];
@@ -506,6 +511,8 @@ int run(string[] argv)
 		return cmdEnsure(parseArgs(rest));
 	case "rerun":
 		return cmdRerun(parseArgs(rest));
+	case "restart":
+		return cmdRestart(parseArgs(rest));
 	case "subscribe":
 	case "unsubscribe":
 		return cmdSub(cmd, parseArgs(rest));
@@ -526,6 +533,8 @@ int run(string[] argv)
 	case "status":
 	case "state":
 		return cmdStatus(parseArgs(rest), "");
+	case "cards":
+		return cmdCards(parseArgs(rest));
 	case "show":
 		return cmdShow(parseArgs(rest));
 	case "output":
@@ -566,6 +575,14 @@ private int cmdEngine(Args a)
 		auto rd = new RundockClient();
 		if (!rd.tryConnect())
 		{
+			if (addressInUse(rd.address))
+			{
+				if (a.flag("json"))
+					writeln(`{"running":true,"responding":false}`);
+				else
+					writeln("A Rundock engine owns ", rd.address, " but is not answering (it may be stuck). End the engine process, then run any rundock command to start a fresh one; running cards re-attach.");
+				return 1;
+			}
 			if (a.flag("json"))
 				writeln(`{"running":false}`);
 			else
@@ -644,6 +661,8 @@ private int cmdServe(Args a)
 
 private int cmdStart(Args a, string kind)
 {
+	if (kind == "server")
+		requireRunnable(a, "serve");
 	auto p = specParams(a, kind);
 	if (kind == "folder-server")
 	{
@@ -694,8 +713,60 @@ private int cmdStart(Args a, string kind)
 	return 0;
 }
 
+/// `ensure` and `serve` need something to run: a command after `--`, steps, or a card declared in
+/// `.devcentr.sdl`. Without one, fail now with usage rather than ask the engine.
+private void requireRunnable(const Args a, string cmd)
+{
+	if (a.command.length || a.opt("steps-json").length || a.opt("steps-file").length || a.optList("step").length)
+		return;
+	if (a.opt("kind") == "folder-server" || a.opt("branch").length || a.opt("worktree").length)
+		return; // the engine resolves these against another checkout
+	string[] dirs = [getcwd()];
+	try
+	{
+		auto wt = probe(getcwd());
+		if (wt.path.length && wt.path != dirs[0])
+			dirs ~= wt.path;
+	}
+	catch (Exception)
+	{
+	}
+	foreach (d; dirs)
+	{
+		try
+		{
+			auto m = loadManifest(d);
+			foreach (mc; m.cards)
+				if (mc.command.length || mc.steps.length || mc.serveDir.length)
+					return;
+		}
+		catch (ManifestException)
+			return; // let the engine report the broken manifest
+		catch (Exception)
+		{
+		}
+	}
+	throw new UsageException(usageFor(cmd));
+}
+
+/// The usage block printed (to stderr, exit 2) when `ensure` or `serve` has nothing to run.
+string usageFor(string cmd)
+{
+	string head = cmd ~ " needs a command to run, and none was given after `--` or declared in .devcentr.sdl.";
+	if (cmd == "serve")
+		return head ~ "\n\nusage: rundock serve [--project P] [--variant V] [--name N] [--port auto|N] [-listen] -- <command>"
+			~ "\n       rundock serve status | stop [N]"
+			~ "\nexample: rundock serve --name web -- pnpm dev --port {port}"
+			~ "\nRun `rundock ? serve` for details.";
+	return head ~ "\n\nusage: rundock ensure [--project P] [--variant V] [--name N] [--branch B | --worktree PATH] [--port auto|N] --as harness:chatId [-json] -- <command>"
+		~ "\n       rundock ensure ... (--step \"Label::cmd ...\" ... | --steps-json JSON | --steps-file PATH)"
+		~ "\nexample: rundock ensure --project FTN --branch fix-nav --as harness:chat-42 -- pnpm dev --port {port}"
+		~ "\nRun `rundock ? ensure` for details.";
+}
+
 private int cmdEnsure(Args a)
 {
+	requireRunnable(a, "ensure");
 	auto p = specParams(a, "");
 	auto rd = connect();
 	auto r = rd.call("cards.ensure", p);
@@ -736,6 +807,90 @@ private int cmdRerun(Args a)
 	else
 		printStarted(c, "re-run");
 	return 0;
+}
+
+private int cmdRestart(Args a)
+{
+	auto card = needCard(a, "restart needs a card id or name: rundock restart \"server 1\"  (or: rundock restart web)");
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	p["card"] = card;
+	if (asOf(a).length)
+		p["as"] = asOf(a);
+	auto r = rd.call("cards.restart", p);
+	if (a.flag("json"))
+	{
+		printJson(r);
+		return 0;
+	}
+	auto prev = getLong(r, "previousPid");
+	string was;
+	if (getBool(r, "wasRunning") && prev)
+		was = "stopped pid " ~ prev.to!string ~ " and its process tree";
+	else
+		was = "was not running";
+	printStarted(r["card"], "restarted", was);
+	return 0;
+}
+
+private int cmdCards(Args a)
+{
+	auto rd = connect();
+	JSONValue p = JSONValue.emptyObject;
+	if (a.flag("refresh"))
+		p["refresh"] = true;
+	bool wantArchived = a.flag("archived") || a.flag("all");
+	if (wantArchived)
+		p["includeArchived"] = true;
+	auto st = rd.call("state.get", p);
+	JSONValue[] cards;
+	foreach (c; st["cards"].array)
+	{
+		if (a.flag("archived") && !a.flag("all") && !getBool(c, "archived"))
+			continue;
+		if (a.opt("project").length && getStr(c, "project") != a.opt("project"))
+			continue;
+		cards ~= c;
+	}
+	if (a.flag("json"))
+	{
+		JSONValue o = JSONValue.emptyObject;
+		o["seq"] = st["seq"];
+		o["cards"] = JSONValue(cards);
+		printJson(o);
+		return 0;
+	}
+	write(cardsTable(cards));
+	return 0;
+}
+
+/// The `rundock cards` listing: id, name, status, pid, and url, or a hint when nothing is docked.
+string cardsTable(const JSONValue[] cards)
+{
+	if (!cards.length)
+		return "No cards. Start one with `rundock ensure`, `rundock serve`, `rundock folder`, `rundock app`, or `rundock run`.\n";
+	string[][] rows = [["ID", "NAME", "STATUS", "PID", "URL"]];
+	foreach (c; cards)
+	{
+		auto pid = getLong(c, "pid");
+		auto name = getStr(c, "name");
+		rows ~= [getStr(c, "id"), name.length ? name : "-", getStr(c, "status"), pid ? pid.to!string : "-",
+			getStr(c, "url").length ? getStr(c, "url") : "-"];
+	}
+	size_t[5] w;
+	foreach (r; rows)
+		foreach (i, cell; r)
+			if (cell.length > w[i])
+				w[i] = cell.length;
+	string o;
+	foreach (r; rows)
+	{
+		string line;
+		foreach (i, cell; r)
+			line ~= i + 1 < r.length ? cell.leftJustify(w[i] + 2) : cell;
+		o ~= line ~ "\n";
+	}
+	return o;
 }
 
 private int cmdSub(string cmd, Args a)

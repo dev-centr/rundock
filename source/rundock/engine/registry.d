@@ -5,6 +5,7 @@ module rundock.engine.registry;
 
 import core.sync.condition : Condition;
 import core.sync.mutex : Mutex;
+import core.thread : Thread;
 import core.time : msecs, MonoTime, Duration;
 import std.algorithm.sorting : sort;
 import std.array : array;
@@ -382,7 +383,27 @@ final class Registry
 			if (hit !is null)
 				return hit;
 		}
-		throw new RpcError(ErrCode.notFound, "no card '" ~ r ~ "'. Run `rundock status` to list cards.");
+		// A card name (`web`), when exactly one card has it.
+		{
+			import std.uni : sicmp;
+			import std.array : join;
+
+			Card[] named;
+			foreach (c; cards)
+				if (c.name.length && sicmp(c.name, r) == 0)
+					named ~= c;
+			if (named.length == 1)
+				return named[0];
+			if (named.length > 1)
+			{
+				string[] ids;
+				foreach (c; named)
+					ids ~= c.shortId;
+				throw new RpcError(ErrCode.invalidParams, "name '" ~ r ~ "' matches more than one card ("
+					~ ids.join(", ") ~ "); use an id such as '" ~ named[0].shortId ~ "'");
+			}
+		}
+		throw new RpcError(ErrCode.notFound, "no card '" ~ r ~ "'. Run `rundock cards` to list cards.");
 	}
 
 	private Subscriber* touch(Card c, const Actor a, bool add)
@@ -1019,6 +1040,57 @@ final class Registry
 			spawnLocked(c);
 			saveLocked();
 			return toJson(c);
+		}
+	}
+
+	/// Stop the card's whole process tree when it is live, then start it again with the
+	/// recorded command, cwd, environment, and steps. The card keeps its identity, its
+	/// subscriber list, and (for an auto port) its port, so the URL stays the same when
+	/// the port frees up. Also takes over an externally observed process. Unlike
+	/// `rerun`, this works on a running card.
+	JSONValue restart(string ref_, const Actor a)
+	{
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			if (c.kind != Kind.folderServer && c.command.length == 0 && c.steps.length == 0)
+				throw new RpcError(ErrCode.domain, c.shortId ~ " has no recorded command to restart");
+			immutable previousPid = c.pid;
+			immutable wasLive = c.live;
+			immutable wantedPort = c.port;
+			if (wasLive)
+			{
+				stopLocked(c, "restarting");
+				// A killed tree can take a moment to let go of its log file and listening
+				// port. Wait (briefly) so the new process can append to the log and keep the URL.
+				foreach (i; 0 .. 100)
+				{
+					bool logFree = true;
+					if (c.logPath.length && exists(c.logPath))
+					{
+						try
+						{
+							append(c.logPath, ""); // the same open the new process start does
+						}
+						catch (Exception)
+							logFree = false;
+					}
+					bool portIsFree = !(wantedPort && c.portAuto) || portFree(wantedPort);
+					if (logFree && portIsFree)
+						break;
+					Thread.sleep(50.msecs);
+				}
+			}
+			c.observed = false;
+			touch(c, a, false);
+			spawnLocked(c);
+			saveLocked();
+			JSONValue r = JSONValue.emptyObject;
+			r["action"] = "restarted";
+			r["wasRunning"] = wasLive;
+			r["previousPid"] = previousPid;
+			r["card"] = toJson(c);
+			return r;
 		}
 	}
 
