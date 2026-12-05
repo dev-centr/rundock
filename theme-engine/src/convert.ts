@@ -1,13 +1,17 @@
 import { hslToHex, hslToRgb, parseHsl } from "./color";
-import { ALIAS_CSS, TOKEN_CSS, TOKEN_KEYS, type ThemeTokens } from "./tokens";
 import type { ThemeDocument } from "./document";
 import { resolveTheme } from "./document";
+import { partToken } from "./components";
+import { DUI_FIELDS, duiToken } from "./kits/dui";
+import { SOLID_UI_ALIASES } from "./kits/solid-ui";
+import { TOKEN_CSS, TOKEN_KEYS, cssSourceVars } from "./tokens";
 
-export type ConvertTarget = "css" | "scss" | "xaml" | "dui" | "android" | "swift" | "dtcg";
+export type ConvertTarget = "css" | "scss" | "solid-ui" | "xaml" | "dui" | "android" | "swift" | "dtcg";
 
 export const CONVERT_TARGETS: { id: ConvertTarget; label: string }[] = [
   { id: "css", label: "CSS custom properties" },
   { id: "scss", label: "SCSS variables" },
+  { id: "solid-ui", label: "solid-ui variables" },
   { id: "xaml", label: "XAML resource dictionary" },
   { id: "dui", label: "dui ThemeColors (D)" },
   { id: "android", label: "Android colors.xml" },
@@ -38,13 +42,27 @@ function rgbOf(triplet: string): [number, number, number] {
   return hslToRgb(parseHsl(triplet));
 }
 
-/** CSS custom properties for one scheme. Light paints `:root`. Dark paints `.dark`. */
+/** Engine token names for one scheme. Light paints `:root`. Dark paints `.dark`. This is not a component kit. */
 export function toCss(doc: ThemeDocument, colors?: string[]): string {
   const tokens = resolveTheme(doc, colors);
   const selector = doc.scheme === "dark" ? ".dark" : ":root";
   const lines = [`${selector} {`];
-  for (const key of TOKEN_KEYS) lines.push(`  ${TOKEN_CSS[key]}: ${tokens[key]};`);
-  for (const [alias, key] of Object.entries(ALIAS_CSS)) lines.push(`  ${alias}: ${tokens[key]};`);
+  for (const [name, value] of Object.entries(cssSourceVars(tokens))) lines.push(`  ${name}: ${value};`);
+  lines.push("}", "");
+  return lines.join("\n");
+}
+
+/** The solid-ui kit's variable names, filled from the component specification. */
+export function toSolidUi(doc: ThemeDocument, colors?: string[]): string {
+  const tokens = resolveTheme(doc, colors);
+  const selector = doc.scheme === "dark" ? ".dark" : ":root";
+  const lines = [
+    "/* solid-ui kit. These names are the kit's, bound to component parts. */",
+    `${selector} {`,
+  ];
+  for (const alias of SOLID_UI_ALIASES) {
+    lines.push(`  ${alias.variable}: ${tokens[partToken(alias.component, alias.part)]};`);
+  }
   lines.push("}", "");
   return lines.join("\n");
 }
@@ -76,50 +94,7 @@ export function toXaml(doc: ThemeDocument, colors?: string[]): string {
   return lines.join("\n");
 }
 
-/**
- * dui paints with `ThemeColors` (`ColorRgba`), not a stylesheet.
- * dew is the display list underneath; it has no theme file of its own.
- */
-const DUI_FIELDS: { field: string; token: keyof ThemeTokens }[] = [
-  { field: "windowBackground", token: "surface0" },
-  { field: "controlBackground", token: "surface1" },
-  { field: "groupedBackground", token: "surface2" },
-  { field: "sidebarBackground", token: "surface2" },
-  { field: "toolbarBackground", token: "toolbar1" },
-  { field: "label", token: "textPrimary" },
-  { field: "secondaryLabel", token: "textMuted" },
-  { field: "tertiaryLabel", token: "textMuted" },
-  { field: "quaternaryLabel", token: "textMuted" },
-  { field: "separator", token: "borderSubtle" },
-  { field: "accent", token: "copper" },
-  { field: "accentPressed", token: "linkHover" },
-  { field: "onAccent", token: "copperInk" },
-  { field: "controlBorder", token: "borderStrong" },
-  { field: "focusRing", token: "copper" },
-  { field: "destructive", token: "statusError" },
-  { field: "onDestructive", token: "destructiveForeground" },
-  { field: "textFieldBackground", token: "surface1" },
-  { field: "searchFieldBackground", token: "surface1" },
-  { field: "selectedContentBackground", token: "surface3" },
-  { field: "selectedText", token: "textPrimary" },
-  { field: "checkboxStroke", token: "borderStrong" },
-  { field: "checkboxFill", token: "copper" },
-  { field: "switchTrackOff", token: "surface3" },
-  { field: "switchTrackOn", token: "copper" },
-  { field: "switchThumb", token: "copperInk" },
-  { field: "cardBackground", token: "surface1" },
-  { field: "cardBorder", token: "borderSubtle" },
-  { field: "popoverBackground", token: "surface1" },
-  { field: "mutedBackground", token: "surface2" },
-  { field: "hoverBackground", token: "surface2" },
-  { field: "pressedBackground", token: "surface3" },
-  { field: "disabledBackground", token: "surface2" },
-  { field: "disabledLabel", token: "textMuted" },
-  { field: "success", token: "statusRunning" },
-  { field: "warning", token: "statusPush" },
-  { field: "backdrop", token: "shadowColor" },
-];
-
+/** dui `ThemeColors`. Each field is a component part. dew has no theme file of its own. */
 export function toDui(doc: ThemeDocument, colors?: string[]): string {
   const tokens = resolveTheme(doc, colors);
   const fn = camel(doc.name) + (doc.scheme === "dark" ? "Dark" : "Light");
@@ -130,9 +105,9 @@ export function toDui(doc: ThemeDocument, colors?: string[]): string {
     `ThemeColors ${fn}() {`,
     "    ThemeColors theme;",
   ];
-  for (const { field, token } of DUI_FIELDS) {
-    const [r, g, b] = rgbOf(tokens[token]);
-    lines.push(`    theme.${field} = ColorRgba.rgb(${r}, ${g}, ${b});`);
+  for (const field of DUI_FIELDS) {
+    const [r, g, b] = rgbOf(tokens[duiToken(field)]);
+    lines.push(`    theme.${field.field} = ColorRgba.rgb(${r}, ${g}, ${b});`);
   }
   lines.push("    return theme;", "}", "");
   return lines.join("\n");
@@ -182,6 +157,7 @@ export function convertTheme(doc: ThemeDocument, target: ConvertTarget, colors?:
   switch (target) {
     case "css": return toCss(doc, colors);
     case "scss": return toScss(doc, colors);
+    case "solid-ui": return toSolidUi(doc, colors);
     case "xaml": return toXaml(doc, colors);
     case "dui": return toDui(doc, colors);
     case "android": return toAndroid(doc, colors);

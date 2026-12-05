@@ -31,17 +31,31 @@ An older pair file (`rundockTheme` with `modes.light` and `modes.dark`) is read 
 | `oled` | dark | none | True black grayscale |
 | `day` | light | none | Cool near-neutral paper |
 | `dusk` | dark | none | Cool near-neutral charcoal |
+| `pastels-light` | light | none | Lilac, mint, and blush |
+| `pastels-dark` | dark | none | The same pastels on a soft dark ground |
 
 Dusk is not brown. Leather is the brown one.
+
+## Component specification
+
+`serializeComponentSpecs()` writes the parts of a window, card, button, field, and the other controls, in this same file format. A part points at a theme token. It does not name a framework.
+
+A kit binds its own names to those parts:
+
+* **solid-ui** is the Kobalte kit styled like shadcn. It reads `--background`, `--primary`, and the rest. That map is `toSolidUi`.
+* **Solid** is the framework. It has no theme file. A Solid app that does not use solid-ui takes the engine's CSS tokens (`toCss`) instead.
+* **dui** binds `ThemeColors` to the same parts. dew is the display list under dui and has no theme file.
+* A React kit would bind its own names the same way. The specification does not become a React component, or a Solid component.
 
 ## Converters
 
 `convertTheme(doc, target)` writes one of:
 
-* CSS custom properties
+* CSS custom properties, using the engine's token names
+* solid-ui variables
 * SCSS variables
 * a XAML resource dictionary
-* dui `ThemeColors` as D (`ColorRgba.rgb`). dew is the display list under dui and has no stylesheet of its own
+* dui `ThemeColors` as D (`ColorRgba.rgb`)
 * Android `colors.xml`
 * SwiftUI `Color` values
 * a W3C design-token document

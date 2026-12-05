@@ -27,6 +27,7 @@ import ThemeEditor from "./ThemeEditor";
 const CONVERT_EXT: Record<ConvertTarget, string> = {
   css: "css",
   scss: "scss",
+  "solid-ui": "css",
   xaml: "xaml",
   dui: "d",
   android: "xml",

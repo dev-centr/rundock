@@ -8,7 +8,7 @@ import {
   SOLO_PATTERNS,
   hslToHex,
   parseHex,
-  previewVars,
+  solidUiPreviewVars,
   serializeTheme,
   type DuoPattern,
   type SoloPattern,
@@ -33,7 +33,7 @@ function Swatch(props: { tokens: ThemeTokens }) {
 }
 
 function ModePreview(props: { label: string; tokens: ThemeTokens; scheme: "light" | "dark" }) {
-  const style = () => ({ ...previewVars(props.tokens), "color-scheme": props.scheme }) as JSX.CSSProperties;
+  const style = () => ({ ...solidUiPreviewVars(props.tokens), "color-scheme": props.scheme }) as JSX.CSSProperties;
   return (
     <div style={style()} class="min-w-0 flex-1">
       <div class="rounded-lg border border-border bg-background p-3 text-foreground">

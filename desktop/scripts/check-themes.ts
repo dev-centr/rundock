@@ -1,19 +1,39 @@
 import { parseHsl } from "../../theme-engine/src/color.ts";
 import {
+  COMPONENT_SPECS,
   CONVERT_TARGETS,
+  DUI_FIELDS,
   DUO_PATTERNS,
   PRESETS,
+  SOLID_UI_ALIASES,
   SOLO_PATTERNS,
   contrastIssues,
   convertTheme,
   generateDuo,
   generateSolo,
   parseThemeDocuments,
+  partToken,
   resolveTheme,
+  serializeComponentSpecs,
   serializeTheme,
 } from "../../theme-engine/src/index.ts";
 
 let failed = 0;
+
+if (!serializeComponentSpecs().includes('"kind": "components"')) {
+  console.error("component specification did not serialize");
+  failed++;
+}
+for (const component of COMPONENT_SPECS) {
+  for (const part of component.parts) {
+    if (partToken(component.id, part.id) !== part.token) {
+      console.error(`part ${component.id}.${part.id} did not resolve`);
+      failed++;
+    }
+  }
+}
+for (const alias of SOLID_UI_ALIASES) partToken(alias.component, alias.part);
+for (const field of DUI_FIELDS) partToken(field.component, field.part);
 function report(label: string, tokens: Parameters<typeof contrastIssues>[0]) {
   for (const issue of contrastIssues(tokens)) {
     console.error(`${label}: ${issue.pair} is ${issue.ratio.toFixed(2)} (needs ${issue.minimum})`);

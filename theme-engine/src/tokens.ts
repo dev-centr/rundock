@@ -57,7 +57,7 @@ export const TOKEN_KEYS = [
   "terminal", "terminalForeground", "terminalMuted", "destructiveForeground",
 ] as const satisfies readonly (keyof ThemeTokens)[];
 
-/** CSS custom property for each token. These are the web contract. */
+/** CSS custom property for each token. These are the engine's own names, not a component kit's. */
 export const TOKEN_CSS: Record<keyof ThemeTokens, string> = {
   surface0: "--surface-0",
   surface1: "--surface-1",
@@ -95,40 +95,10 @@ export const TOKEN_CSS: Record<keyof ThemeTokens, string> = {
   destructiveForeground: "--destructive-foreground",
 };
 
-/** Role aliases that follow the source tokens. A preview must set these as triplets too. */
-export const ALIAS_CSS: Record<string, keyof ThemeTokens> = {
-  "--background": "surface0",
-  "--foreground": "textPrimary",
-  "--card": "surface1",
-  "--card-foreground": "textPrimary",
-  "--popover": "surface1",
-  "--popover-foreground": "textPrimary",
-  "--primary": "copper",
-  "--primary-foreground": "copperInk",
-  "--secondary": "surface2",
-  "--secondary-foreground": "textPrimary",
-  "--muted": "surface2",
-  "--muted-foreground": "textMuted",
-  "--accent": "surface3",
-  "--accent-foreground": "textPrimary",
-  "--destructive": "statusError",
-  "--destructive-foreground": "destructiveForeground",
-  "--border": "borderSubtle",
-  "--input": "borderStrong",
-  "--ring": "copper",
-};
-
 export function cssSourceVars(tokens: ThemeTokens): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of TOKEN_KEYS) out[TOKEN_CSS[key]] = tokens[key];
   return out;
-}
-
-/** Inline custom properties for a nested preview. Aliases are triplets, not var() references. */
-export function previewVars(tokens: ThemeTokens): Record<string, string> {
-  const vars = cssSourceVars(tokens);
-  for (const [alias, key] of Object.entries(ALIAS_CSS)) vars[alias] = tokens[key];
-  return vars;
 }
 
 export interface ContrastIssue {

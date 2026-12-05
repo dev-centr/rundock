@@ -2,5 +2,8 @@ export * from "./color";
 export * from "./tokens";
 export * from "./recipe";
 export * from "./document";
+export * from "./components";
 export * from "./presets";
+export * from "./kits/solid-ui";
+export * from "./kits/dui";
 export * from "./convert";

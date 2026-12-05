@@ -24,14 +24,16 @@ Colors are HSL tokens in `src/app.css`.
 The fallback paint is *Leather*: parchment and walnut, a copper accent, and status hues (verdigris running, lapis paused, stone stopped, saffron push, brick error) that meet WCAG AA.
 *Paper* is white and *OLED* is true black, grayscale, in the spirit of the shadcn default.
 *Day* and *Dusk* are near-neutral. Dusk is a cool charcoal, not brown.
+*Pastels* is lilac, mint, and blush, light and dark, and either one can be paired with any other theme.
 Status colors stay colored on the grayscale themes so a failure still reads as one.
 
 A theme file is one scheme. The Themes page (the palette button at the bottom right, and *Themes* on the Engine page) picks a light theme and a dark theme separately.
 A theme that is built from one color, or from two, shows those inputs, and changing them re-derives that theme. Paper, OLED, Day, and Dusk are fixed, so they have no inputs.
 *New theme* opens an editor that takes one color or two and offers palette patterns: neutral, tinted, monochrome, analogous, complementary, split complementary, triadic, and duo-tone layouts.
 Save both schemes, or save one. They stay independent.
-The format, the recipes, and the converters live in `@devcentr/theme-engine` (`../theme-engine`).
-Export writes a `.json5` file, or CSS, SCSS, XAML, dui `ThemeColors`, Android colors, SwiftUI, or W3C design tokens.
+The format, the component specification, the recipes, and the converters live in `@devcentr/theme-engine` (`../theme-engine`).
+A component part names which token paints it. solid-ui is one kit that binds `--primary` and the other shadcn names to those parts. Solid, the framework, is not a kit. dui binds `ThemeColors` to the same parts.
+Export writes a `.json5` file, or CSS, solid-ui variables, SCSS, XAML, dui `ThemeColors`, Android colors, SwiftUI, or W3C design tokens.
 Publish posts one scheme to the Rundock GitHub discussions.
 
 The square light/dark switch chooses which of the two selected themes is on screen.
