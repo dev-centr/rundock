@@ -363,6 +363,17 @@ export const applyUpdate = () => invoke<void>("update_apply");
 export const mcpSetupInfo = () => invoke<McpSetupInfo>("mcp_setup_info");
 export const testMcpServer = () => invoke<McpTestResult>("test_mcp_server");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
+
+/** Native save dialog. Returns the path written, or null when the dialog is cancelled. */
+export const saveThemeFile = (suggestedName: string, contents: string) =>
+  invoke<string | null>("save_theme_file", { suggestedName, contents });
+
+/** Native open dialog. Returns the file text, or null when the dialog is cancelled. */
+export const openThemeFile = () => invoke<string | null>("open_theme_file");
+
+/** Post a theme to the Rundock GitHub discussions. Returns the discussion URL. */
+export const publishThemeDiscussion = (title: string, body: string) =>
+  invoke<string>("publish_theme_discussion", { title, body });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 export const loadIcon = (icon: string, cwd: string, worktree: string, url: string, live: boolean) =>

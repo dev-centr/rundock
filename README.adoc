@@ -149,6 +149,10 @@ auto result = rd.ensure(parseJSON(`{"project":"FTN","branch":"fix-nav","as":"dev
 * link:https://github.com/dev-centr/platonic-protocol[Platonic Protocol] -- platform self-description, planned for Rundock's *Install DevCentr* flow
 * link:https://devcentr.org/[DevCentr] -- the developer workspace that will show Rundock cards in its project grid
 
+== Changelog
+
+link:CHANGELOG.adoc[Changelog].
+
 == License
 
 MIT. Copyright (c) 2026 DevCentr. See link:LICENSE[LICENSE].

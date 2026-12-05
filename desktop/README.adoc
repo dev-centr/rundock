@@ -11,7 +11,7 @@ It is a thin client of the engine's loopback HTTP + SSE API (`../docs/api-v1.ado
   The address or folder path is the link. The button runs the process.
 * *+* starts a server, a folder server, a GUI session, or a CLI run (single command or multi-step battery, optionally marked transient / auto-archived) from the UI (`cards.ensure`). The confirm button reads *Start and dock*.
 * *Connect agent (MCP)* is available both in the first-run empty state on the home screen and on the bottom bar (and the Engine status page). It explains what Rundock's built-in `rundock mcp` server does, runs an in-app live MCP handshake test, and leads with a copyable prompt so users can tell their coding agent to install and verify Rundock automatically (with Cursor deeplink, CLI one-liners, and manual `mcp.json` as fallbacks).
-* The window has no operating-system frame. The top bar is the title bar: it reads *Rundock* on the left, drags the window, and holds the *Listening* status pill, the find field, and *+*. The find field shows its shortcut as key buttons (Ctrl F by default). Away from home, a back arrow and the page name sit in the page itself, with no bar behind them. Back and forward are keyboard only (Alt Left and Alt Right by default) and move up and down that page, not through a visit history. The bottom bar holds *Connect agent*, and at the right an Update button when one is ready, an Archived button that opens that section, a Settings icon, and the light/dark switch. The app stays up until *Quit Rundock* on the Engine page. The status pill and Settings both open the Engine page, which lists keyboard shortcuts (each one changeable), version, PID, transports, paths, session counts, *Desktop widget* controls, and saved *Process discovery rules*.
+* The window has no operating-system frame. The top bar is the title bar: it reads *Rundock* on the left, drags the window, and holds the *Listening* status pill, the find field, and *+*. The find field shows its shortcut as key buttons (Ctrl F by default). Away from home, a back arrow and the page name sit in the page itself, with no bar behind them. Back and forward are keyboard only (Alt Left and Alt Right by default) and move up and down that page, not through a visit history. The bottom bar holds *Connect agent*, and at the right an Update button when one is ready, an Archived button that opens that section, a Settings icon, a Themes button, and the light/dark switch. The app stays up until *Quit Rundock* on the Engine page. The status pill and Settings both open the Engine page, which lists keyboard shortcuts (each one changeable), version, PID, transports, paths, session counts, *Desktop widget* controls, and saved *Process discovery rules*.
 * *Persistent widget & declarative discovery*: Rundock starts when you sign in to Windows (on until you turn it off) and stays running without a system tray icon. Closing the window hides it, and relaunching wakes the existing window. When a local listening service is docked or auto-detected from declarative SDLang profiles (`profiles/process-discovery.sdl` + `<stateDir>/discovery-rules.sdl`), the window comes forward, a slow glow runs around the frame, and a Windows toast is shown. A fullscreen app still waits. Unrecognized folders open the flat 2D *Folder-Prefix Disambiguation Dialog* to *Include* or *Exclude* a chosen directory depth. Auto-adopted external services carry a *Detected* badge and a 1-click *Take over* button in *Details* to restart inside Rundock for full live logs. Live output says whether that port is serving a page (and that Rundock has no log for it), returned an HTTP error or timed out, has nothing listening, or is not a web page. Only a real HTTP response gets an Open link.
 * *Details page*: icon, name, worktree, the localhost link, and a right-aligned *Open in DevCentr* button.
   When DevCentr is missing, the button opens an invitation with *Install DevCentr* (winget on Windows when the package is published, Homebrew on macOS, otherwise the Download page).
@@ -20,12 +20,23 @@ It is a thin client of the engine's loopback HTTP + SSE API (`../docs/api-v1.ado
 == Look and theme
 
 The UI uses solid-ui components copied into `src/components/ui` (Button, Badge, Card, Dialog, Tabs, TextField, Checkbox, Table, Separator, Tooltip), built on `@kobalte/core`; see `LICENSE-solid-ui.md` there and `ui.config.json`.
-Colors are a warm workbench palette defined as HSL tokens in `src/app.css`: layered surfaces (`surface-0` to `surface-3`), a copper accent, and status hues (verdigris running, lapis paused, stone stopped, saffron push, brick error) that meet WCAG AA contrast in light and dark modes.
+Colors are HSL tokens in `src/app.css`.
+The default pair is *Dusk*: parchment and walnut, a copper accent, and status hues (verdigris running, lapis paused, stone stopped, saffron push, brick error) that meet WCAG AA.
+*OLED* is a black-and-white pair in the spirit of the shadcn default, with a white light half.
+Status colors stay colored there so a failure still reads as one.
 
-The theme follows the OS `prefers-color-scheme`.
-The square toggle at the bottom right switches between light and dark; there is no "System" option.
-A manual choice is remembered only until the OS theme changes, which clears it.
-`public/theme-boot.js` applies the theme before first paint (the CSP allows only `self` scripts).
+A theme is one named file with a light half and a dark half.
+The Themes page (the palette button at the bottom right, and *Themes* on the Engine page) picks a theme and changes its primary color.
+*New theme* opens an editor that takes one color or two and offers palette patterns: neutral, tinted, monochrome, analogous, complementary, split complementary, triadic, and duo-tone layouts.
+Saving keeps the theme in local settings.
+Export writes a `.json5` file.
+Publish posts that file to the Rundock GitHub discussions.
+
+The square light/dark switch chooses which half of the current theme is on screen.
+It follows the OS `prefers-color-scheme` until you click it.
+A manual choice lasts until the OS theme changes, which clears it.
+There is no "System" option.
+`public/theme-boot.js` applies the saved theme before first paint (the CSP allows only `self` scripts).
 
 Live output is colorized by the engine (shell-colorizer) and stays plain until you hover or focus the panel; then timestamps, paths, URLs, log levels, HTTP statuses, and colors the program printed show in muted tints.
 Only the text color changes, so nothing moves, and the fade is off when reduced motion is on.

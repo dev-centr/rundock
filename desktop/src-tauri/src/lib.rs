@@ -9,6 +9,7 @@
 mod devcentr;
 mod engine;
 mod mcp;
+mod themes;
 mod tools;
 mod update;
 mod widget;
@@ -476,6 +477,9 @@ pub fn run() {
             widget::quit_app,
             update::update_check,
             update::update_apply,
+            themes::save_theme_file,
+            themes::open_theme_file,
+            themes::publish_theme_discussion,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rundock");

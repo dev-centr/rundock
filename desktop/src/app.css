@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 /*
- * Rundock palette: a workbench, not a dashboard.
+ * Dusk, the default theme. Other themes override these variables at runtime
+ * (see src/lib/theme.ts). Light and dark travel together as one named theme.
  * Light: parchment and limestone surfaces, walnut ink, a copper accent.
  * Dark: walnut-charcoal surfaces, warm bone text, the same copper, brighter.
  * Status hues are named for materials so they never read as brand color:

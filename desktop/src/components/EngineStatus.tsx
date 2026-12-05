@@ -63,6 +63,7 @@ function joinPath(dir: string, file: string): string {
 export default function EngineStatusPage(props: {
   onSelectCard: (c: Card) => void;
   onOpenAgentSetup?: () => void;
+  onOpenThemes?: () => void;
   onError: (m: string) => void;
 }) {
   const [info, setInfo] = createSignal<EngineInfo | null>(engine()?.info ?? null);
@@ -258,6 +259,11 @@ export default function EngineStatusPage(props: {
         <Button size="sm" variant="outline" disabled={busy()} onClick={() => void doRefresh()}>
           Refresh
         </Button>
+        <Show when={props.onOpenThemes}>
+          <Button size="sm" variant="outline" onClick={() => props.onOpenThemes?.()}>
+            Themes
+          </Button>
+        </Show>
         <Button size="sm" variant={conn() === "connected" ? "outline" : "default"} disabled={busy()} onClick={() => void doReconnect()}>
           {conn() === "connected" ? "Reconnect" : "Start / reconnect"}
         </Button>

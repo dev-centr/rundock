@@ -3,6 +3,12 @@
 
 == Unreleased
 
+=== Theme presets and a theme builder
+
+* A theme is a named file with a light half and a dark half. *OLED* is black and white, close to the shadcn default, with a white complement. *Dusk* is the warm parchment and walnut pair.
+* The Themes page picks a theme and changes its primary color. An editor builds a new theme from one color or two, using common palette patterns, then saves it on this computer.
+* Export writes a `.json5` file. Publish posts that file to the Rundock GitHub discussions.
+
 === Sign-in start and notice glow
 
 * Rundock starts when you sign in to Windows. That setting stays on until you turn it off.

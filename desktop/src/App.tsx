@@ -10,13 +10,14 @@ import DiscoveryDialog from "./components/DiscoveryDialog";
 import DockModal from "./components/DockModal";
 import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
+import ThemePage from "./components/ThemePage";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
 import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 
-type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" };
+type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" } | { kind: "themes" };
 
 /** Fixed columns. A growing `1fr` track shrinks every card when the next column fits. */
 const cardGrid = "grid grid-cols-[repeat(auto-fill,340px)] justify-start gap-3.5";
@@ -146,6 +147,7 @@ export default function App() {
   };
   const selectCard = (c: Card) => openChild({ kind: "card", key: c.key });
   const openEngineStatus = () => openChild({ kind: "engine" });
+  const openThemes = () => openChild({ kind: "themes" });
 
   const connLabel = () =>
     ({
@@ -259,6 +261,9 @@ export default function App() {
               <Match when={view().kind === "engine"}>
                 <span class="truncate font-medium text-foreground">Engine</span>
               </Match>
+              <Match when={view().kind === "themes"}>
+                <span class="truncate font-medium text-foreground">Themes</span>
+              </Match>
               <Match when={view().kind === "card" && currentCard()}>
                 <span class="truncate font-medium text-foreground" title={currentCard()!.key}>
                   {currentCard()!.project}
@@ -276,8 +281,12 @@ export default function App() {
             <EngineStatusPage
               onSelectCard={selectCard}
               onOpenAgentSetup={() => setAgentSetupOpen(true)}
+              onOpenThemes={openThemes}
               onError={showError}
             />
+          </Match>
+          <Match when={view().kind === "themes"}>
+            <ThemePage onError={showError} />
           </Match>
           <Match when={view().kind === "card" && currentCard()}>
             <Details card={currentCard()!} onBack={goUp} onError={showError} />
@@ -503,6 +512,22 @@ export default function App() {
             <rect x="2" y="3" width="20" height="5" rx="1" />
             <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
             <path d="M10 12h4" />
+          </svg>
+        </Button>
+        <Button
+          variant="quiet"
+          size="icon"
+          class="size-9 shrink-0 p-0"
+          aria-label="Themes"
+          aria-current={view().kind === "themes" ? "page" : undefined}
+          title="Themes"
+          onClick={openThemes}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+            <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
           </svg>
         </Button>
         <Button
