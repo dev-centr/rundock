@@ -95,6 +95,74 @@ export const TOKEN_CSS: Record<keyof ThemeTokens, string> = {
   destructiveForeground: "--destructive-foreground",
 };
 
+/** Every token, grouped for an editor. A theme uses all of these, not a four-color swatch. */
+export const TOKEN_GROUPS: { label: string; items: { key: keyof ThemeTokens; label: string }[] }[] = [
+  {
+    label: "Surfaces",
+    items: [
+      { key: "surface0", label: "Ground" },
+      { key: "surface1", label: "Panel" },
+      { key: "surface2", label: "Inset" },
+      { key: "surface3", label: "Pressed" },
+      { key: "borderSubtle", label: "Hairline" },
+      { key: "borderStrong", label: "Outline" },
+      { key: "shadowColor", label: "Shadow" },
+    ],
+  },
+  {
+    label: "Text and accent",
+    items: [
+      { key: "textPrimary", label: "Text" },
+      { key: "textMuted", label: "Muted text" },
+      { key: "copper", label: "Accent" },
+      { key: "copperInk", label: "Accent text" },
+      { key: "link", label: "Link" },
+      { key: "linkHover", label: "Link hover" },
+    ],
+  },
+  {
+    label: "Toolbars",
+    items: [
+      { key: "toolbar1", label: "Toolbar 1" },
+      { key: "toolbar1Border", label: "Toolbar 1 edge" },
+      { key: "toolbar2", label: "Toolbar 2" },
+      { key: "toolbar2Border", label: "Toolbar 2 edge" },
+      { key: "toolbar2Accent", label: "Toolbar 2 text" },
+      { key: "toolbar3", label: "Toolbar 3" },
+      { key: "toolbar3Border", label: "Toolbar 3 edge" },
+      { key: "toolbar3Accent", label: "Toolbar 3 text" },
+    ],
+  },
+  {
+    label: "Status",
+    items: [
+      { key: "statusRunning", label: "Running" },
+      { key: "statusPaused", label: "Paused" },
+      { key: "statusStopped", label: "Stopped" },
+      { key: "statusPush", label: "Waiting" },
+      { key: "statusError", label: "Failed" },
+      { key: "destructiveForeground", label: "Failed text" },
+    ],
+  },
+  {
+    label: "Kinds",
+    items: [
+      { key: "kindServer", label: "Server" },
+      { key: "kindFolder", label: "Folder" },
+      { key: "kindGui", label: "Window" },
+      { key: "kindRun", label: "Command" },
+    ],
+  },
+  {
+    label: "Output",
+    items: [
+      { key: "terminal", label: "Output ground" },
+      { key: "terminalForeground", label: "Output text" },
+      { key: "terminalMuted", label: "Output muted" },
+    ],
+  },
+];
+
 export function cssSourceVars(tokens: ThemeTokens): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of TOKEN_KEYS) out[TOKEN_CSS[key]] = tokens[key];

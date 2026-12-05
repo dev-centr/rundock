@@ -72,6 +72,33 @@ for (const theme of PRESETS) {
   }
 }
 
+const dusk = PRESETS.find((theme) => theme.id === "dusk")!;
+const duskTint = resolveTheme(dusk, ["#c45050"]);
+report("dusk tint", duskTint);
+if (duskTint.surface0 === dusk.tokens.surface0) {
+  console.error("dusk tint did not move the ground");
+  failed++;
+}
+if (duskTint.statusError !== dusk.tokens.statusError) {
+  console.error("dusk tint recolored the failure hue");
+  failed++;
+}
+
+const paper = PRESETS.find((theme) => theme.id === "paper")!;
+const paperAccent = resolveTheme(paper, ["#2255aa"]);
+report("paper accent", paperAccent);
+if (paperAccent.surface0 !== paper.tokens.surface0) {
+  console.error("paper accent recolored the ground");
+  failed++;
+}
+if (paperAccent.copper === paper.tokens.copper) {
+  console.error("paper accent did not move the accent");
+  failed++;
+}
+
+const pastels = PRESETS.find((theme) => theme.id === "pastels-light")!;
+report("pastels rehue", resolveTheme(pastels, ["#d8b4fe", "#99f6e4", "#fecdd3"]));
+
 const leather = PRESETS.find((theme) => theme.id === "leather-dark")!;
 const shifted = resolveTheme(leather, [leather.recipe!.colors[0], "#2255aa"]);
 if (shifted.copper === leather.tokens.copper) {

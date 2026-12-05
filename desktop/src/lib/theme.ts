@@ -8,8 +8,10 @@ import {
   DEFAULT_LIGHT_ID,
   PRESETS,
   cssSourceVars,
+  fmt,
   hslToHex,
   inputCount,
+  isHslTriplet,
   inputLabels,
   parseHex,
   parseThemeDocuments,
@@ -24,6 +26,7 @@ import {
   type ThemeMode,
   type ThemeTokens,
   TOKEN_CSS,
+  TOKEN_KEYS,
 } from "@devcentr/theme-engine";
 
 export type { ThemeDocument, ThemeMode, ThemeTokens };
@@ -48,8 +51,10 @@ interface Settings {
   darkId: string;
   mode: ModeChoice | null;
   custom: StoredTheme[];
-  /** Replacement input colors for a builtin theme that has a recipe. */
+  /** Replacement input colors for a theme that has a recipe. */
   inputs: Record<string, string[]>;
+  /** Hand edits of individual tokens, layered on the derived paint. */
+  tokenEdits: Record<string, Partial<ThemeTokens>>;
   /** Resolved source custom properties for theme-boot.js. */
   applied: { light: Record<string, string>; dark: Record<string, string> };
 }
@@ -167,6 +172,7 @@ function migrateV1(raw: Record<string, unknown>): Settings {
     mode: modeTheme && modeSystem ? { theme: modeTheme, system: modeSystem } : null,
     custom,
     inputs,
+    tokenEdits: {},
     applied: { light: {}, dark: {} },
   };
 }
@@ -191,6 +197,7 @@ function load(): Settings {
     mode: readLegacyMode(),
     custom: [],
     inputs: {},
+    tokenEdits: {},
     applied: { light: {}, dark: {} },
   });
   try {
@@ -211,6 +218,7 @@ function load(): Settings {
       mode: modeTheme && modeSystem ? { theme: modeTheme, system: modeSystem } : null,
       custom,
       inputs: sanitizeInputs(raw.inputs),
+      tokenEdits: sanitizeTokenEdits(raw.tokenEdits),
       applied: { light: {}, dark: {} },
     };
   } catch {
@@ -220,6 +228,25 @@ function load(): Settings {
 
 function byId(s: Pick<Settings, "custom">, id: string): StoredTheme | PresetTheme | null {
   return presetById(id) ?? s.custom.find((theme) => theme.id === id) ?? null;
+}
+
+function sanitizeTokenEdits(value: unknown): Record<string, Partial<ThemeTokens>> {
+  if (!value || typeof value !== "object") return {};
+  const out: Record<string, Partial<ThemeTokens>> = {};
+  for (const [id, edits] of Object.entries(value as Record<string, unknown>)) {
+    if (!edits || typeof edits !== "object") continue;
+    const partial: Partial<ThemeTokens> = {};
+    for (const [key, raw] of Object.entries(edits as Record<string, unknown>)) {
+      if (!(TOKEN_KEYS as readonly string[]).includes(key) || typeof raw !== "string") continue;
+      if (isHslTriplet(raw)) partial[key as keyof ThemeTokens] = raw.trim();
+    }
+    if (Object.keys(partial).length) out[id] = partial;
+  }
+  return out;
+}
+
+function withEdits(tokens: ThemeTokens, edits: Partial<ThemeTokens> | undefined): ThemeTokens {
+  return edits ? { ...tokens, ...edits } : tokens;
 }
 
 function liveColors(theme: StoredTheme | PresetTheme, inputs: Record<string, string[]>): string[] | undefined {
@@ -249,7 +276,7 @@ export interface ThemeEntry {
   scheme: ThemeMode;
   blurb: string;
   builtin: boolean;
-  inputs: 0 | 1 | 2;
+  inputs: number;
   labels: string[];
 }
 
@@ -282,7 +309,7 @@ export function themeTokens(id: string): ThemeTokens | null {
   const s = settings();
   const themeDoc = byId(s, id);
   if (!themeDoc) return null;
-  return resolveTheme(themeDoc, liveColors(themeDoc, s.inputs));
+  return withEdits(resolveTheme(themeDoc, liveColors(themeDoc, s.inputs)), s.tokenEdits[id]);
 }
 
 export function themeInputColors(id: string): string[] {
@@ -296,9 +323,13 @@ export function hasInputOverride(id: string): boolean {
   return Boolean(settings().inputs[id]);
 }
 
+export function hasTokenEdits(id: string): boolean {
+  return Boolean(settings().tokenEdits[id] && Object.keys(settings().tokenEdits[id]).length);
+}
+
 function paint(s: Settings, id: string): ThemeTokens {
   const themeDoc = byId(s, id) ?? presetById(id.endsWith("dark") ? DEFAULT_DARK_ID : DEFAULT_LIGHT_ID)!;
-  return resolveTheme(themeDoc, liveColors(themeDoc, s.inputs));
+  return withEdits(resolveTheme(themeDoc, liveColors(themeDoc, s.inputs)), s.tokenEdits[id]);
 }
 
 function applyAppearance(mode: ThemeMode, tokens: ThemeTokens) {
@@ -321,6 +352,7 @@ function commit(next: Settings) {
     mode: next.mode,
     custom: next.custom,
     inputs: next.inputs,
+    tokenEdits: next.tokenEdits,
     applied: {
       light: cssSourceVars(paint({ ...next, lightId, darkId }, lightId)),
       dark: cssSourceVars(paint({ ...next, lightId, darkId }, darkId)),
@@ -359,24 +391,44 @@ export function setThemeColors(id: string, colors: string[]): boolean {
   const hexesNext = parsed.map((color) => hslToHex(color!));
   const authored = (themeDoc.authoredColors ?? themeDoc.recipe.colors).map((color) => color.toLowerCase());
   const matches = hexesNext.every((color, index) => color.toLowerCase() === authored[index]);
-  if (presetById(id)) {
-    const inputs = { ...s.inputs };
-    if (matches) delete inputs[id];
-    else inputs[id] = hexesNext;
-    commit({ ...s, inputs });
-    return true;
-  }
-  const updated = matches ? themeDoc : { ...withColors(themeDoc, hexesNext), id };
-  commit({ ...s, custom: s.custom.map((theme) => (theme.id === id ? updated : theme)) });
+  const inputs = { ...s.inputs };
+  const tokenEdits = { ...s.tokenEdits };
+  delete tokenEdits[id];
+  if (matches) delete inputs[id];
+  else inputs[id] = hexesNext;
+  commit({ ...s, inputs, tokenEdits });
   return true;
 }
 
-export function clearThemeColors(id: string) {
+export function setTokenValue(id: string, key: keyof ThemeTokens, value: string): boolean {
   const s = settings();
-  if (!s.inputs[id]) return;
+  const themeDoc = byId(s, id);
+  if (!themeDoc) return false;
+  const parsed = parseHex(value);
+  const triplet = parsed ? fmt(parsed) : isHslTriplet(value) ? value.trim() : null;
+  if (!triplet) return false;
+  const base = resolveTheme(themeDoc, liveColors(themeDoc, s.inputs));
+  const edits = { ...(s.tokenEdits[id] ?? {}) };
+  if (base[key] === triplet) delete edits[key];
+  else edits[key] = triplet;
+  const tokenEdits = { ...s.tokenEdits };
+  if (Object.keys(edits).length) tokenEdits[id] = edits;
+  else delete tokenEdits[id];
+  commit({ ...s, tokenEdits });
+  return true;
+}
+
+export function resetTheme(id: string) {
+  const s = settings();
   const inputs = { ...s.inputs };
+  const tokenEdits = { ...s.tokenEdits };
   delete inputs[id];
-  commit({ ...s, inputs });
+  delete tokenEdits[id];
+  commit({ ...s, inputs, tokenEdits });
+}
+
+export function clearThemeColors(id: string) {
+  resetTheme(id);
 }
 
 function displayName(name: string, scheme: ThemeMode): string {
@@ -394,11 +446,14 @@ export function saveCustomTheme(doc: ThemeDocument): string {
   const stored: StoredTheme = { ...doc, id, name, blurb: doc.blurb || "Saved on this computer." };
   const custom = existing ? s.custom.map((theme) => (theme.id === id ? stored : theme)) : [...s.custom, stored];
   const inputs = { ...s.inputs };
+  const tokenEdits = { ...s.tokenEdits };
   delete inputs[id];
+  delete tokenEdits[id];
   commit({
     ...s,
     custom,
     inputs,
+    tokenEdits,
     lightId: doc.scheme === "light" ? id : s.lightId,
     darkId: doc.scheme === "dark" ? id : s.darkId,
   });
@@ -409,11 +464,14 @@ export function deleteCustomTheme(id: string) {
   const s = settings();
   if (!s.custom.some((theme) => theme.id === id)) return;
   const inputs = { ...s.inputs };
+  const tokenEdits = { ...s.tokenEdits };
   delete inputs[id];
+  delete tokenEdits[id];
   commit({
     ...s,
     custom: s.custom.filter((theme) => theme.id !== id),
     inputs,
+    tokenEdits,
     lightId: s.lightId === id ? DEFAULT_LIGHT_ID : s.lightId,
     darkId: s.darkId === id ? DEFAULT_DARK_ID : s.darkId,
   });
@@ -430,11 +488,14 @@ export function documentFor(id: string): ThemeDocument {
   const themeDoc = byId(s, id);
   if (!themeDoc) throw new Error("That theme is not on this computer.");
   const colors = liveColors(themeDoc, s.inputs);
+  let doc = stripId(themeDoc);
   if (themeDoc.recipe && colors) {
     const authored = (themeDoc.authoredColors ?? themeDoc.recipe.colors).map((color) => color.toLowerCase());
-    if (colors.some((color, index) => color.toLowerCase() !== authored[index])) return withColors(stripId(themeDoc), colors);
+    if (colors.some((color, index) => color.toLowerCase() !== authored[index])) doc = withColors(doc, colors);
   }
-  return stripId(themeDoc);
+  const edits = s.tokenEdits[id];
+  if (edits) doc = { ...doc, tokens: { ...doc.tokens, ...edits } };
+  return doc;
 }
 
 export function discussionBody(doc: ThemeDocument): string {

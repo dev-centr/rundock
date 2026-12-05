@@ -1,5 +1,16 @@
 import { parseHex } from "./color";
-import { DUO_PATTERNS, SOLO_PATTERNS, paintScheme, type DuoPattern, type SoloPattern } from "./recipe";
+import {
+  DUO_PATTERNS,
+  SOLO_PATTERNS,
+  applyPastelTrio,
+  applyTint,
+  paintScheme,
+  patternSlots,
+  recolorPrimary,
+  type DuoPattern,
+  type SoloPattern,
+  type ThemePattern,
+} from "./recipe";
 import { TOKEN_KEYS, type ThemeMode, type ThemeTokens } from "./tokens";
 
 /** A theme file is one scheme. Light and dark are chosen separately. */
@@ -9,12 +20,14 @@ export interface ThemeDocument {
   scheme: ThemeMode;
   blurb?: string;
   /**
-   * How the paint is derived. Absent on a fixed theme (OLED, Paper, Dusk, Day).
-   * A solo pattern uses one color. A duo pattern uses two.
+   * How the paint is derived from input colors. The number of colors depends on
+   * the pattern: one tint, one accent, two for a ground and an accent, three
+   * for pastels. Absent only when a theme has no inputs at all.
    */
   recipe?: {
-    pattern: SoloPattern | DuoPattern;
+    pattern: ThemePattern;
     colors: string[];
+    labels?: string[];
   };
   /**
    * The recipe colors the hand-tuned `tokens` were painted for.
@@ -33,16 +46,19 @@ export function isDuoPattern(pattern: string): pattern is DuoPattern {
   return (DUO_PATTERNS as { id: string }[]).some((item) => item.id === pattern);
 }
 
-export function inputCount(doc: ThemeDocument): 0 | 1 | 2 {
+export function inputCount(doc: ThemeDocument): number {
   if (!doc.recipe) return 0;
-  return isDuoPattern(doc.recipe.pattern) ? 2 : 1;
+  return patternSlots(doc.recipe.pattern);
 }
 
 export function inputLabels(doc: ThemeDocument): string[] {
   const count = inputCount(doc);
-  if (count === 1) return ["Main color"];
+  if (!count) return [];
+  const named = doc.recipe?.labels;
+  if (named && named.length === count) return named;
+  if (count === 1) return [doc.recipe?.pattern === "tint" ? "Tint" : "Accent"];
   if (count === 2) return ["Ground", "Accent"];
-  return [];
+  return Array.from({ length: count }, (_, index) => `Color ${index + 1}`);
 }
 
 function sameColors(a: string[] | undefined, b: string[] | undefined): boolean {
@@ -60,7 +76,7 @@ export function resolveTheme(doc: ThemeDocument, colors?: string[]): ThemeTokens
   if (doc.recipe && live && live.length) {
     const authored = (doc.authoredColors ?? doc.recipe.colors).map((color) => color.toLowerCase());
     if (!sameColors(live, authored)) {
-      const painted = paintScheme(doc.scheme, doc.recipe.pattern, live);
+      const painted = derivedTokens(doc, live);
       if (painted) return painted;
     }
   }
@@ -71,11 +87,11 @@ export function resolveTheme(doc: ThemeDocument, colors?: string[]): ThemeTokens
 export function withColors(doc: ThemeDocument, colors: string[]): ThemeDocument {
   if (!doc.recipe) return doc;
   const next = colors.map((color) => color.toLowerCase());
-  const painted = paintScheme(doc.scheme, doc.recipe.pattern, next);
+  const painted = derivedTokens(doc, next);
   if (!painted) return doc;
   return {
     ...doc,
-    recipe: { pattern: doc.recipe.pattern, colors: next },
+    recipe: { pattern: doc.recipe.pattern, colors: next, labels: doc.recipe.labels },
     authoredColors: next,
     tokens: painted,
   };
@@ -96,17 +112,34 @@ function tokensOf(value: unknown): ThemeTokens | null {
   return tokens;
 }
 
+function derivedTokens(doc: ThemeDocument, colors: string[]): ThemeTokens | null {
+  const recipe = doc.recipe;
+  if (!recipe) return null;
+  const authored = doc.authoredColors ?? recipe.colors;
+  if (recipe.pattern === "tint") return applyTint(doc.tokens, authored[0], colors[0] ?? "");
+  if (recipe.pattern === "accent") return colors[0] ? recolorPrimary(doc.tokens, colors[0], doc.scheme) : null;
+  if (recipe.pattern === "pastel-trio") return applyPastelTrio(doc.tokens, authored, colors);
+  if (isSoloPattern(recipe.pattern) || isDuoPattern(recipe.pattern)) return paintScheme(doc.scheme, recipe.pattern, colors);
+  return null;
+}
+
 function recipeOf(value: unknown): ThemeDocument["recipe"] | undefined {
   if (!isRecord(value)) return undefined;
   const pattern = value.pattern;
   const colors = value.colors;
-  if (typeof pattern !== "string") return undefined;
-  if (!isSoloPattern(pattern) && !isDuoPattern(pattern)) return undefined;
+  if (typeof pattern !== "string" || patternSlots(pattern) === 0) return undefined;
   if (!Array.isArray(colors)) return undefined;
   const hexes = colors.filter((item): item is string => typeof item === "string" && parseHex(item) != null);
-  const need = isDuoPattern(pattern) ? 2 : 1;
+  const need = patternSlots(pattern);
   if (hexes.length < need) return undefined;
-  return { pattern, colors: hexes.slice(0, need).map((color) => color.toLowerCase()) };
+  const labels = Array.isArray(value.labels)
+    ? value.labels.filter((item): item is string => typeof item === "string").slice(0, need)
+    : undefined;
+  return {
+    pattern: pattern as ThemePattern,
+    colors: hexes.slice(0, need).map((color) => color.toLowerCase()),
+    labels: labels && labels.length === need ? labels : undefined,
+  };
 }
 
 /** Accept a theme-engine file. A pair file (`rundockTheme` with `modes`) becomes two documents. */

@@ -27,12 +27,12 @@ An older pair file (`rundockTheme` with `modes.light` and `modes.dark`) is read 
 | --- | --- | --- | --- |
 | `leather-light` | light | ground, accent | Parchment and copper |
 | `leather-dark` | dark | ground, accent | Walnut and copper |
-| `paper` | light | none | White grayscale |
-| `oled` | dark | none | True black grayscale |
-| `day` | light | none | Cool near-neutral paper |
-| `dusk` | dark | none | Cool near-neutral charcoal |
-| `pastels-light` | light | none | Lilac, mint, and blush |
-| `pastels-dark` | dark | none | The same pastels on a soft dark ground |
+| `paper` | light | accent | White grayscale |
+| `oled` | dark | accent | True black grayscale |
+| `day` | light | tint | Cool near-neutral paper |
+| `dusk` | dark | tint | Cool near-neutral charcoal |
+| `pastels-light` | light | lilac, mint, blush | Soft pastel grounds |
+| `pastels-dark` | dark | lilac, mint, blush | The same pastels on a soft dark ground |
 
 Dusk is not brown. Leather is the brown one.
 

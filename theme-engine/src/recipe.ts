@@ -9,10 +9,13 @@ import {
   parseHsl,
   wrapHue,
 } from "./color";
-import type { ThemeMode, ThemeTokens } from "./tokens";
+import { TOKEN_KEYS, type ThemeMode, type ThemeTokens } from "./tokens";
 
 export type SoloPattern = "neutral" | "tinted" | "monochrome" | "analogous" | "complementary" | "split" | "triadic";
 export type DuoPattern = "ground-accent" | "split-roles" | "trade" | "duotone";
+/** Patterns that repaint a hand-tuned theme from its own tokens, rather than building a new palette. */
+export type DerivedPattern = "tint" | "accent" | "pastel-trio";
+export type ThemePattern = SoloPattern | DuoPattern | DerivedPattern;
 
 export interface PatternOption<T extends string> {
   id: T;
@@ -340,6 +343,78 @@ export function paintScheme(scheme: ThemeMode, pattern: SoloPattern | DuoPattern
 
 export function patternInputCount(pattern: SoloPattern | DuoPattern): 1 | 2 {
   return (DUO_PATTERNS as { id: string }[]).some((item) => item.id === pattern) ? 2 : 1;
+}
+
+const STATUS_KEYS = ["statusRunning", "statusPaused", "statusStopped", "statusPush", "statusError"] as const satisfies readonly (keyof ThemeTokens)[];
+const MINT_KEYS = ["toolbar2", "toolbar2Border", "toolbar2Accent", "kindFolder"] as const satisfies readonly (keyof ThemeTokens)[];
+const BLUSH_KEYS = ["toolbar3", "toolbar3Border", "toolbar3Accent", "kindGui"] as const satisfies readonly (keyof ThemeTokens)[];
+
+/** How many input colors a pattern reads. */
+export function patternSlots(pattern: string): number {
+  if (pattern === "pastel-trio") return 3;
+  if ((DUO_PATTERNS as { id: string }[]).some((item) => item.id === pattern)) return 2;
+  if (
+    pattern === "tint" ||
+    pattern === "accent" ||
+    (SOLO_PATTERNS as { id: string }[]).some((item) => item.id === pattern)
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Move the hue of the named tokens by the difference between two colors.
+ * Saturation and lightness stay, so a tint does not blow out the contrast.
+ * Gray tokens (no saturation) are left alone.
+ */
+export function shiftHues(
+  tokens: ThemeTokens,
+  fromHex: string | undefined,
+  toHex: string,
+  keys: readonly (keyof ThemeTokens)[],
+): ThemeTokens | null {
+  const from = fromHex ? parseHex(fromHex) : null;
+  const to = parseHex(toHex);
+  if (!from || !to) return null;
+  const delta = wrapHue(to.h - from.h);
+  if (delta === 0) return { ...tokens };
+  const next = { ...tokens };
+  for (const key of keys) {
+    const hsl = parseHsl(tokens[key]);
+    if (hsl.s < 1) continue;
+    next[key] = fmt({ ...hsl, h: hsl.h + delta });
+  }
+  return next;
+}
+
+/** Dusk and Day: one tint. Status hues stay so a failure still reads as one. */
+export function applyTint(tokens: ThemeTokens, fromHex: string | undefined, toHex: string): ThemeTokens | null {
+  const keys = TOKEN_KEYS.filter((key) => !(STATUS_KEYS as readonly string[]).includes(key));
+  return shiftHues(tokens, fromHex, toHex, keys);
+}
+
+/**
+ * Pastels: lilac (the ground and the accent), mint, and blush.
+ * Each input shifts only its own family.
+ */
+export function applyPastelTrio(
+  tokens: ThemeTokens,
+  from: readonly string[],
+  to: readonly string[],
+): ThemeTokens | null {
+  const mint = new Set<string>(MINT_KEYS);
+  const blush = new Set<string>(BLUSH_KEYS);
+  const status = new Set<string>(STATUS_KEYS);
+  const groundKeys = TOKEN_KEYS.filter((key) => !mint.has(key) && !blush.has(key) && !status.has(key));
+  const ground = shiftHues(tokens, from[0], to[0], groundKeys);
+  const mintPaint = shiftHues(tokens, from[1], to[1], MINT_KEYS);
+  const blushPaint = shiftHues(tokens, from[2], to[2], BLUSH_KEYS);
+  if (!ground || !mintPaint || !blushPaint) return null;
+  const next = { ...ground };
+  for (const key of MINT_KEYS) next[key] = mintPaint[key];
+  for (const key of BLUSH_KEYS) next[key] = blushPaint[key];
+  return next;
 }
 
 /** Recolor the accent of an existing theme. Surfaces stay. Lightness moves until the button text clears 4.5:1. */

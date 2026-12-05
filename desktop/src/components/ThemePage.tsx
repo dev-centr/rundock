@@ -1,28 +1,22 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import { CONVERT_TARGETS, convertTheme, type ConvertTarget } from "@devcentr/theme-engine";
 import { Button } from "~/components/ui/button";
-import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { openThemeFile, saveThemeFile } from "../api";
-import { parseHex } from "@devcentr/theme-engine";
 import {
-  type ThemeEntry,
   type ThemeMode,
-  clearThemeColors,
   darkThemeId,
   deleteCustomTheme,
   documentFor,
-  hasInputOverride,
   importThemeText,
   lightThemeId,
   selectTheme,
   serializeTheme,
-  setThemeColors,
   themeEntries,
-  themeInputColors,
   themeTokens,
 } from "../lib/theme";
 import { cn } from "~/lib/utils";
 import ThemeEditor from "./ThemeEditor";
+import ThemeTune from "./ThemeTune";
 
 const CONVERT_EXT: Record<ConvertTarget, string> = {
   css: "css",
@@ -43,8 +37,12 @@ function Swatch(props: { id: string }) {
       {(paint) => (
         <span class="flex shrink-0 overflow-hidden rounded-md border border-border-subtle" aria-hidden="true">
           {chip(paint().surface0)}
-          {chip(paint().copper)}
           {chip(paint().surface2)}
+          {chip(paint().copper)}
+          {chip(paint().toolbar2)}
+          {chip(paint().toolbar3)}
+          {chip(paint().statusRunning)}
+          {chip(paint().statusError)}
           {chip(paint().textPrimary)}
         </span>
       )}
@@ -52,79 +50,17 @@ function Swatch(props: { id: string }) {
   );
 }
 
-function ColorInputs(props: { entry: ThemeEntry; onNotice: (message: string | null) => void }) {
-  const colors = () => themeInputColors(props.entry.id);
-  const [drafts, setDrafts] = createSignal<string[]>([]);
-  createEffect(() => setDrafts(colors()));
-
-  const write = (index: number, value: string) => {
-    const next = colors().slice();
-    next[index] = value;
-    setDrafts(next);
-    if (next.every((color) => parseHex(color))) setThemeColors(props.entry.id, next);
-  };
-
-  return (
-    <div class="rounded-lg border border-border-subtle bg-surface-1 p-4 shadow-tile">
-      <h2 class="text-sm font-semibold">
-        {props.entry.inputs === 1 ? "Main color" : "Input colors"}
-      </h2>
-      <p class="mt-1 text-xs text-muted-foreground">
-        {props.entry.name} derives its palette from {props.entry.inputs === 1 ? "this color" : "these colors"}. Changing {props.entry.inputs === 1 ? "it" : "them"} rebuilds this theme.
-      </p>
-      <div class="mt-3 flex flex-wrap items-end gap-3">
-        <For each={props.entry.labels}>
-          {(label, index) => (
-            <>
-              <label class="flex flex-col gap-1.5 text-sm font-medium">
-                {label}
-                <input
-                  type="color"
-                  class="h-10 w-14 cursor-pointer rounded-md border border-input bg-surface-1 p-1"
-                  value={parseHex(colors()[index()] ?? "") ? colors()[index()] : "#000000"}
-                  onInput={(e) => write(index(), e.currentTarget.value)}
-                />
-              </label>
-              <TextField class="w-36" value={drafts()[index()] ?? ""} onChange={(value) => write(index(), value)}>
-                <TextFieldLabel class="sr-only">{label} hex</TextFieldLabel>
-                <TextFieldInput spellcheck={false} class="font-mono" autocomplete="off" />
-              </TextField>
-            </>
-          )}
-        </For>
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-10"
-          aria-disabled={!hasInputOverride(props.entry.id)}
-          title={hasInputOverride(props.entry.id) ? undefined : `${props.entry.name} is already using its own colors`}
-          onClick={() => {
-            if (!hasInputOverride(props.entry.id)) {
-              props.onNotice(`${props.entry.name} is already using its own colors.`);
-              return;
-            }
-            clearThemeColors(props.entry.id);
-            props.onNotice(null);
-          }}
-        >
-          Use the theme colors
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function ThemeColumn(props: {
   scheme: ThemeMode;
   heading: string;
   selectedId: string;
+  onEdit: (id: string) => void;
   onError: (message: string) => void;
   onNotice: (message: string | null) => void;
   pendingDelete: string | null;
   setPendingDelete: (id: string | null) => void;
 }) {
   const entries = () => themeEntries().filter((entry) => entry.scheme === props.scheme);
-  const selected = () => entries().find((entry) => entry.id === props.selectedId) ?? null;
 
   const onExport = async (id: string) => {
     try {
@@ -164,6 +100,9 @@ function ThemeColumn(props: {
                   <span class="block text-xs text-muted-foreground">{entry.blurb}</span>
                 </span>
               </button>
+              <Button variant="outline" size="sm" class="h-10" onClick={() => props.onEdit(entry.id)}>
+                Edit
+              </Button>
               <Button variant="outline" size="sm" class="h-10" onClick={() => void onExport(entry.id)}>
                 Export
               </Button>
@@ -196,15 +135,13 @@ function ThemeColumn(props: {
           )}
         </For>
       </div>
-      <Show when={selected()?.inputs}>
-        <ColorInputs entry={selected()!} onNotice={props.onNotice} />
-      </Show>
     </div>
   );
 }
 
 export default function ThemePage(props: { onError: (message: string) => void }) {
   const [editorOpen, setEditorOpen] = createSignal(false);
+  const [editingId, setEditingId] = createSignal<string | null>(null);
   const [pendingDelete, setPendingDelete] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
   const [format, setFormat] = createSignal<ConvertTarget>("css");
@@ -237,8 +174,7 @@ export default function ThemePage(props: { onError: (message: string) => void })
       <header>
         <h1 class="font-display text-2xl font-semibold tracking-tight">Themes</h1>
         <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Pick a light theme and a dark theme. They do not have to be a pair. The switch at the bottom right chooses which one is on screen.
-          A theme that is built from a color shows that color here, and changing it rebuilds the palette.
+          Pick a light theme and a dark theme. They do not have to be a pair. Edit opens every color in that theme, including the ones derived from its inputs, with a sample of the result.
         </p>
       </header>
 
@@ -247,6 +183,7 @@ export default function ThemePage(props: { onError: (message: string) => void })
           scheme="light"
           heading="Light"
           selectedId={lightThemeId()}
+          onEdit={setEditingId}
           onError={props.onError}
           onNotice={setNotice}
           pendingDelete={pendingDelete()}
@@ -256,6 +193,7 @@ export default function ThemePage(props: { onError: (message: string) => void })
           scheme="dark"
           heading="Dark"
           selectedId={darkThemeId()}
+          onEdit={setEditingId}
           onError={props.onError}
           onNotice={setNotice}
           pendingDelete={pendingDelete()}
@@ -293,6 +231,7 @@ export default function ThemePage(props: { onError: (message: string) => void })
       </Show>
 
       <ThemeEditor open={editorOpen()} onOpenChange={setEditorOpen} onError={props.onError} />
+      <ThemeTune id={editingId()} onOpenChange={(open) => { if (!open) setEditingId(null); }} />
     </section>
   );
 }

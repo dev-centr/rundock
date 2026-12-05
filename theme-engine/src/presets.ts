@@ -1,5 +1,6 @@
 import { hslToHex, parseHsl } from "./color";
 import type { ThemeDocument } from "./document";
+import type { ThemePattern } from "./recipe";
 import type { ThemeTokens } from "./tokens";
 
 /**
@@ -324,8 +325,26 @@ function hexOf(triplet: string): string {
   return hslToHex(parseHsl(triplet));
 }
 
-function fixed(id: string, name: string, scheme: "light" | "dark", blurb: string, tokens: ThemeTokens): ThemeDocument & { id: string } {
-  return { id, themeEngine: 1, name, scheme, blurb, tokens };
+function tuned(
+  id: string,
+  name: string,
+  scheme: "light" | "dark",
+  blurb: string,
+  tokens: ThemeTokens,
+  pattern: ThemePattern,
+  colors: string[],
+  labels: string[],
+): ThemeDocument & { id: string } {
+  return {
+    id,
+    themeEngine: 1,
+    name,
+    scheme,
+    blurb,
+    tokens,
+    recipe: { pattern, colors, labels },
+    authoredColors: colors,
+  };
 }
 
 function leather(id: string, scheme: "light" | "dark", blurb: string, tokens: ThemeTokens): ThemeDocument & { id: string } {
@@ -336,7 +355,7 @@ function leather(id: string, scheme: "light" | "dark", blurb: string, tokens: Th
     name: "Leather",
     scheme,
     blurb,
-    recipe: { pattern: "ground-accent", colors },
+    recipe: { pattern: "ground-accent", colors, labels: ["Ground", "Accent"] },
     authoredColors: colors,
     tokens,
   };
@@ -349,12 +368,30 @@ export interface PresetTheme extends ThemeDocument {
 export const PRESETS: PresetTheme[] = [
   leather("leather-light", "light", "Parchment and copper. Warm, like leather.", LEATHER_LIGHT),
   leather("leather-dark", "dark", "Walnut and copper. Warm, like leather.", LEATHER_DARK),
-  fixed("paper", "Paper", "light", "White. Grayscale. Pair it with OLED, or with any dark theme.", PAPER),
-  fixed("oled", "OLED", "dark", "True black. Grayscale chrome, in the spirit of the shadcn default.", OLED),
-  fixed("day", "Day", "light", "A cool near-neutral paper. Not white, and not a tinted color.", DAY),
-  fixed("dusk", "Dusk", "dark", "A cool near-neutral charcoal. Lifted off black, and not brown.", DUSK),
-  fixed("pastels-light", "Pastels", "light", "Lilac, mint, and blush. Soft grounds, deeper accents.", PASTELS_LIGHT),
-  fixed("pastels-dark", "Pastels", "dark", "The same lilac, mint, and blush, on a soft dark ground.", PASTELS_DARK),
+  tuned("paper", "Paper", "light", "White. The accent can change. The ground stays white.", PAPER, "accent", [hexOf(PAPER.copper)], ["Accent"]),
+  tuned("oled", "OLED", "dark", "True black. The accent can change. The ground stays black.", OLED, "accent", [hexOf(OLED.copper)], ["Accent"]),
+  tuned("day", "Day", "light", "A cool near-neutral paper. A tint shifts its hue without making it a colored theme.", DAY, "tint", [hexOf(DAY.surface0)], ["Tint"]),
+  tuned("dusk", "Dusk", "dark", "A cool near-neutral charcoal. A tint shifts its hue. It is not brown.", DUSK, "tint", [hexOf(DUSK.surface0)], ["Tint"]),
+  tuned(
+    "pastels-light",
+    "Pastels",
+    "light",
+    "Lilac, mint, and blush. Soft grounds, deeper accents.",
+    PASTELS_LIGHT,
+    "pastel-trio",
+    [hexOf(PASTELS_LIGHT.surface0), hexOf(PASTELS_LIGHT.toolbar2), hexOf(PASTELS_LIGHT.toolbar3)],
+    ["Lilac", "Mint", "Blush"],
+  ),
+  tuned(
+    "pastels-dark",
+    "Pastels",
+    "dark",
+    "The same lilac, mint, and blush, on a soft dark ground.",
+    PASTELS_DARK,
+    "pastel-trio",
+    [hexOf(PASTELS_DARK.surface0), hexOf(PASTELS_DARK.toolbar2), hexOf(PASTELS_DARK.toolbar3)],
+    ["Lilac", "Mint", "Blush"],
+  ),
 ];
 
 export function presetById(id: string): PresetTheme | undefined {
