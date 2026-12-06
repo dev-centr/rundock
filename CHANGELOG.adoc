@@ -8,7 +8,7 @@
 * A program under Program Files, Program Files (x86), or another default no-fly folder is ignored when its working directory is that folder or a parent of it, including a service whose working directory is `C:\`. A runtime installed there, such as `node.exe`, is still noticed when its working directory is a project folder.
 * When a prompt is still needed and the working directory is only a drive root, the folder buttons follow the program's directory. The choice can be `C:\Tools\Foo` instead of the whole drive.
 * `OneDrive.Sync.Service.exe` is ignored by name, along with `OneDrive.exe`.
-* In the detection dialog, each folder shows the rule that already covers it. Included is faded green, excluded is faded red, and a folder with no rule stays white. An inner include can sit inside an outer exclude. A folder that is already included or excluded can still be selected; Include and Exclude stay off until the selection is a white folder.
+* In the detection dialog, each folder shows the rule that already covers it. Included and excluded change the border and the text (verdigris and brick, in light and dark). A folder with no rule keeps the normal border and text. An inner include can sit inside an outer exclude. A folder that is already included or excluded can still be selected; Include and Exclude stay off until the selection has no rule.
 
 === `rundock restart`
 

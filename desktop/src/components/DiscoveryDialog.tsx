@@ -30,11 +30,12 @@ function buildPrefixPath(segments: string[], upToIndex: number, originalPath: st
  * UX contract:
  * - Flat 2D conjoined rectangular horizontal queue of folder path segments (no 3D, no gaps).
  * - None highlighted by default so accidental confirmation cannot happen.
- * - Clicking segment `i` marks segments `0..i` with an underline. Each segment keeps its own color.
- * - White: no rule covers that prefix. Faded green: included. Faded red: excluded.
+ * - Clicking segment `i` marks segments `0..i` in a bolder weight. The fill stays the normal surface.
+ * - A folder with no rule keeps the normal border and text. Included and excluded
+ *   folders change only the border and the text (verdigris / brick), in both light and dark.
  *   An inner include can sit inside an outer exclude (longest prefix wins).
  * - Displays the constructed path string clearly above the queue.
- * - Include and Exclude enable only for a white (unaccounted) prefix. A prefix that
+ * - Include and Exclude enable only for an unaccounted prefix. A prefix that
  *   already has a rule can still be selected; the dialog says so and the buttons stay off.
  * - Preserves the user's selected folder segment across background discovery/state polls;
  *   only resets when the displayed runtime actually disappears or changes to a different process.
@@ -113,7 +114,8 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
   });
 
   // One verdict per segment. Longest prefix wins, so a deeper include stays
-  // green when an ancestor is excluded, and a folder with no covering rule stays white.
+  // included when an ancestor is excluded. A folder with no covering rule keeps
+  // the normal border and text.
   const segmentVerdicts = createMemo<PrefixVerdict[]>(() => {
     const item = current();
     const segs = pathSegments();
@@ -240,7 +242,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                   <div
                     role="group"
                     aria-label="Folder path segments"
-                    class="inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded border border-border-strong bg-surface-0"
+                    class="inline-flex max-w-full flex-wrap items-stretch"
                   >
                     <For each={pathSegments()}>
                       {(seg, i) => {
@@ -248,22 +250,11 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                         const inSelection = () => selectedIdx() !== null && i() <= selectedIdx()!;
                         const tone = () => {
                           const action = verdict().action;
-                          if (action === "include") {
-                            return cn(
-                              "bg-status-running/20 text-status-running hover:bg-status-running/30",
-                              inSelection() && "font-semibold shadow-[inset_0_-2px_0_0_hsl(var(--status-running))]",
-                            );
-                          }
-                          if (action === "exclude") {
-                            return cn(
-                              "bg-status-error/20 text-status-error hover:bg-status-error/30",
-                              inSelection() && "font-semibold shadow-[inset_0_-2px_0_0_hsl(var(--status-error))]",
-                            );
-                          }
-                          return cn(
-                            "bg-white text-neutral-950 hover:bg-neutral-100",
-                            inSelection() && "font-semibold shadow-[inset_0_-2px_0_0_#171717]",
-                          );
+                          // Status tokens switch with the theme: dark verdigris/brick in light,
+                          // light verdigris/brick in dark. Fill stays the normal surface.
+                          if (action === "include") return "border-status-running text-status-running";
+                          if (action === "exclude") return "border-status-error text-status-error";
+                          return "border-border-strong text-foreground";
                         };
                         const status = () =>
                           verdict().action === "exclude"
@@ -277,8 +268,9 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                             aria-pressed={inSelection()}
                             title={status()}
                             class={cn(
-                              "m-0 rounded-none border-0 px-3 py-2 font-mono text-xs leading-none transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                              i() > 0 && "border-l border-border-strong",
+                              "m-0 rounded-none border bg-surface-0 px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                              i() > 0 && "-ml-px",
+                              inSelection() && "z-10 font-semibold",
                               tone(),
                             )}
                             onClick={() => setSelectedIdx(i())}
@@ -290,17 +282,17 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                     </For>
                   </div>
                 </div>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-sm border border-neutral-400 bg-white" />
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                  <span class="inline-flex items-center gap-1.5 text-foreground">
+                    <span class="inline-block h-2.5 w-2.5 rounded-sm border border-border-strong bg-surface-0" />
                     Unaccounted
                   </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-sm bg-status-running/40" />
+                  <span class="inline-flex items-center gap-1.5 text-status-running">
+                    <span class="inline-block h-2.5 w-2.5 rounded-sm border border-status-running bg-surface-0" />
                     Included
                   </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-sm bg-status-error/40" />
+                  <span class="inline-flex items-center gap-1.5 text-status-error">
+                    <span class="inline-block h-2.5 w-2.5 rounded-sm border border-status-error bg-surface-0" />
                     Excluded
                   </span>
                 </div>
