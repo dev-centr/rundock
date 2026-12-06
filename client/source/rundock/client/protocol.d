@@ -6,12 +6,13 @@ module rundock.client.protocol;
 
 import std.path : buildPath;
 import std.process : environment;
+import std.string : strip;
 
 /// API generation. Breaking changes ship as v2 side by side.
 enum int apiVersion = 1;
 
-/// Package and CLI version.
-enum string rundockVersion = "0.1.3";
+/// Package and CLI version, read from the repo-root `VERSION` file at compile time.
+enum string rundockVersion = import("VERSION").strip;
 
 /// Schema id stamped on cards and events.
 enum string cardSchema = "rundock/1";
@@ -135,4 +136,6 @@ unittest
 	assert(idSpaceFor("cli-run") == "run");
 	assert(idSpaceFor("folder-server") == "server");
 	assert(isKind("gui") && !isKind("daemon"));
+	assert(rundockVersion.length >= 5);
+	assert(rundockVersion[0] >= '0' && rundockVersion[0] <= '9');
 }

@@ -155,6 +155,15 @@ auto result = rd.ensure(parseJSON(`{"project":"FTN","branch":"fix-nav","as":"dev
 * link:https://github.com/dev-centr/platonic-protocol[Platonic Protocol] -- platform self-description, planned for Rundock's *Install DevCentr* flow
 * link:https://devcentr.org/[DevCentr] -- the developer workspace that will show Rundock cards in its project grid
 
+== Version
+
+The package version lives in the root link:VERSION[`VERSION`] file.
+The engine, CLI, and `rundock:client` library read that file at compile time.
+link:scripts/stamp-version.ps1[`scripts/stamp-version.ps1`] copies it into `desktop/package.json` and the desktop Cargo package version (`Cargo.toml` and the `rundock-desktop` entry in `Cargo.lock`).
+`desktop/src-tauri/tauri.conf.json` points at `../package.json`, so Tauri is not a third copy.
+`desktop/scripts/build-installer.ps1` and the Release workflow run that script.
+A release tag such as `v0.1.6` must match `VERSION`; the workflow fails if they differ.
+
 == Changelog
 
 link:CHANGELOG.adoc[Changelog].

@@ -40,4 +40,5 @@ subPackage {
 	targetType "library"
 	sourcePaths "client/source"
 	importPaths "client/source"
+	stringImportPaths "."
 }

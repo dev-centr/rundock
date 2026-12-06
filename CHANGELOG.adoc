@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== Unreleased
+
+=== Single VERSION file
+
+* The package version lives in a root `VERSION` file. The engine and CLI read it at compile time. `scripts/stamp-version.ps1` copies it into `desktop/package.json` and the desktop Cargo package. `tauri.conf.json` reads the version from `package.json`. The release workflow fails if a `v*` tag does not match `VERSION`.
+
 == 0.1.6 (2026-12-06)
 
 === Detection dialog closes with the process

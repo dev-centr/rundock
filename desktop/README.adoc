@@ -71,6 +71,10 @@ cargo tauri dev
 .\scripts\build-installer.ps1
 ----
 
+The app version comes from the repo-root `VERSION` file.
+`.\scripts\build-installer.ps1` runs `scripts/stamp-version.ps1`, which copies that version into `package.json` and the desktop Cargo package.
+`src-tauri/tauri.conf.json` reads the version from `../package.json`.
+
 Installers land in `src-tauri\target\release\bundle\nsis\` (per-user, no admin) and `src-tauri\target\release\bundle\msi\`.
 The NSIS installer accepts `/S` for a silent install and adds *Rundock* to the Start menu.
 It also registers the `rundock` CLI through the OpenShellOrg shared shim folder (`%USERPROFILE%\.local\bin`), using the immutable `osh-shim.exe` dispatcher and a `rundock.shim.kdl` manifest that points at the bundled `engine\rundock.exe`.

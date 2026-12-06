@@ -64,6 +64,10 @@ $repo = Split-Path -Parent $desktop
 $stage = Join-Path $desktop "src-tauri\engine"
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
+$stamp = Join-Path $repo "scripts\stamp-version.ps1"
+& $stamp -RepoRoot $repo
+if (-not $?) { throw "scripts/stamp-version.ps1 failed" }
+
 if (-not $SkipEngine) {
   $tmp = Join-Path $env:TEMP "rundock-engine-release"
   if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }

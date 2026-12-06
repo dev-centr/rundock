@@ -10,5 +10,6 @@
 - **Never switch a checkout.** `ensure --branch` reuses the worktree that has the branch or creates a linked worktree under `<org folder>/.worktrees/<repo>-<branch>`.
 - **API contract:** `docs/api-v1.adoc`. Additive changes only within v1; clients ignore unknown fields.
 - **Help:** `help.sdl` is the only help text (ProHelp). Help is checked only on Rundock's own arguments, never on the command after `--`.
+- **Version:** the root `VERSION` file is the source of truth. The D side imports it at compile time. `scripts/stamp-version.ps1` copies it into the desktop package files that cannot read it (`desktop/package.json`, `desktop/src-tauri/Cargo.toml`, and the `rundock-desktop` entry in `Cargo.lock`). `tauri.conf.json` points at `../package.json`. A release tag must match `VERSION`.
 - **Tests:** `dub test` (unit, fake launcher) and `tests/smoke.ps1` (end-to-end on Windows, private state dir / pipe / port).
 - **Line endings:** UTF-8, no BOM, LF.

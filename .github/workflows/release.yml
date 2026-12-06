@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version stamp when not running from a tag (e.g. 0.1.0)
+        description: Optional. If set, must match the root VERSION file. VERSION is the source of truth.
         required: false
-        default: "0.1.0"
+        default: ""
 
 permissions:
   contents: write
@@ -79,22 +79,21 @@ jobs:
         working-directory: github.com/dev-centr/rundock
         shell: pwsh
         run: |
-          $ver = "${{ github.event.inputs.version }}"
-          if ("${{ github.ref_type }}" -eq "tag") {
-            $ver = "${{ github.ref_name }}".TrimStart("v")
+          $ver = ([IO.File]::ReadAllText("VERSION")).Trim()
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            throw "VERSION must be a dotted triple such as 0.1.6 (got '$ver')"
           }
-          if (-not $ver) { $ver = "0.1.0" }
+          $expected = ""
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $expected = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ github.event.inputs.version }}") {
+            $expected = "${{ github.event.inputs.version }}".Trim().TrimStart("v")
+          }
+          if ($expected -and $expected -ne $ver) {
+            throw "Ref version '$expected' does not match VERSION ($ver). Bump VERSION and use the same number."
+          }
+          ./scripts/stamp-version.ps1
           "RELEASE_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-          $tauriConf = "desktop/src-tauri/tauri.conf.json"
-          $json = [IO.File]::ReadAllText($tauriConf)
-          $json = [regex]::Replace($json, '"version"\s*:\s*"[^"]+"', ('"version": "' + $ver + '"'), 1)
-          [IO.File]::WriteAllText($tauriConf, $json, [Text.UTF8Encoding]::new($false))
-
-          $cargoToml = "desktop/src-tauri/Cargo.toml"
-          $toml = [IO.File]::ReadAllText($cargoToml)
-          $toml = [regex]::Replace($toml, '(?m)^version\s*=\s*"[^"]+"', ('version = "' + $ver + '"'), 1)
-          [IO.File]::WriteAllText($cargoToml, $toml, [Text.UTF8Encoding]::new($false))
 
       - name: Run D unit tests
         working-directory: github.com/dev-centr/rundock

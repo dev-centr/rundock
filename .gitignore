@@ -6,8 +6,11 @@
 !CHANGELOG.adoc
 !LICENSE
 !AGENTS.md
+!VERSION
 !dub.sdl
 !help.sdl
+!scripts/
+!scripts/**
 !source/
 !source/**
 !client/
