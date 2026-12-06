@@ -2414,6 +2414,9 @@ final class Registry
 						pd.pid = op.pid;
 						pd.port = op.port;
 						pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
+						pd.exePath = op.exePath;
+						pd.cwd = op.cwd;
+						pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
 						already = true;
 						break;
 					}
@@ -2431,7 +2434,7 @@ final class Registry
 				pd.cwd = op.cwd;
 				pd.command = op.command.dup;
 				pd.commandLine = op.commandLine;
-				pd.pathSegments = splitPathSegments(op.cwd);
+				pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
 				pd.detectedAt = now;
 				pendingDiscoveries ~= pd;
 				pendingChanged = true;

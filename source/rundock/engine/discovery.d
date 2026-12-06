@@ -16,7 +16,7 @@ import std.array : array, join, replace, split;
 import std.conv : to;
 import std.file : dirEntries, exists, isDir, isFile, mkdirRecurse, readText, SpanMode, write;
 import std.json;
-import std.path : baseName, buildNormalizedPath, buildPath, dirName, extension, stripExtension;
+import std.path : baseName, buildNormalizedPath, buildPath, extension, stripExtension;
 import std.process : environment;
 import std.string : indexOf, lastIndexOf, strip, toLower;
 
@@ -173,6 +173,46 @@ bool pathMatchesPrefix(string target, string prefix)
 	return t.startsWith(p ~ "/");
 }
 
+/// Parent directory, accepting both separators so Windows paths match in tests
+/// on every OS. A drive root stays `C:/`. A bare file name has no parent.
+private string parentDir(string path)
+{
+	auto norm = path.replace("\\", "/");
+	while (norm.length > 1 && norm[$ - 1] == '/' && !(norm.length == 3 && norm[1] == ':'))
+		norm = norm[0 .. $ - 1];
+	auto slash = norm.lastIndexOf('/');
+	if (slash < 0)
+		return "";
+	if (slash == 0)
+		return "/";
+	auto parent = norm[0 .. slash];
+	if (parent.length == 2 && parent[1] == ':')
+		return parent ~ "/";
+	return parent;
+}
+
+/// Folder the detection dialog should split into clickable prefixes.
+///
+/// Services often leave the working directory at a drive root (`C:\`) while the
+/// binary lives several folders down. Segmenting only that working directory
+/// offers `C:` as the only choice. When the working directory is a drive root
+/// or the filesystem root, offer the executable's directory so the user can
+/// ignore `C:\Tools\Foo` without ignoring the whole drive. A real project
+/// folder keeps its own segments, even when the binary lives inside it.
+string discoveryPromptPath(string exePath, string cwd)
+{
+	auto exeDir = exePath.length ? parentDir(exePath) : "";
+	if (!exeDir.length)
+		return cwd;
+	if (!cwd.length)
+		return exeDir;
+	if (splitPathSegments(cwd).length > 1)
+		return cwd;
+	if (pathMatchesPrefix(exeDir, cwd) && canonicalForMatch(exeDir) != canonicalForMatch(cwd))
+		return exeDir;
+	return cwd;
+}
+
 /// Split a filesystem path into ordered breadcrumb segments for prefix selection.
 /// E.g. `Z:\code\github.com\dev-centr\rundock` -> `["Z:", "code", "github.com", "dev-centr", "rundock"]`.
 string[] splitPathSegments(string rawPath)
@@ -253,12 +293,17 @@ PathVerdict evaluateDiscoveryPath(const DiscoveryConfig cfg, string exePath, str
 			return PathVerdict.excluded;
 	}
 
-	// Secondary check: if cwd had no rule, exclude binaries living inside no-fly system dirs
-	// ONLY when cwd is empty or also inside a system dir. Note that dev runtimes like
-	// `C:\Program Files\nodejs\node.exe` running in `Z:\code\my-app` have cwd = `Z:\code\my-app`,
-	// so checking exePath ONLY when cwd is empty (or equals exeDir) avoids excluding node.exe / python.exe!
-	auto exeDir = exePath.length ? dirName(exePath) : "";
-	if (!cwd.length || canonicalForMatch(cwd) == canonicalForMatch(exeDir))
+	// No-fly zones also apply to the binary when the process did not choose a
+	// project folder: the working directory is empty, is the install directory,
+	// or is only a parent of it (a service whose working directory is `C:\`
+	// while the exe is under Program Files). A project folder on another path
+	// still wins, so `C:\Program Files\nodejs\node.exe` running in
+	// `Z:\code\my-app` stays discoverable.
+	auto exeDir = exePath.length ? parentDir(exePath) : "";
+	auto cwdCanon = canonicalForMatch(cwd);
+	auto exeDirCanon = canonicalForMatch(exeDir);
+	if (!cwd.length || cwdCanon == exeDirCanon
+			|| (exeDir.length && pathMatchesPrefix(exeDir, cwd)))
 	{
 		checkTarget(exePath, false);
 		if (bestAction == "exclude")
@@ -1052,6 +1097,15 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 	assert(cfg.excludeExes.canFind("language_server.exe"));
 	assert(cfg.excludePorts.canFind(17360));
 	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.unknown);
+	assert(evaluateDiscoveryPath(cfg, `D:\Custom\OneDrive.Sync.Service.exe`, `D:\Custom`, 42050) == PathVerdict.excluded);
+	// %ProgramFiles% expands on Windows. A binary there whose working directory
+	// is only the drive root is a no-fly zone; node.exe in a project folder is not.
+	version (Windows)
+	{
+		assert(evaluateDiscoveryPath(cfg, `C:\Program Files\Microsoft OneDrive\26.213.1101.0009\OneDrive.Sync.Service.exe`, `C:\`, 42050) == PathVerdict.excluded);
+		assert(evaluateDiscoveryPath(cfg, `C:\Program Files\Vendor\app.exe`, `C:\`, 42050) == PathVerdict.excluded);
+		assert(evaluateDiscoveryPath(cfg, `C:\Program Files (x86)\Vendor\app.exe`, `C:\`, 42050) == PathVerdict.excluded);
+	}
 	assert(evaluateDiscoveryPath(cfg, `C:\Windows\System32\svchost.exe`, `C:\Windows\System32`, 5173) == PathVerdict.excluded);
 	assert(evaluateDiscoveryPath(cfg, `C:\Riot Games\Riot Client\RiotClientServices.exe`, `C:\Riot Games\Riot Client`, 51234) == PathVerdict.excluded);
 	assert(evaluateDiscoveryPath(cfg, `C:\Riot Games\VALORANT\live\Engine\Binaries\Win64\Helper.exe`, `C:\Riot Games\VALORANT\live`, 51235) == PathVerdict.excluded);
@@ -1066,6 +1120,12 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 
 	auto segs = splitPathSegments(`Z:\code\github.com\dev-centr\rundock`);
 	assert(segs == ["Z:", "code", "github.com", "dev-centr", "rundock"]);
+	assert(splitPathSegments(discoveryPromptPath(`C:\Tools\Foo\1.2\server.exe`, `C:\`))
+		== ["C:", "Tools", "Foo", "1.2"]);
+	assert(splitPathSegments(discoveryPromptPath(`C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`))
+		== ["Z:", "code", "my-app"]);
+	assert(splitPathSegments(discoveryPromptPath(`Z:\code\my-app\server.exe`, `Z:\code\my-app`))
+		== ["Z:", "code", "my-app"]);
 
 	removeUserDiscoveryRule(dir, `Z:\code\scratch`);
 	auto cfg3 = loadDiscoveryConfig(dir);

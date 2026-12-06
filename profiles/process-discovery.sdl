@@ -15,6 +15,16 @@ discoverySettings {
 
 // Known non-dev system and application folders ("no-fly zones").
 // %ENVVAR% tokens are expanded at runtime; never hardcode usernames.
+//
+// A rule matches the process working directory. It also matches the executable
+// when that working directory is empty, is the executable's own folder, or is
+// only a parent of it (a service whose working directory is C:\). A developer
+// runtime installed under Program Files is still noticed when its working
+// directory is a project folder, such as node.exe serving Z:\code\my-app.
+//
+// %USERPROFILE% stays open, and %LOCALAPPDATA% excludes only the children
+// listed below, so project checkouts and agent tool folders under the user
+// name can be found. %APPDATA% (Roaming) is excluded in full.
 excludePaths {
     path "%WINDIR%"
     path "%ProgramFiles%"
@@ -70,6 +80,7 @@ excludeExes {
     exe "vmmem"
     exe "vmmemWSL"
     exe "OneDrive.exe"
+    exe "OneDrive.Sync.Service.exe"
     exe "Teams.exe"
     exe "ms-teams.exe"
     exe "Discord.exe"

@@ -439,6 +439,50 @@ unittest
 	auto pidId = ds["pending"][0]["id"].str;
 	assert(ds["pending"][0]["pathSegments"].array.length == 4);
 
+	// A Program Files binary whose working directory is the drive root is a no-fly
+	// zone, not a prompt. %ProgramFiles% is expanded only on Windows.
+	version (Windows)
+	{
+		ObservedProcess systemOp;
+		systemOp.pid = 42425;
+		systemOp.processCreateTime = 987_654_322UL;
+		systemOp.processStartEpochMs = 500_000;
+		systemOp.port = 42050;
+		systemOp.exePath = `C:\Program Files\Vendor\app.exe`;
+		systemOp.exeName = "app.exe";
+		systemOp.cwd = `C:\`;
+		systemOp.command = ["app.exe"];
+		reg.processDiscoveredProcesses([op, systemOp], 100_000);
+		assert(reg.discoveryState()["pending"].array.length == 1, "Program Files + drive-root cwd stays out of the prompt");
+	}
+
+	// A vendor tree that is not a no-fly zone still prompts, and the buttons
+	// follow the program directory rather than only `C:`.
+	ObservedProcess vendorOp;
+	vendorOp.pid = 42426;
+	vendorOp.processCreateTime = 987_654_323UL;
+	vendorOp.processStartEpochMs = 500_000;
+	vendorOp.port = 42051;
+	vendorOp.exePath = `C:\Tools\Foo\1.2\server.exe`;
+	vendorOp.exeName = "server.exe";
+	vendorOp.cwd = `C:\`;
+	vendorOp.command = ["server.exe"];
+	reg.processDiscoveredProcesses([op, vendorOp], 100_000);
+	auto pending = reg.discoveryState()["pending"].array;
+	assert(pending.length == 2);
+	bool sawVendor;
+	foreach (row; pending)
+	{
+		if (row["exeName"].str != "server.exe")
+			continue;
+		sawVendor = true;
+		assert(row["pathSegments"].array.length == 4);
+		assert(row["pathSegments"][1].str == "Tools");
+	}
+	assert(sawVendor);
+	reg.processDiscoveredProcesses([op], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 1);
+
 	// User chooses Include on prefix Z:/custom-sandbox/apps -> adopts observed card & persists rule.
 	auto afterInc = reg.decideDiscovery(pidId, "include", "Z:/custom-sandbox/apps");
 	assert(afterInc["pending"].array.length == 0);

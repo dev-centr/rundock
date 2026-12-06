@@ -87,7 +87,25 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
     const item = current();
     const idx = selectedIdx();
     if (!item || idx === null) return "";
-    return buildPrefixPath(pathSegments(), idx, item.cwd);
+    return buildPrefixPath(pathSegments(), idx, item.cwd || item.exePath);
+  });
+
+  // Working directory is only a parent of the program (often `C:\`). The
+  // engine then sends the program directory's segments so the drive root is
+  // not the only prefix that can be saved.
+  const programDeeper = createMemo(() => {
+    const item = current();
+    const segs = pathSegments();
+    if (!item || segs.length < 2) return false;
+    const cwdSegs = item.cwd.split(/[\\/]/).filter((s) => s.length > 0);
+    return segs.length > cwdSegs.length;
+  });
+
+  const programFolder = createMemo(() => {
+    const item = current();
+    const segs = pathSegments();
+    if (!item || !segs.length) return "";
+    return buildPrefixPath(segs, segs.length - 1, item.cwd || item.exePath);
   });
 
   const decide = async (action: "include" | "exclude" | "dismiss") => {
@@ -132,7 +150,9 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                   </Show>
                 </div>
                 <DialogDescription>
-                  Rundock found a listening service in an unrecognized folder. Pick the folder depth below to remember whether Rundock should auto-detect services here or ignore this path.
+                  {programDeeper()
+                    ? "Rundock found a listening service whose working folder is only a parent of the program. The buttons follow the program's folder, so you can include or ignore that tree without covering the whole drive."
+                    : "Rundock found a listening service in an unrecognized folder. Pick the folder depth below to remember whether Rundock should auto-detect services here or ignore this path."}
                 </DialogDescription>
               </DialogHeader>
 
@@ -145,9 +165,15 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                     </code>
                   </div>
                   <div class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span class="font-medium text-muted-foreground">Folder</span>
+                    <span class="font-medium text-muted-foreground">Working folder</span>
                     <code class="min-w-0 flex-1 break-all font-mono text-muted-foreground">{item().cwd}</code>
                   </div>
+                  <Show when={programDeeper()}>
+                    <div class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span class="font-medium text-muted-foreground">Program folder</span>
+                      <code class="min-w-0 flex-1 break-all font-mono text-foreground">{programFolder()}</code>
+                    </div>
+                  </Show>
                 </div>
 
                 {/* Constructed prefix readout right above the flat segment queue */}
