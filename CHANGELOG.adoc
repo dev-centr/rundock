@@ -1,7 +1,7 @@
 = Changelog
 :toclevels: 3
 
-== Unreleased
+== 0.1.6 (2026-12-06)
 
 === Detection dialog closes with the process
 
@@ -51,8 +51,8 @@
 
 === Home card title and links
 
-* The project name and *Detected* stay on the first line. The branch, and a card name such as `web`, are text on the next line.
-* The address on a home card is text. *Open* opens it in the browser while the server is running. A folder path opens on disk. *Start*, *Resume*, and *Re-run* stay on the card. *Stop* stays on the details page.
+* A process Rundock found already running is labeled *Detected*. The project name and *Detected* stay on the first line, level with the icon. The branch, and a card name such as `web`, are text on the next line. The framework (`solidstart`, `http.server`) sits next to *Running*. The command id (`server 3`) stays on the details page.
+* The address on a home card is text; it is not repeated as a folder path. *Open* opens it in the browser while the server is running. A folder path opens on disk. *Start*, *Resume*, and *Re-run* stay on the card. *Stop* stays on the details page. *Transient* is not a tag.
 * The back arrow sits in the page, only when you have left home. There is no bar behind it.
 * *Open in DevCentr* shows the DevCentr mark in front of the name.
 
@@ -86,12 +86,6 @@
 === Live output for a server Rundock did not start
 
 * Live output names the real port result when Rundock has no log: the page is up and there is no log here, an HTTP status or timeout, nothing listening, or a listener that is not a web page.
-
-== Unreleased
-
-=== Home cards
-
-* A process Rundock found already running is labeled *Detected*. The home card title sits level with the icon: *Detected* is beside the name, and the framework (`solidstart`, `http.server`) sits next to *Running*. The command id (`server 3`) stays on the details page. A server address is not repeated as a folder path, and *Transient* is not a tag.
 
 == 0.1.2
 
