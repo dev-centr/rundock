@@ -1,10 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { PendingDiscovery, decideDiscovery } from "../api";
 import { verdictForPrefix, type PrefixVerdict } from "~/lib/discovery-prefix";
-import { discovery, pendingDiscoveries, refresh } from "../store";
+import { discovery, pendingDiscoveries, refresh, refreshDiscovery } from "../store";
 import { cn } from "~/lib/utils";
 
 function buildPrefixPath(segments: string[], upToIndex: number, originalPath: string): string {
@@ -39,6 +39,8 @@ function buildPrefixPath(segments: string[], upToIndex: number, originalPath: st
  *   already has a rule can still be selected; the dialog says so and the buttons stay off.
  * - Preserves the user's selected folder segment across background discovery/state polls;
  *   only resets when the displayed runtime actually disappears or changes to a different process.
+ * - When that process is no longer listening, the dialog closes. Closing for that
+ *   reason is not Ignore once, so a later start of the same program can ask again.
  */
 export default function DiscoveryDialog(props: { onError: (m: string) => void }) {
   const [pinnedId, setPinnedId] = createSignal<string | null>(null);
@@ -47,15 +49,13 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
 
   // Pin to the currently displayed pending process so background polls and queue
   // additions never jump or reset the dialog while that runtime is still present.
+  // Once the pin is gone from the queue, do not fall through to another process
+  // inside this dialog — that one has disappeared and the dialog closes.
   const current = createMemo<PendingDiscovery | null>(() => {
     const list = pendingDiscoveries();
-    if (!list.length) return null;
     const pinned = pinnedId();
-    if (pinned) {
-      const match = list.find((p) => p.id === pinned);
-      if (match) return match;
-    }
-    return list[0];
+    if (pinned) return list.find((p) => p.id === pinned) ?? null;
+    return list[0] ?? null;
   });
 
   // Equality-checked primitive id: only notifies when the displayed runtime actually
@@ -70,6 +70,16 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
       }
     }),
   );
+
+  // The engine drops a pending prompt on its next poll after the process exits.
+  // Pull that update while the dialog is open so a missed event still closes it.
+  createEffect(() => {
+    if (!activeId()) return;
+    const timer = window.setInterval(() => {
+      void refreshDiscovery();
+    }, 1000);
+    onCleanup(() => window.clearInterval(timer));
+  });
 
   // Value-compared segments so segment buttons never remount on background polls.
   const pathSegments = createMemo<string[]>(
@@ -151,7 +161,18 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
   };
 
   return (
-    <Dialog open={activeId().length > 0} onOpenChange={(open) => { if (!open) void decide("dismiss"); }}>
+    <Show when={activeId().length > 0}>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (next) return;
+        // X, Escape, and the overlay record Ignore once. A process that already
+        // left the queue just closes — the pin is gone, so this is not a decision.
+        const id = pinnedId();
+        if (!id || !pendingDiscoveries().some((p) => p.id === id)) return;
+        void decide("dismiss");
+      }}
+    >
       <DialogContent class="max-w-2xl">
         <Show when={current()}>
           {(item) => (
@@ -350,5 +371,6 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
         </Show>
       </DialogContent>
     </Dialog>
+    </Show>
   );
 }

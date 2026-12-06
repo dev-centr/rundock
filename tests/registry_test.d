@@ -664,6 +664,57 @@ unittest
 
 unittest
 {
+	// The prompt is for one process. A different program that reused its PID must not
+	// keep the old dialog. A new process in the same folder still does (worker restart).
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery-pid-reuse");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto reg = new Registry(dir, new FakeLauncher, "rundock");
+
+	ObservedProcess a;
+	a.pid = 61001;
+	a.processCreateTime = 100;
+	a.processStartEpochMs = 500_000;
+	a.port = 5173;
+	a.exePath = "C:/Tools/acme/acme.exe";
+	a.exeName = "acme.exe";
+	a.cwd = "Z:/sandbox/acme";
+	a.command = ["acme"];
+
+	reg.processDiscoveredProcesses([a], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 1);
+	auto oldId = reg.discoveryState()["pending"][0]["id"].str;
+
+	ObservedProcess restarted = a;
+	restarted.pid = 61002;
+	restarted.processCreateTime = 200;
+	restarted.port = 5174;
+	reg.processDiscoveredProcesses([restarted], 100_000);
+	auto kept = reg.discoveryState()["pending"].array;
+	assert(kept.length == 1, "same folder and executable keeps the prompt across a restart");
+	assert(kept[0]["id"].str == oldId);
+	assert(cast(int) kept[0]["pid"].integer == 61002);
+
+	ObservedProcess other;
+	other.pid = 61002;
+	other.processCreateTime = 300;
+	other.processStartEpochMs = 800_000;
+	other.port = 6000;
+	other.exePath = "C:/Tools/other/other.exe";
+	other.exeName = "other.exe";
+	other.cwd = "Z:/sandbox/other";
+	other.command = ["other"];
+	reg.processDiscoveredProcesses([other], 100_000);
+	auto swapped = reg.discoveryState()["pending"].array;
+	assert(swapped.length == 1, "a reused PID must drop the prompt for the process that exited");
+	assert(swapped[0]["id"].str != oldId);
+	assert(swapped[0]["exeName"].str == "other.exe");
+}
+
+unittest
+{
 	// Observed external services read `.devcentr.sdl` from their process root (project, variant,
 	// groupId, and icon) on adoption, and backfill missing icons on engine restart.
 	import std.file : write;

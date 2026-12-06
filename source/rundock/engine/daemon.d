@@ -120,7 +120,10 @@ int runEngine()
 			++ticks;
 			if (ticks % 10 == 0)
 				reg.refreshStale();
-			if (discoveryEnabled && (ticks == 1 || ticks % 6 == 0))
+			// Idle scans are every 3 s. While a detection dialog is open, scan every 1 s
+			// so the prompt closes soon after that process stops listening.
+			auto discoveryEvery = reg.pendingDiscoveryCount() > 0 ? 2 : 6;
+			if (discoveryEnabled && (ticks == 1 || ticks % discoveryEvery == 0))
 				reg.pollDiscovery();
 		}
 		catch (Exception e)

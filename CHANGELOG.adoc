@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== Unreleased
+
+=== Detection dialog closes with the process
+
+* When a detected process stops listening, its detection dialog closes. That close is not Ignore once, so a later start of the same program can ask again. A replacement process in the same folder keeps the prompt. While a prompt is open, discovery scans about once a second.
+
 == 0.1.5
 
 === Discovery and Program Files

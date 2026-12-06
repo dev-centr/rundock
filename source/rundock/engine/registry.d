@@ -2323,6 +2323,14 @@ final class Registry
 		return c;
 	}
 
+	/// How many folder-prefix prompts are waiting. The engine polls faster while this is non-zero
+	/// so a process that exits closes its dialog without waiting out the idle scan interval.
+	int pendingDiscoveryCount()
+	{
+		synchronized (mtx)
+			return cast(int) pendingDiscoveries.length;
+	}
+
 	/// Poll OS listening sockets against declarative discovery profiles, auto-adopting
 	/// processes inside included paths and queueing unknown locations for disambiguation.
 	void pollDiscovery()
@@ -2373,8 +2381,26 @@ final class Registry
 			bool pendingChanged;
 			foreach (pd; pendingDiscoveries)
 			{
-				auto stillPresent = (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
-					|| (pd.id in liveObsIds);
+				// Same pid is not enough: Windows reuses PIDs. A different process that
+				// inherited the number must not keep this prompt. The cwd|exe id still
+				// keeps it across a worker restart in the same folder.
+				bool sameProcess = false;
+				if (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
+				{
+					sameProcess = pd.processCreateTime == 0;
+					if (!sameProcess)
+					{
+						foreach (op; observed)
+						{
+							if (op.pid != pd.pid)
+								continue;
+							sameProcess = op.processCreateTime == 0
+								|| op.processCreateTime == pd.processCreateTime;
+							break;
+						}
+					}
+				}
+				auto stillPresent = sameProcess || (pd.id in liveObsIds);
 				if (stillPresent)
 					keptPending ~= pd;
 				else
@@ -2412,6 +2438,7 @@ final class Registry
 					if (pd.id == id)
 					{
 						pd.pid = op.pid;
+						pd.processCreateTime = op.processCreateTime;
 						pd.port = op.port;
 						pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
 						pd.exePath = op.exePath;
