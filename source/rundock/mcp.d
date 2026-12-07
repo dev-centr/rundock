@@ -68,7 +68,7 @@ private immutable string toolsJson = q"JSON
 [
   {
     "name": "rundock_status",
-    "description": "List docked cards (active, unused, and optionally archived) from the Rundock engine. Call this first to see what is already running on the machine.",
+    "description": "List docked cards (active, stopped, and optionally archived) from the Rundock engine. Call this first to see what is already running on the machine.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -218,7 +218,7 @@ private immutable string toolsJson = q"JSON
   },
   {
     "name": "rundock_subscribe",
-    "description": "Subscribe or unsubscribe an agent chat on a card. Unsubscribing marks the subscriber disconnected without stopping the server; cards with no connected subscribers move to Unused.",
+    "description": "Subscribe or unsubscribe an agent chat on a card. Unsubscribing marks the subscriber disconnected without stopping the server.",
     "inputSchema": {
       "type": "object",
       "properties": {

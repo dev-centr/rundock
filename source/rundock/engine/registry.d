@@ -465,6 +465,7 @@ final class Registry
 	{
 		if (c.status == to)
 			return;
+		auto beforeSection = c.section;
 		JSONValue d = JSONValue.emptyObject;
 		d["from"] = c.status;
 		d["to"] = to;
@@ -474,6 +475,7 @@ final class Registry
 		if (reason.length)
 			c.lastReason = reason;
 		emitLocked("card.state", c, d);
+		sectionEvent(c, beforeSection);
 	}
 
 	// ------------------------------------------------------------ process control
@@ -1094,7 +1096,7 @@ final class Registry
 		}
 	}
 
-	/// Archive a completed or stopped card so it moves out of Active/Unused while keeping its log and steps.
+	/// Archive a completed or stopped card so it moves out of Active/Stopped while keeping its log and steps.
 	JSONValue archive(string ref_)
 	{
 		synchronized (mtx)
@@ -1108,7 +1110,7 @@ final class Registry
 		}
 	}
 
-	/// Restore an archived card back to Active/Unused.
+	/// Restore an archived card back to Active/Stopped.
 	JSONValue unarchive(string ref_)
 	{
 		synchronized (mtx)

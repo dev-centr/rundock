@@ -332,7 +332,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             tip={
               c().archived
                 ? "Restore this card back to your main dock"
-                : "Move this finished card out of Active/Unused into Archived; logs stay"
+                : "Move this finished card out of Active/Stopped into Archived; logs stay"
             }
             onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
           >

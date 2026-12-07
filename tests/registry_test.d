@@ -165,7 +165,8 @@ unittest
 
 unittest
 {
-	// Disconnecting every subscriber moves the card to Unused without stopping it.
+	// Disconnecting every subscriber keeps a live card in Active without stopping it;
+	// stopping it moves it to Stopped.
 	auto dir = freshDir("unused");
 	scope (exit)
 		rmdirRecurse(dir);
@@ -176,13 +177,16 @@ unittest
 	reg.unsubscribe("server 1", agent("A"));
 	assert(reg.card("server 1")["section"].str == "active");
 	auto c = reg.unsubscribe("server-1", agent("B"));
-	assert(c["section"].str == "unused");
+	assert(c["section"].str == "active");
+	assert(getLong(c, "connectedSubscribers") == 0);
 	assert(c["subscribers"].array.length == 2, "subscriber list is kept");
-	assert(fl.launched[0].running, "unused must not kill");
-	assert(reg.indicators()["groups"][0]["unused"].integer == 1);
-	// A returning subscriber brings it back.
+	assert(fl.launched[0].running, "disconnecting subscribers must not kill");
+	// A returning subscriber reconnects without changing section.
 	reg.heartbeat(agent("A"));
+	assert(getLong(reg.card("1"), "connectedSubscribers") == 1);
 	assert(reg.card("1")["section"].str == "active");
+	auto stopped = reg.stop("server 1");
+	assert(stopped["section"].str == "stopped");
 }
 
 unittest
@@ -249,11 +253,12 @@ unittest
 		Thread.sleep(20.msecs);
 		reg.tick();
 		assert(reg.card("server 1")["subscribers"][0]["status"].str == "disconnected");
-		assert(reg.card("server 1")["section"].str == "unused");
+		assert(reg.card("server 1")["section"].str == "active");
 	}
 	auto reg2 = new Registry(dir, new FakeLauncher, "rundock");
 	auto c = reg2.card("server 1");
 	assert(c["status"].str == "stopped");
+	assert(c["section"].str == "stopped");
 	assert(c["subscribers"].array.length == 1);
 	assert(reg2.eventsSince(0, 0)["events"].array.length > 3, "event log survives");
 	// ensure wakes the stopped card with a new process.
@@ -368,7 +373,7 @@ unittest
 
 	// Unarchive restores it, and manual archive puts it back.
 	auto un = reg.unarchive("run 1");
-	assert(!un["archived"].boolean && un["section"].str == "active");
+	assert(!un["archived"].boolean && un["section"].str == "stopped");
 	auto ar = reg.archive("run 1");
 	assert(ar["archived"].boolean && ar["section"].str == "archived");
 

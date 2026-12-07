@@ -54,7 +54,7 @@ The card keeps the command, folder, output, and exit code. The user can re-run i
 
 * `rundock heartbeat --as harness:chat-42` (or any call with `--as`) keeps you connected.
 * `rundock poll --mine harness:chat-42 -json` lists your cards and any push lock offered to you.
-* When you are done, `rundock unsubscribe <card> --as harness:chat-42`. The server keeps running; when nobody is connected it moves to the Unused section for the user to decide.
+* When you are done, `rundock unsubscribe <card> --as harness:chat-42`. The server keeps running and stays in Active while live; your subscriber entry is marked disconnected for the user to see.
 * Never call `rundock destroy`. It is the user's action.
 
 == Handle a push request

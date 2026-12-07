@@ -138,10 +138,10 @@ try {
 	$c = RdJson @('show') @('server 1')
 	Check ($c.push.offeredTo -ne $first -or $c.push.state -eq 'failed') "unclaimed offer timed out and moved on (from '$first' to '$($c.push.offeredTo)' / $($c.push.state))"
 
-	Write-Host "== unused section, nothing killed"
+	Write-Host "== disconnecting all subscribers keeps server active and alive"
 	RunRd unsubscribe 'server 1' --as harness:agent-A | Out-Null
 	$c = RdJson @('unsubscribe') @('server 1', '--as', 'harness:agent-B')
-	Check ($c.section -eq 'unused') "all subscribers disconnected -> section unused"
+	Check ($c.section -eq 'active' -and $c.connectedSubscribers -eq 0) "all subscribers disconnected -> still active (0 connected)"
 	Check ($c.status -eq 'running') "server 1 still running (status $($c.status))"
 	Check (@($c.subscribers).Count -eq 2 -and @($c.subscribers | Where-Object { $_.status -eq 'disconnected' }).Count -eq 2) "subscriber list kept with both disconnected"
 	Check ($null -ne (Get-Process -Id $c.pid -ErrorAction SilentlyContinue)) "process $($c.pid) is alive"
@@ -261,7 +261,7 @@ try {
 	Check (@($st.cards).Count -eq 3) "3 cards after restart"
 	Check ($s1.status -eq 'running' -and $s1.pid -eq $origPid -and @($s1.subscribers).Count -eq 2) "server 1 re-attached as running with same PID $origPid and 2 subscribers"
 	$w = RdJson @('ensure') (@('--project', 'FTN', '--variant', 'solid', '--branch', 'main', '--as', 'harness:agent-A') + $serveCmd)
-	Check ($w.action -eq 'reused' -and $w.card.id -eq 'server 1' -and $w.card.section -eq 'active') "ensure reused re-attached server 1 and agent A is connected again"
+	Check ($w.action -eq 'reused' -and $w.card.id -eq 'server 1' -and $w.card.section -eq 'active' -and $w.card.connectedSubscribers -eq 1) "ensure reused re-attached server 1 and agent A is connected again"
 	$ev = RdJson @('events') @()
 	$types = @($ev.events | ForEach-Object { $_.type })
 	Check ($types -contains 'push.offered' -and $types -contains 'section.changed' -and $types -contains 'push.timeout') "event log has push.offered, push.timeout, section.changed"

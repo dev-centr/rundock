@@ -58,8 +58,7 @@ Rundock keeps one machine-wide list of those things, says which project, variant
   It never switches the branch of a checkout that someone else is using.
 * *Subscribers you can see.*
   Every agent chat that uses a card is recorded with a `connected` or `disconnected` status.
-  The list is kept until you destroy the card.
-  When nobody is connected, the card moves to an *Unused* section; nothing is killed for you.
+  The list is kept until you destroy the card; nothing is killed when chats disconnect.
 * *Push hand-off back to an agent.*
   Clicking *Push* offers a push lock to the most recently active connected chat first, then the next one, so the chat with the context and the conflict-handling rules does the push.
 * *Clean teardown.*
@@ -88,7 +87,7 @@ rundock folder build/site --live-reload
 # Run a CLI once, keep how you ran it, and wait for the result
 rundock run --name smoke --wait -- dub run -- --version
 
-# See everything, with Unused at the bottom
+# See everything, grouped into Active and Stopped
 rundock status
 
 # One line per card: id, name, status, pid, and url
@@ -126,7 +125,7 @@ Closing a client never stops what is running.
 | `http://127.0.0.1:17360/v1/...` for the desktop app, tray, and other UIs.
 
 | Rundock desktop
-| Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of fixed-width cards, an Unused section, a *+* dialog, and a details page with subscribers, output, and logs.
+| Tauri v2 app (link:desktop/README.adoc[`desktop/`]): a home grid of fixed-width cards grouped by execution state (Active, Stopped, Archived), a *+* dialog, and a details page with subscribers, output, and logs.
 |===
 
 Projects can declare their cards in a `rundock { }` block inside `.devcentr.sdl` (see link:examples/devcentr.sdl[the example]).

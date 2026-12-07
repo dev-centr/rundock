@@ -185,18 +185,13 @@ final class Card
 		return steps.length > 0;
 	}
 
-	/// Derived section: `archived` when archived, `unused` when the card has
-	/// subscribers and none is connected, else `active`.
+	/// Derived section: `archived` when archived, `active` when live
+	/// (`starting`, `running`, `frozen`), else `stopped`.
 	string section() const
 	{
 		if (archived)
 			return "archived";
-		if (subscribers.length == 0)
-			return "active";
-		foreach (s; subscribers)
-			if (s.status == "connected")
-				return "active";
-		return "unused";
+		return live ? "active" : "stopped";
 	}
 
 	/// Number of connected subscribers.
@@ -635,9 +630,11 @@ unittest
 	auto j = toJson(c);
 	assert(j["id"].str == "server 2");
 	assert(j["key"].str == "FTN/solid/fix-nav/web");
-	assert(j["section"].str == "unused");
+	assert(j["section"].str == "stopped");
 	auto back = cardFromJson(j);
-	assert(back.key == c.key && back.subscribers.length == 1 && back.section == "unused");
+	assert(back.key == c.key && back.subscribers.length == 1 && back.section == "stopped");
+	c.status = "running";
+	assert(c.section == "active");
 	assert(cardKey("p", "", "", "n") == "p/_/_/n");
 	auto t = nowMs();
 	assert(parseIso(iso(t)) == t);

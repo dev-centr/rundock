@@ -204,18 +204,21 @@ export default function EngineStatusPage(props: {
     let running = 0;
     let paused = 0;
     let stopped = 0;
-    let unused = 0;
+    let archived = 0;
     let pushWaiting = 0;
     let failing = 0;
     for (const c of list) {
+      if (c.archived) {
+        archived++;
+        continue;
+      }
       if (c.status === "running" || c.status === "starting") running++;
       else if (c.status === "frozen") paused++;
       else stopped++;
-      if (c.section === "unused") unused++;
       if (c.pushState === "push-waiting" || c.pushState === "claimed") pushWaiting++;
       if (c.status === "failed" || (c.status === "exited" && c.exitCode !== 0)) failing++;
     }
-    return { total: list.length, running, paused, stopped, unused, pushWaiting, failing };
+    return { total: list.length, running, paused, stopped, archived, pushWaiting, failing };
   });
 
   const liveCards = createMemo(() => cards().filter((c) => isLive(c) || c.status === "frozen"));
@@ -461,8 +464,8 @@ export default function EngineStatusPage(props: {
                 <div class="mt-0.5 font-mono text-lg font-semibold">{counts().stopped}</div>
               </div>
               <div class="rounded-md border border-border-subtle bg-surface-2/60 p-2.5">
-                <div class="text-xs text-muted-foreground">Unused</div>
-                <div class="mt-0.5 font-mono text-lg font-semibold">{counts().unused}</div>
+                <div class="text-xs text-muted-foreground">Archived</div>
+                <div class="mt-0.5 font-mono text-lg font-semibold">{counts().archived}</div>
               </div>
               <div class="rounded-md border border-border-subtle bg-surface-2/60 p-2.5">
                 <div class="text-xs text-muted-foreground">Push / Failed</div>

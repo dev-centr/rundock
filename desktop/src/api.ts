@@ -102,7 +102,7 @@ export interface Card {
   initiator: Initiator;
   subscribers: Subscriber[];
   connectedSubscribers: number;
-  section: "active" | "unused" | string;
+  section: "active" | "stopped" | "archived" | string;
   status: string;
   startedAt: string;
   endedAt: string;

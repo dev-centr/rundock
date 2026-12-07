@@ -21,7 +21,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
       queueRefresh(30);
     }
   };
-  const unused = () => c().section === "unused" || !!c().archived;
+  const muted = () => !!c().archived;
   const pathLines = () => {
     const lines: { text: string; open?: "path" }[] = [];
     if (c().url) lines.push({ text: c().url });
@@ -60,7 +60,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     <CardBox
       class={cn(
         "group flex min-h-[156px] cursor-pointer flex-col gap-3 p-4 outline-none transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-border-strong/60 hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        unused() && "border-dashed bg-surface-1/70",
+        muted() && "border-dashed bg-surface-1/70",
       )}
       tabindex="0"
       role="button"

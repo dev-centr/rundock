@@ -68,7 +68,7 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)
 | `cards.stop` / `cards.wake` / `cards.freeze` / `cards.rerun` / `cards.takeover` `{card}` | `POST /v1/cards/{card}/stop` (`wake`, `freeze`, `rerun`, `takeover`) | lifecycle (`takeover` stops an externally `observed` process and restarts it inside Rundock for live logs)
 | `cards.restart` `{card, as?}` | `POST /v1/cards/{card}/restart` | stop the card's whole process tree when it is live, then start it again with the recorded command, folder, environment, and steps. Works on a running, frozen, stopped, or `observed` card (`cards.rerun` needs a stopped one). The card keeps its id, subscribers, and log, and (for an auto port) its port, so the URL stays the same. Returns `{action: "restarted", wasRunning, previousPid, card}`
-| `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Unused while keeping logs, or restore it
+| `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Stopped while keeping logs, or restore it
 | `cards.destroy` `{card, confirm: true}` | `POST /v1/cards/{card}/destroy` | remove the card and its subscriber list (user action)
 | `sub.subscribe` / `sub.unsubscribe` `{card, as, purpose?}` | `POST /v1/cards/{card}/subscribe` (`unsubscribe`) | subscriber registry; unsubscribe marks disconnected and keeps the entry
 | `sub.heartbeat` `{as}` | `POST /v1/heartbeat` | mark all of `as`'s subscriptions connected
@@ -125,7 +125,7 @@ The result is `{action, card}` where `action` is `spawned`, `reused`, `restarted
 ----
 
 `status`: `starting` (waiting for the port), `running`, `frozen`, `stopped`, `exited` (servers and GUI sessions), `succeeded` or `failed` (run cards).
-`section` is derived: `unused` when the card has subscribers and none is connected. A card with no subscribers stays `active`, including when its process is stopped. The desktop lists live active cards under Active and stopped ones under Stopped.
+`section` is derived from execution state: `archived` when archived, `active` when live (`starting`, `running`, `frozen`), and `stopped` otherwise. Subscriber connection status is tracked independently on `subscribers` / `connectedSubscribers`.
 `push.state`: `idle`, `push-waiting`, `claimed`, `pushed`, `failed`.
 
 == Events

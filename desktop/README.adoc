@@ -5,7 +5,7 @@ It is a thin client of the engine's loopback HTTP + SSE API (`../docs/api-v1.ado
 
 == What it does
 
-* *Home grid* with an *Active* section (running or paused), a *Stopped* section (on the dock, but not running), an *Unused* section (every subscribed chat has disconnected), and a collapsed-by-default *Archived* section for finished one-off / transient runs.
+* *Home grid* with an *Active* section (running or paused), a *Stopped* section (stopped, exited, or finished cards on the dock), and a collapsed-by-default *Archived* section for finished one-off / transient runs.
   Each card shows the icon (the card's icon, else the live site's favicon, else a kind glyph), the project name with *Detected* beside it when Rundock found the process, the branch on the next line, the variant or tool, status, subscriber count, battery step progress (for multi-step runs), then the URL or path as a link, and the elapsed time beside *Start*, *Stop*, *Resume*, or *Re-run*. Cards stay a fixed width.
   Clicking a card opens its details page; it never launches the site.
   The address or folder path is the link. The button runs the process.

@@ -180,9 +180,9 @@ string cardLine(const JSONValue c)
 
 private void printCards(const JSONValue[] cards)
 {
-	const(JSONValue)[] active, unused;
+	const(JSONValue)[] active, stopped;
 	foreach (c; cards)
-		(getStr(c, "section") == "unused" ? unused : active) ~= c;
+		(getStr(c, "section") == "active" ? active : stopped) ~= c;
 	if (!cards.length)
 	{
 		writeln("Nothing is docked. Start something with `rundock ensure`, `rundock serve`, `rundock folder`, `rundock app`, or `rundock run`.");
@@ -190,11 +190,12 @@ private void printCards(const JSONValue[] cards)
 	}
 	foreach (c; active)
 		writeln(cardLine(c));
-	if (unused.length)
+	if (stopped.length)
 	{
-		writeln();
-		writeln("Unused (every subscribed chat has disconnected; Rundock never stops these):");
-		foreach (c; unused)
+		if (active.length)
+			writeln();
+		writeln("Stopped:");
+		foreach (c; stopped)
 			writeln(cardLine(c));
 	}
 }

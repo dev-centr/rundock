@@ -117,9 +117,8 @@ export default function App() {
       [c.key, c.id, c.url, c.kind, c.status, c.worktree?.branch, c.cwd].some((v) => v && String(v).toLowerCase().includes(q)),
     );
   });
-  const active = () => filtered().filter((c) => !c.archived && c.section !== "unused" && isDockLive(c));
-  const stopped = () => filtered().filter((c) => !c.archived && c.section !== "unused" && !isDockLive(c));
-  const unused = () => filtered().filter((c) => !c.archived && c.section === "unused");
+  const active = () => filtered().filter((c) => !c.archived && isDockLive(c));
+  const stopped = () => filtered().filter((c) => !c.archived && !isDockLive(c));
   const archived = () => filtered().filter((c) => !!c.archived);
   const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
 
@@ -397,23 +396,10 @@ export default function App() {
                 <SectionHead
                   title="Stopped"
                   count={stopped().length}
-                  note="Not running. A card with no subscribed chat stays on the dock until you start or delete it."
+                  note="Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them."
                 />
                 <div class={cardGrid}>
                   <For each={stopped()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
-                </div>
-              </section>
-            </Show>
-
-            <Show when={unused().length}>
-              <section class="mt-8">
-                <SectionHead
-                  title="Unused"
-                  count={unused().length}
-                  note="Every subscribed chat has disconnected. Rundock never stops these for you."
-                />
-                <div class={cardGrid}>
-                  <For each={unused()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
                 </div>
               </section>
             </Show>
