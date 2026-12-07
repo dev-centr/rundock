@@ -24,20 +24,20 @@ export interface PatternOption<T extends string> {
 }
 
 export const SOLO_PATTERNS: PatternOption<SoloPattern>[] = [
-  { id: "neutral", name: "Neutral", blurb: "Gray surfaces. Your color is the accent." },
-  { id: "tinted", name: "Tinted", blurb: "Surfaces take on the color." },
-  { id: "monochrome", name: "Monochrome", blurb: "One hue, from the ground through the accent." },
-  { id: "analogous", name: "Analogous", blurb: "The ground and the accents sit beside your color." },
-  { id: "complementary", name: "Complementary", blurb: "The ground is the opposite hue." },
-  { id: "split", name: "Split complementary", blurb: "Two hues beside the opposite of yours." },
-  { id: "triadic", name: "Triadic", blurb: "Three hues spaced evenly around the wheel." },
+  { id: "neutral", name: "Neutral", blurb: "Neutral gray surfaces with your color as the accent." },
+  { id: "tinted", name: "Tinted", blurb: "Surfaces softly tinted with your chosen color." },
+  { id: "monochrome", name: "Monochrome", blurb: "Single hue carried from background through accent." },
+  { id: "analogous", name: "Analogous", blurb: "Background and accents pulled from neighboring hues." },
+  { id: "complementary", name: "Complementary", blurb: "Background paired with the opposite hue on the wheel." },
+  { id: "split", name: "Split complementary", blurb: "Two neighboring accents opposite your base hue." },
+  { id: "triadic", name: "Triadic", blurb: "Three hues spaced evenly around the color wheel." },
 ];
 
 export const DUO_PATTERNS: PatternOption<DuoPattern>[] = [
-  { id: "ground-accent", name: "Ground and accent", blurb: "The first color is the ground. The second is the accent." },
-  { id: "split-roles", name: "Split roles", blurb: "The first color shapes surfaces and text. The second is buttons and links." },
-  { id: "trade", name: "Trade places", blurb: "Light mode uses them one way. Dark mode swaps them." },
-  { id: "duotone", name: "Duotone", blurb: "Both hues stay visible: one in the ground, one in the accent." },
+  { id: "ground-accent", name: "Ground and accent", blurb: "First color sets the background; second sets the accent." },
+  { id: "split-roles", name: "Split roles", blurb: "First color shapes surfaces and text; second highlights buttons and links." },
+  { id: "trade", name: "Trade places", blurb: "Assigns one role in light mode and swaps them in dark mode." },
+  { id: "duotone", name: "Duotone", blurb: "Keeps both hues prominent across background and accents." },
 ];
 
 interface Roles {

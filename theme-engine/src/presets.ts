@@ -366,17 +366,17 @@ export interface PresetTheme extends ThemeDocument {
 }
 
 export const PRESETS: PresetTheme[] = [
-  leather("leather-light", "light", "Parchment and copper. Warm, like leather.", LEATHER_LIGHT),
-  leather("leather-dark", "dark", "Walnut and copper. Warm, like leather.", LEATHER_DARK),
-  tuned("paper", "Paper", "light", "White. The accent can change. The ground stays white.", PAPER, "accent", [hexOf(PAPER.copper)], ["Accent"]),
-  tuned("oled", "OLED", "dark", "True black. The accent can change. The ground stays black.", OLED, "accent", [hexOf(OLED.copper)], ["Accent"]),
-  tuned("day", "Day", "light", "A cool near-neutral paper. A tint shifts its hue without making it a colored theme.", DAY, "tint", [hexOf(DAY.surface0)], ["Tint"]),
-  tuned("dusk", "Dusk", "dark", "A cool near-neutral charcoal. A tint shifts its hue. It is not brown.", DUSK, "tint", [hexOf(DUSK.surface0)], ["Tint"]),
+  leather("leather-light", "light", "Warm parchment and copper tones.", LEATHER_LIGHT),
+  leather("leather-dark", "dark", "Warm walnut and copper tones.", LEATHER_DARK),
+  tuned("paper", "Paper", "light", "Clean white theme with customizable accent highlights.", PAPER, "accent", [hexOf(PAPER.copper)], ["Accent"]),
+  tuned("oled", "OLED", "dark", "True black theme with customizable accent highlights.", OLED, "accent", [hexOf(OLED.copper)], ["Accent"]),
+  tuned("day", "Day", "light", "Cool, near-neutral light theme with a subtle customizable tint.", DAY, "tint", [hexOf(DAY.surface0)], ["Tint"]),
+  tuned("dusk", "Dusk", "dark", "Cool charcoal dark theme with a subtle customizable tint.", DUSK, "tint", [hexOf(DUSK.surface0)], ["Tint"]),
   tuned(
     "pastels-light",
     "Pastels",
     "light",
-    "Lilac, mint, and blush. Soft grounds, deeper accents.",
+    "Soft lilac, mint, and blush palette on a light background.",
     PASTELS_LIGHT,
     "pastel-trio",
     [hexOf(PASTELS_LIGHT.surface0), hexOf(PASTELS_LIGHT.toolbar2), hexOf(PASTELS_LIGHT.toolbar3)],
@@ -386,7 +386,7 @@ export const PRESETS: PresetTheme[] = [
     "pastels-dark",
     "Pastels",
     "dark",
-    "The same lilac, mint, and blush, on a soft dark ground.",
+    "Soft lilac, mint, and blush palette on a dark background.",
     PASTELS_DARK,
     "pastel-trio",
     [hexOf(PASTELS_DARK.surface0), hexOf(PASTELS_DARK.toolbar2), hexOf(PASTELS_DARK.toolbar3)],
