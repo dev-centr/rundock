@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@dev-centr/configui-web':
+        specifier: github:dev-centr/configui-binders#2be7284245137d4a9c719438a5b51108e50aac6e&path:/web
+        version: https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web(solid-js@1.9.20)
+      '@devcentr/app-essentials':
+        specifier: github:dev-centr/app-essentials#b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
+        version: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
       '@devcentr/theme-engine':
         specifier: file:../theme-engine
         version: file:../theme-engine
@@ -149,6 +155,17 @@ packages:
     resolution: {integrity: sha512-Ox2kYyxy7NoXdKWdHeDEjZxClwzO4SKM8plAaVwmAJPxHMqA0rLOoAsa+hBDwRLpctf+ZRnAd/ykguuJidnaTA==}
     peerDependencies:
       solid-js: ^1.8
+
+  '@dev-centr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web':
+    resolution: {gitHosted: true, path: /web, tarball: https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e}
+    version: 0.2.0
+    peerDependencies:
+      solid-js: '>=1.9.0 <3.0.0'
+
+  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa':
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa}
+    version: 0.1.0
+    engines: {node: '>=20'}
 
   '@devcentr/theme-engine@file:../theme-engine':
     resolution: {directory: ../theme-engine, type: directory}
@@ -1207,6 +1224,12 @@ snapshots:
     dependencies:
       '@floating-ui/dom': 1.8.0
       solid-js: 1.9.20
+
+  '@dev-centr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web(solid-js@1.9.20)':
+    dependencies:
+      solid-js: 1.9.20
+
+  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa': {}
 
   '@devcentr/theme-engine@file:../theme-engine': {}
 

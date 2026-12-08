@@ -1,3 +1,4 @@
+import { UpdatesDiagnosticsBox } from "./UpdatesDiagnosticsBox";
 import { For, Show, createEffect, createMemo, createSignal, on, onMount } from "solid-js";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -346,30 +347,7 @@ export default function EngineStatusPage(props: {
         </CardContent>
       </Panel>
 
-      <Panel>
-        <CardHeader class="pb-3">
-          <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Updates</CardTitle>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-3">
-          <p class="text-sm text-muted-foreground">{updateInfo()?.message ?? "Checking for updates…"}</p>
-          <Show when={updateInfo()}>
-            <p class="text-xs text-muted-foreground">
-              {updateInfo()!.currentVersion} · {updateInfo()!.installChannel}
-              <Show when={updateInfo()!.latestVersion}> · latest {updateInfo()!.latestVersion}</Show>
-            </p>
-          </Show>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" disabled={updateBusy()} onClick={() => void loadUpdate()}>
-              Check for updates
-            </Button>
-            <Show when={updateInfo()?.canApply}>
-              <Button size="sm" disabled={updateBusy()} onClick={() => void installUpdate()}>
-                {updateBusy() ? "Installing…" : "Install and restart"}
-              </Button>
-            </Show>
-          </div>
-        </CardContent>
-      </Panel>
+      <UpdatesDiagnosticsBox />
 
       <Show when={lastError()}>
         <div role="status" class="rounded-lg border border-status-error/40 bg-status-error/10 px-4 py-3 text-sm">
