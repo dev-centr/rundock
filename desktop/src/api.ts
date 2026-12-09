@@ -376,6 +376,7 @@ export const publishThemeDiscussion = (title: string, body: string) =>
   invoke<string>("publish_theme_discussion", { title, body });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
+export const setZoom = (scale: number) => invoke<void>("set_zoom", { scale });
 export const loadIcon = (icon: string, cwd: string, worktree: string, url: string, live: boolean) =>
   invoke<string | null>("load_icon", { icon, cwd, worktree, url, live });
 export const devcentrStatus = () => invoke<DevCentrStatus>("devcentr_status");

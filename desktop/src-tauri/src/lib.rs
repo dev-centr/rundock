@@ -112,6 +112,15 @@ fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
     app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
+/// Set the webview zoom factor (clamped to 0.5..=2.0).
+#[tauri::command]
+fn set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
+    if !scale.is_finite() {
+        return Err("invalid zoom scale".into());
+    }
+    window.set_zoom(scale.clamp(0.5, 2.0)).map_err(|e| e.to_string())
+}
+
 fn mime_for(p: &Path) -> Option<&'static str> {
     match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "png" => Some("image/png"),
@@ -491,6 +500,7 @@ pub fn run() {
             open_url,
             open_path,
             reveal_path,
+            set_zoom,
             load_icon,
             engine::ensure_engine,
             mcp::mcp_setup_info,

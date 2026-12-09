@@ -16,6 +16,7 @@ import { RundockMark } from "./components/Icons";
 import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
+import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" } | { kind: "themes" };
 
@@ -71,6 +72,7 @@ export default function App() {
   };
 
   onMount(() => {
+    initZoom();
     void startLive();
     void checkForUpdate().then(setUpdateNotice).catch(() => {});
     const onKey = (e: KeyboardEvent) => {
@@ -79,6 +81,26 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomIn();
+          return;
+        }
+        if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomOut();
+          return;
+        }
+        if (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0") {
+          e.preventDefault();
+          e.stopPropagation();
+          resetZoom();
+          return;
+        }
       }
       const map = shortcuts();
       if (eventMatches(e, map.find)) {
