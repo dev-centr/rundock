@@ -334,10 +334,14 @@ function paint(s: Settings, id: string): ThemeTokens {
 
 function applyAppearance(mode: ThemeMode, tokens: ThemeTokens) {
   const root = document.documentElement;
+  root.classList.add("theme-switching");
   root.classList.toggle("dark", mode === "dark");
   root.style.colorScheme = mode;
   const map = cssSourceVars(tokens);
   for (const name of SOURCE_CSS_VARS) root.style.setProperty(name, map[name]);
+  // Flush computed styles while transitions are suppressed so all elements switch in one frame.
+  void root.offsetHeight;
+  requestAnimationFrame(() => root.classList.remove("theme-switching"));
 }
 
 function commit(next: Settings) {

@@ -193,6 +193,13 @@
   * {
     scrollbar-color: hsl(var(--border-strong) / 0.6) transparent;
   }
+
+  /* Keep theme switches (light/dark, preset changes) uniform and instant. */
+  :root.theme-switching *,
+  :root.theme-switching *::before,
+  :root.theme-switching *::after {
+    transition: none !important;
+  }
 }
 
 /* ---------------------------------------------------------------------------
