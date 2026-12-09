@@ -1,7 +1,18 @@
 = Changelog
 :toclevels: 3
 
-== Unreleased
+== 0.1.7 (2026-12-09)
+
+=== Execution-state card sections (Active, Stopped, Archived)
+
+* Cards are now grouped strictly by execution state instead of subscriber connection status: *Active* holds running, starting, and paused cards; *Stopped* holds stopped, exited, and finished cards; *Archived* holds archived runs.
+* Removed the *Unused* section from the home grid, `rundock status`, and Engine overview (replaced with *Archived*); subscriber connection counts stay visible on each card without moving live servers out of *Active*.
+
+=== Discovery dialog and theme polish
+
+* Fixed the folder-prefix breadcrumb in the local service detection dialog so no segment is pre-highlighted on open, and clicking any segment bolds and highlights the entire prefix up to that folder.
+* Made light/dark and theme switches instant and uniform across all UI elements while preserving hover and focus transitions.
+* Rewrote preset and palette-pattern descriptions in `@devcentr/theme-engine` to read naturally.
 
 === Standardized Updates & Diagnostics settings
 
