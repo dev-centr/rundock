@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.8 (2026-12-09)
+
+=== Whole-app zoom
+
+* Added whole-app zoom (`0.5×`–`2.0×`, `0.1` step, persisted across restarts) with `Ctrl+=` / `Ctrl++` to zoom in, `Ctrl+-` to zoom out, and `Ctrl+0` to reset.
+
 == 0.1.7 (2026-12-09)
 
 === Execution-state card sections (Active, Stopped, Archived)
