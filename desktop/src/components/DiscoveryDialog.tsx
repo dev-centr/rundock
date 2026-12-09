@@ -30,7 +30,7 @@ function buildPrefixPath(segments: string[], upToIndex: number, originalPath: st
  * UX contract:
  * - Flat 2D conjoined rectangular horizontal queue of folder path segments (no 3D, no gaps).
  * - None highlighted by default so accidental confirmation cannot happen.
- * - Clicking segment `i` marks segments `0..i` in a bolder weight. The fill stays the normal surface.
+ * - Clicking segment `i` marks segments `0..i` in bold with a subtle surface fill.
  * - A folder with no rule keeps the normal border and text. Included and excluded
  *   folders change only the border and the text (verdigris / brick), in both light and dark.
  *   An inner include can sit inside an outer exclude (longest prefix wins).
@@ -173,7 +173,7 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
         void decide("dismiss");
       }}
     >
-      <DialogContent class="max-w-2xl">
+      <DialogContent class="max-w-2xl" onOpenAutoFocus={(e) => e.preventDefault()}>
         <Show when={current()}>
           {(item) => (
             <>
@@ -289,9 +289,9 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                             aria-pressed={inSelection()}
                             title={status()}
                             class={cn(
-                              "m-0 rounded-none border bg-surface-0 px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                              "m-0 rounded-none border px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                               i() > 0 && "-ml-px",
-                              inSelection() && "z-10 font-semibold",
+                              inSelection() ? "z-10 bg-surface-2 font-bold" : "bg-surface-0 font-normal",
                               tone(),
                             )}
                             onClick={() => setSelectedIdx(i())}
