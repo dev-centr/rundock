@@ -1093,10 +1093,14 @@ unittest // declarative discovery config, longest-prefix-wins, path segments, us
 
 	auto cfg = loadDiscoveryConfig(dir);
 	assert(cfg.excludeExes.canFind("rundock.exe"));
+	assert(cfg.excludeExes.canFind("Antigravity IDE.exe"));
+	assert(cfg.excludeExes.canFind("agy.exe"));
 	assert(cfg.excludeExes.canFind("chrome-headless-shell.exe"));
 	assert(cfg.excludeExes.canFind("language_server.exe"));
 	assert(cfg.excludePorts.canFind(17360));
 	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\code\my-app`, 5173) == PathVerdict.unknown);
+	assert(evaluateDiscoveryPath(cfg, `C:\Users\me\AppData\Local\Programs\Antigravity IDE\Antigravity IDE.exe`, `Z:\code\my-app`, 59966) == PathVerdict.excluded);
+	assert(evaluateDiscoveryPath(cfg, `C:\Users\me\.local\bin\agy.exe`, `Z:\code\my-app`, 52041) == PathVerdict.excluded);
 	assert(evaluateDiscoveryPath(cfg, `D:\Custom\OneDrive.Sync.Service.exe`, `D:\Custom`, 42050) == PathVerdict.excluded);
 	// %ProgramFiles% expands on Windows. A binary there whose working directory
 	// is only the drive root is a no-fly zone; node.exe in a project folder is not.

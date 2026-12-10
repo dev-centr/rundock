@@ -12,6 +12,7 @@ import {
   CardContext,
   cardAction,
   cardKindTag,
+  cardKindTagTitle,
   cardSecondLine,
   decideDiscovery,
   destroyCard,
@@ -214,7 +215,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             </Badge>
             <StatusBadge card={c()} />
             <Show when={cardKindTag(c())}>
-              <Badge round variant="outline" class="font-medium">
+              <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
                 {cardKindTag(c())}
               </Badge>
             </Show>

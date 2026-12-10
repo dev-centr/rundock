@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, cardKindTag, cardSecondLine, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
+import { Card, cardAction, cardKindTag, cardKindTagTitle, cardSecondLine, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
 import { liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -97,7 +97,7 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
       <div class="flex flex-wrap gap-1.5">
         <StatusBadge card={c()} />
         <Show when={cardKindTag(c())}>
-          <Badge round variant="outline" class="font-medium">
+          <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
             {cardKindTag(c())}
           </Badge>
         </Show>

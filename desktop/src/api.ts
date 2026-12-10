@@ -518,6 +518,14 @@ export function cardKindTag(c: Card): string {
   return frameworkFromCommand(c.command, c.exePath);
 }
 
+/** Tooltip explaining whether the kind badge is a framework/variant or a fallback executable. */
+export function cardKindTagTitle(c: Card): string {
+  if (c.variant) return `Framework: ${c.variant}`;
+  const tag = frameworkFromCommand(c.command, c.exePath);
+  if (!tag) return "";
+  return FRAMEWORKS.includes(tag) ? `Framework: ${tag}` : `Executable: ${tag}`;
+}
+
 /** Extra names that are not the title, the branch, or the kind tag. */
 export function cardTags(c: Card): string[] {
   const tags: string[] = [];

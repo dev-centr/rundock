@@ -933,6 +933,11 @@ final class Registry
 			auto peer = liveWorktreePeerLocked(s);
 			if (peer !is null && (c is null || !c.live))
 				c = peer;
+			// If no exact key or live peer matched, reuse an existing stopped/exited
+			// managed server card for the same worktree & compatible framework instead
+			// of creating a duplicate card.
+			if (c is null && mode == "ensure")
+				c = stoppedWorktreePeerLocked(s);
 			string action;
 			if (c !is null)
 			{
@@ -2055,6 +2060,33 @@ final class Registry
 	{
 		return liveWorktreePeerLocked(s.worktree.path, s.cwd, s.worktree.label,
 			inferServerLabel(s.command, "", s.cwd), s.variant);
+	}
+
+	/// A non-archived stopped/exited managed server already covering this worktree
+	/// and framework, if any. Prevents spawning a duplicate card when an existing
+	/// stopped card fits the bill (even if the caller omitted `--variant` or used a
+	/// different `--name`).
+	private Card stoppedWorktreePeerLocked(const Spec s)
+	{
+		if (s.kind != Kind.server && s.kind != Kind.folderServer)
+			return null;
+		auto label = inferServerLabel(s.command, "", s.cwd);
+		Card best;
+		foreach (c; cards)
+		{
+			if (c.live || c.archived || c.observed)
+				continue;
+			if (c.kind != s.kind)
+				continue;
+			if (!sameDevTree(c.worktree.path, c.worktree.label, c.cwd, s.worktree.path, s.worktree.label, s.cwd))
+				continue;
+			auto have = inferServerLabel(c.command, c.exePath, c.cwd);
+			if (!frameworksCompatible(label, have, s.variant, c.variant))
+				continue;
+			if (best is null || c.id < best.id)
+				best = c;
+		}
+		return best;
 	}
 
 	/// Keep one advertised URL per dev server. A second listener on a well-known
