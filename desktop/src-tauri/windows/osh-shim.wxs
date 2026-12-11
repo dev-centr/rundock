@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- OpenShellOrg CLI Shims (SH-n) for the per-machine MSI.
+<!-- FreeCLI CLI Shims (SH-n) for the per-machine MSI.
      Registers `rundock` in %ProgramData%\osh\bin (machine scope) and never
-     appends INSTALLDIR to PATH. Spec: openshellorg/docs standard-cli-shims.adoc -->
+     appends INSTALLDIR to PATH. Spec: FreeCLI/docs standard-cli-shims.adoc -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <CustomAction Id="RegisterRundockShim"

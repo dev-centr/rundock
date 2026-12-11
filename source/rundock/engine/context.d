@@ -1,6 +1,6 @@
 /// Profile-driven run-context discovery for card details toolbars.
 ///
-/// Reuses `openshellorg/project-map` for stack recognition and
+/// Reuses `FreeCLI/project-map` for stack recognition and
 /// `dev-centr/uniconfig-core` for config-schema profile matching (including
 /// user-registered catalogs in UniConfig's `catalog-index.sdl`), driven by
 /// declarative SDLang profiles (`profiles/stacks.sdl`,
@@ -1327,7 +1327,7 @@ CardContext discoverCardContext(const Card c, string stateDir = "")
 	auto searchDirs = buildSearchDirs(routing);
 	auto anchorDir = routing.targetDir.length ? routing.targetDir : routing.launchDir;
 
-	// 1. Detect project stacks via openshellorg/project-map.
+	// 1. Detect project stacks via FreeCLI/project-map.
 	auto stackRules = loadStackRules(stateDir);
 	string[string] parentOf;
 	foreach (sr; stackRules)

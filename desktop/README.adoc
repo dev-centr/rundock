@@ -77,9 +77,9 @@ The app version comes from the repo-root `VERSION` file.
 
 Installers land in `src-tauri\target\release\bundle\nsis\` (per-user, no admin) and `src-tauri\target\release\bundle\msi\`.
 The NSIS installer accepts `/S` for a silent install and adds *Rundock* to the Start menu.
-It also registers the `rundock` CLI through the OpenShellOrg shared shim folder (`%USERPROFILE%\.local\bin`), using the immutable `osh-shim.exe` dispatcher and a `rundock.shim.kdl` manifest that points at the bundled `engine\rundock.exe`.
+It also registers the `rundock` CLI through the FreeCLI shared shim folder (`%USERPROFILE%\.local\bin`), using the immutable `osh-shim.exe` dispatcher and a `rundock.shim.kdl` manifest that points at the bundled `engine\rundock.exe`.
 The per-machine MSI does the same in `%ProgramData%\osh\bin`.
-Neither installer appends the private Rundock install directory to `PATH`; they only ensure the single canonical shim directory is present (see https://github.com/openshellorg/docs[OpenShellOrg CLI Shims]).
+Neither installer appends the private Rundock install directory to `PATH`; they only ensure the single canonical shim directory is present (see https://github.com/FreeCLI/docs[FreeCLI CLI Shims]).
 Uninstall removes the `rundock` shim and manifest when this installer still owns them.
 `build-installer.ps1` stages `osh-shim.exe` from `$env:OSH_SHIM_STUB` or a sibling `dev-centr/ibex-install-builder` checkout.
 

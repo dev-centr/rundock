@@ -146,7 +146,7 @@ auto result = rd.ensure(parseJSON(`{"project":"FTN","branch":"fix-nav","as":"dev
 
 * *Engine, CLI, client library* -- link:https://dlang.org/[D] with link:https://code.dlang.org/[DUB]
 * *Desktop* -- link:https://v2.tauri.app/[Tauri v2] and link:https://www.solidjs.com/[SolidJS]
-* *Help text* -- link:https://github.com/openshellorg/prohelp[prohelp] (`help.sdl`)
+* *Help text* -- link:https://github.com/FreeCLI/prohelp[prohelp] (`help.sdl`)
 * *Output colors* -- link:https://github.com/dlang-supplemental/shell-colorizer[shell-colorizer] (muted, contrast-checked roles for shell and log output)
 
 == Related

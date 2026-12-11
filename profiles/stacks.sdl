@@ -1,4 +1,4 @@
-// Embedded fallback stack profiles in openshellorg/project-map SDLang format.
+// Embedded fallback stack profiles in FreeCLI/project-map SDLang format.
 // On-disk profiles from PROJECT_MAP_PROFILES, <stateDir>/profiles/stacks, or the
 // project-map package override entries with the same name.
 rules {

@@ -6,7 +6,7 @@
   1. Builds a release rundock.exe from a temporary copy of the repo (so a running
      engine's rundock.exe in the checkout is never locked or replaced).
   2. Stages it at desktop/src-tauri/engine/rundock.exe (a Tauri bundle resource).
-  3. Stages the OpenShellOrg `osh-shim.exe` dispatcher next to the engine (from
+  3. Stages the FreeCLI `osh-shim.exe` dispatcher next to the engine (from
      $env:OSH_SHIM_STUB or a sibling checkout of dev-centr/ibex-install-builder).
   4. Installs the frontend dependencies and runs `cargo tauri build`.
      The NSIS and MSI installers register `rundock` in the canonical shim
@@ -114,7 +114,7 @@ function Resolve-OshShimStub {
   if (Test-Path $sibling) {
     return (Resolve-Path $sibling).Path
   }
-  throw "osh-shim.exe not found (OpenShellOrg SH-3 dispatcher). Set OSH_SHIM_STUB to the stub, or keep a checkout of dev-centr/ibex-install-builder next to rundock."
+  throw "osh-shim.exe not found (FreeCLI SH-3 dispatcher). Set OSH_SHIM_STUB to the stub, or keep a checkout of dev-centr/ibex-install-builder next to rundock."
 }
 $oshShim = Resolve-OshShimStub
 Copy-Item -Force $oshShim (Join-Path $stage "osh-shim.exe")

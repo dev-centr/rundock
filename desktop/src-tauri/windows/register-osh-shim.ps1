@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Register or unregister the rundock CLI through the OpenShellOrg canonical shim directory.
+  Register or unregister the rundock CLI through the FreeCLI canonical shim directory.
 
 .DESCRIPTION
-  Implements OpenShellOrg CLI Shims (SH-1..SH-17):
+  Implements FreeCLI CLI Shims (SH-1..SH-17):
   - User scope:    %USERPROFILE%\.local\bin and %USERPROFILE%\.local\bin\auto
   - Machine scope: %ProgramData%\osh\bin and %ProgramData%\osh\bin\auto
   Deploys the immutable osh-shim.exe dispatcher as <command>.exe (hardlink, or copy
@@ -12,7 +12,7 @@
   directory and its auto subfolder at the HIGHEST priority (positions 0 and 1)
   in Registry PATH (preserving REG_EXPAND_SZ, never setx).
 
-  Spec: openshellorg/docs standard-cli-shims.adoc
+  Spec: FreeCLI/docs standard-cli-shims.adoc
   Reference implementation: dev-centr/ibex-install-builder (easyinstaller.shim_registry)
 #>
 [CmdletBinding()]
