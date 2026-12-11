@@ -1,6 +1,17 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.10 (2026-12-11)
+
+=== Progressive help and FreeCLI compliance
+
+* Upgraded `prohelp` to `v0.4.0`:
+  ** Inline-expanded command lists in the help box now wrap cleanly at `|` boundaries within the frame instead of overflowing the horizontal width.
+  ** Root help no longer duplicates `description` under a second `Content` section.
+  ** Moved the missing-wrapper `prohelp:` notice to the end of output and replaced the verbose preamble with a concise three-line notice.
+  ** Dropped `?`, `?i`, and `?:` colon triggers per the FreeCLI standard; colon forms now exit 2 with `-help/...` replacement hints, and CLI usage messages teach `rundock help`.
+* Updated Rundock's help summary and `Docs:` link (`https://docs.devcentr.org/tools/rundock/`), and added the Antora `tools:rundock` documentation module.
+
 == 0.1.8 (2026-12-09)
 
 === Whole-app zoom

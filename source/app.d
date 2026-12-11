@@ -3,7 +3,7 @@ module app;
 import std.stdio : stderr;
 
 import prohelp.config : InterceptConfig, loadCommand;
-import prohelp.intercept : intercept;
+import prohelp.intercept : interceptHelp;
 
 import rundock.cli : run, UsageException;
 import rundock.client : RundockError, EngineUnavailable;
@@ -16,8 +16,7 @@ int main(string[] args)
 	auto helpCfg = InterceptConfig.fromContent(embeddedHelpSdl, "help.sdl");
 	if (args.length < 2)
 	{
-		intercept([args[0], "?"], helpCfg);
-		return 0;
+		return interceptHelp([args[0], "help"], helpCfg).exitCode;
 	}
 	// Only Rundock's own arguments are checked for help; never the command after `--`.
 	string[] own;
@@ -27,7 +26,7 @@ int main(string[] args)
 			break;
 		own ~= a;
 	}
-	// `rundock ? ensure` means `rundock ? commands ensure`. Load help.sdl for this only when asking for help.
+	// `rundock help ensure` means `rundock help commands ensure`. Load help.sdl for this only when asking for help.
 	if (own.length >= 3 && isHelpTrigger(own[1]))
 	{
 		try
@@ -36,8 +35,9 @@ int main(string[] args)
 		{
 		}
 	}
-	if (intercept(own, helpCfg))
-		return 0;
+	auto helpRes = interceptHelp(own, helpCfg);
+	if (helpRes.consumed)
+		return helpRes.exitCode;
 
 	try
 		return run(args);

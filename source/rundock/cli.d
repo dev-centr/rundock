@@ -482,7 +482,7 @@ private JSONValue waitForRun(RundockClient rd, JSONValue card, const Args a)
 int run(string[] argv)
 {
 	if (argv.length < 2)
-		throw new UsageException("missing command. Run `rundock ?` for usage.");
+		throw new UsageException("missing command. Run `rundock help` for usage.");
 	auto cmd = argv[1];
 	auto rest = argv.length > 2 ? argv[2 .. $] : [];
 	switch (cmd)
@@ -547,7 +547,7 @@ int run(string[] argv)
 		printJson(rd.call("indicators.get"));
 		return 0;
 	default:
-		throw new UsageException("unknown command '" ~ cmd ~ "'. Run `rundock ?` for usage.");
+		throw new UsageException("unknown command '" ~ cmd ~ "'. Run `rundock help` for usage.");
 	}
 }
 
@@ -758,11 +758,11 @@ string usageFor(string cmd)
 		return head ~ "\n\nusage: rundock serve [--project P] [--variant V] [--name N] [--port auto|N] [-listen] -- <command>"
 			~ "\n       rundock serve status | stop [N]"
 			~ "\nexample: rundock serve --name web -- pnpm dev --port {port}"
-			~ "\nRun `rundock ? serve` for details.";
+			~ "\nRun `rundock help serve` for details.";
 	return head ~ "\n\nusage: rundock ensure [--project P] [--variant V] [--name N] [--branch B | --worktree PATH] [--port auto|N] --as harness:chatId [-json] -- <command>"
 		~ "\n       rundock ensure ... (--step \"Label::cmd ...\" ... | --steps-json JSON | --steps-file PATH)"
 		~ "\nexample: rundock ensure --project FTN --branch fix-nav --as harness:chat-42 -- pnpm dev --port {port}"
-		~ "\nRun `rundock ? ensure` for details.";
+		~ "\nRun `rundock help ensure` for details.";
 }
 
 private int cmdEnsure(Args a)

@@ -100,7 +100,7 @@ rundock restart "server 1"
 rundock push request "server 1"
 ----
 
-`rundock ?` lists every command.
+`rundock help` lists every command.
 link:docs/agent-guide.adoc[Using Rundock from an agent] is the short guide for coding agents, and link:docs/api-v1.adoc[Local API v1] is the contract for UIs and libraries.
 
 == How it fits together

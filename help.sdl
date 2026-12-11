@@ -1,9 +1,9 @@
 command "rundock" {
     title "Rundock"
-    summary "One machine-wide dock for dev servers, folder servers, GUI sessions, and CLI runs"
+    summary "A dock for developers to run, manage, and monitor local instances of software. The app that Docker's name should have been reserved for."
     description "Rundock keeps one list of everything you run on this machine for review. Each card knows its project, variant, name, and git worktree, records which agent chats use it (connected or disconnected), and keeps running until you stop or destroy it. Cards are grouped by execution state (Active for running or paused, Stopped for stopped or finished, Archived for archived). Nothing is killed for you. `ensure` reuses a live server already running in the same worktree when it is the same framework, instead of starting another copy. A headless engine owns the list; this CLI, the rundock:client D library, and the loopback HTTP API are clients of it. The engine starts on first use and exits when idle."
     homepage "https://github.com/dev-centr/rundock"
-    docs "https://github.com/dev-centr/rundock"
+    docs "https://docs.devcentr.org/tools/rundock/"
     issues "https://github.com/dev-centr/rundock/issues"
 
     section "start" {
@@ -28,7 +28,7 @@ command "rundock" {
         }
 
         section "serve" {
-            summary "Start a dev server card, list servers, or stop one (OpenShellOrg Service Manager)"
+            summary "Start a dev server card, list servers, or stop one (FreeCLI Service Manager)"
             content "rundock serve [--project P] [--variant V] [--name N] [--port auto|N] [-listen] -- <command>\nrundock serve status [-json]\nrundock serve stop [N]\n\nA command is required (after `--`, or declared in .devcentr.sdl); without one serve prints this usage to stderr and exits 2. Without -listen the server runs detached and Rundock prints its id, pid, url, stop and status commands, and the log path. With -listen the output streams here and Ctrl-C stops the server (the card is kept). Starting a second copy of a running card is refused and names the existing id."
         }
 

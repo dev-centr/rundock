@@ -1,7 +1,7 @@
 = WinGet packaging (`DevCentr.Rundock`)
 
 Rundock publishes both a per-user NSIS installer (`Rundock_<ver>_x64-setup.exe`) and a per-machine WiX MSI installer (`Rundock_<ver>_x64_en-US.msi`) on every `v*` GitHub release tag via link:../../.github/workflows/release.yml[`.github/workflows/release.yml`].
-Both installers bundle the release `rundock.exe` engine/CLI/MCP server and register the `rundock` command through the OpenShellOrg canonical shim directory.
+Both installers bundle the release `rundock.exe` engine/CLI/MCP server and register the `rundock` command through the FreeCLI canonical shim directory.
 
 == One-time bootstrap in `microsoft/winget-pkgs`
 

@@ -1,0 +1,86 @@
+= Rundock
+:description: A dock for developers to run, manage, and monitor local instances of software.
+:keywords: rundock, dev server, local instances, dock, process manager, MCP, FreeCLI
+
+A dock for developers to run, manage, and monitor local instances of software. The app that Docker's name should have been reserved for.
+
+Rundock keeps one machine-wide list of everything you run locally for review -- dev servers, static-site folders, GUI sessions, and one-shot CLI runs.
+Each card records its project, variant, name, git worktree, and connected agent subscribers, and keeps running until you stop or destroy it.
+
+== Architecture
+
+A headless engine owns the card list, process groups, and event log; the CLI, desktop app, `rundock:client` D library, and MCP server all talk to that engine over a local named pipe or Unix domain socket.
+
+[mermaid]
+----
+flowchart LR
+  CLI["CLI (rundock)"] --> Pipe["Named Pipe / Unix Socket / HTTP"]
+  Desktop["Desktop App & Tray"] --> Pipe
+  MCP["Coding Agents (rundock mcp)"] --> Pipe
+  Pipe --> Engine["Headless Engine"]
+  Engine --> Cards["Docked Cards (Job Objects / Sessions)"]
+----
+
+== Quick start
+
+[source,shell]
+----
+# Reuse or start the dev server for a branch, subscribed as an agent chat
+rundock ensure --project FTN --variant solid --branch fix-nav --as harness:chat-42 -- pnpm dev --port {port}
+
+# Serve a static-site output folder with live reload
+rundock folder build/site --live-reload
+
+# Run a CLI once, remember how, and wait for the result
+rundock run --name smoke --wait -- dub run -- --version
+
+# List every card grouped into Active and Stopped
+rundock status
+
+# Browse progressive help
+rundock help
+rundock help ensure
+----
+
+== Core commands
+
+[cols="1,3",options="header"]
+|===
+| Command | Purpose
+
+| `ensure`
+| Reuse a matching live card, wake a stopped card, or start a new one and subscribe the caller.
+
+| `serve`
+| Start, check, or stop a dev server card (FreeCLI Service Manager compatible).
+
+| `folder`
+| Serve a static-site output directory as a card with optional `--live-reload`.
+
+| `app`
+| Start a GUI app session as a card.
+
+| `run` / `rerun`
+| Run a one-shot command or multi-step execution battery (`--transient` / `--archive-on-exit`).
+
+| `restart`
+| Stop a card's full process tree and start it again with the same configuration and port.
+
+| `cards` / `status` / `show` / `output`
+| Inspect cards, view colorized logs, or manage lifecycle (`stop`, `wake`, `freeze`, `archive`, `destroy`).
+
+| `subscribe` / `poll` / `push`
+| Track connected agent chats and coordinate push hand-offs back to an active chat.
+
+| `engine`
+| Inspect or stop the headless background engine.
+
+| `mcp`
+| Start the Model Context Protocol stdio server for coding agents.
+|===
+
+== Further reading
+
+* xref:agent-guide.adoc[Using Rundock from an agent] -- MCP setup, `--as` identity, `ensure`, and push hand-off.
+* xref:api-v1.adoc[Local API v1] -- pipe/socket framing, HTTP routes, card schema, and event stream.
+* link:https://github.com/dev-centr/rundock[Repository on GitHub]

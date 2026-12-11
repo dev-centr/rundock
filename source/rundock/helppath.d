@@ -1,4 +1,4 @@
-/// `rundock ? <command>`: help.sdl nests every command under the `commands` section, and
+/// `rundock help <command>`: help.sdl nests every command under the `commands` section, and
 /// prohelp only matches a path from the top. This maps a bare command name (and the
 /// subcommands that share a section) onto the section that documents it.
 module rundock.helppath;
@@ -41,13 +41,13 @@ immutable string[2][] commandSections = [
 	["version", "version"],
 ];
 
-private immutable string[] helpTriggers = ["?", "help", "--help", "-h", "--?"];
+private immutable string[] helpTriggers = ["help", "-help", "--help", "-h"];
 
 bool isHelpTrigger(string arg)
 {
 	auto t = arg.toLower;
 	foreach (h; helpTriggers)
-		if (t == h || t.startsWith(h ~ ":"))
+		if (t == h || ((h == "help" || h == "-help") && t.startsWith(h ~ "/")))
 			return true;
 	return false;
 }
@@ -65,7 +65,7 @@ string[] resolveHelpPath(Command cmd, string[] path)
 	return path;
 }
 
-/// Rewrite `rundock ? ensure` into `rundock ? commands ensure` (and so on) before prohelp sees it.
+/// Rewrite `rundock help ensure` into `rundock help commands ensure` (and so on) before prohelp sees it.
 string[] rewriteHelpArgs(Command cmd, string[] own)
 {
 	if (own.length < 3 || !isHelpTrigger(own[1]))
@@ -85,7 +85,7 @@ unittest
 {
 	import prohelp.config : InterceptConfig, loadCommand;
 
-	// Every command the CLI accepts resolves through the embedded help.sdl, so `rundock ? <command>` works.
+	// Every command the CLI accepts resolves through the embedded help.sdl, so `rundock help <command>` works.
 	auto cmd = loadCommand(InterceptConfig.fromContent(import("help.sdl"), "help.sdl"));
 	foreach (pair; commandSections)
 	{
@@ -99,7 +99,10 @@ unittest
 	assert(resolveHelpPath(cmd, ["start"]) == ["start"]);
 	assert(cmd.findSection(resolveHelpPath(cmd, ["nonesuch"])) is null);
 	// Only help invocations are rewritten, and `*` stays at the end.
-	assert(rewriteHelpArgs(cmd, ["rundock", "?", "ensure"]) == ["rundock", "?", "commands", "ensure"]);
-	assert(rewriteHelpArgs(cmd, ["rundock", "?:text", "stop", "*"]) == ["rundock", "?:text", "commands", "cards", "*"]);
+	assert(rewriteHelpArgs(cmd, ["rundock", "help", "ensure"]) == ["rundock", "help", "commands", "ensure"]);
+	assert(rewriteHelpArgs(cmd, ["rundock", "-help/text", "stop", "*"]) == ["rundock", "-help/text", "commands", "cards", "*"]);
+	assert(rewriteHelpArgs(cmd, ["rundock", "help/i", "ensure"]) == ["rundock", "help/i", "commands", "ensure"]);
 	assert(rewriteHelpArgs(cmd, ["rundock", "ensure", "stop"]) == ["rundock", "ensure", "stop"]);
+	assert(!isHelpTrigger("?"));
+	assert(!isHelpTrigger("?:i"));
 }

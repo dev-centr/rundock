@@ -35,7 +35,7 @@ unittest
 		catch (UsageException e)
 			msg = e.msg;
 		assert(msg.length, "usage error expected for " ~ args[1]);
-		assert(msg.indexOf("usage: rundock " ~ args[1]) >= 0 && msg.indexOf("Run `rundock ? " ~ args[1] ~ "`") >= 0);
+		assert(msg.indexOf("usage: rundock " ~ args[1]) >= 0 && msg.indexOf("Run `rundock help " ~ args[1] ~ "`") >= 0);
 		assert(MonoTime.currTime - t0 < 2000.msecs, "must not wait on the engine");
 	}
 	assert(usageFor("serve") != usageFor("ensure"));
