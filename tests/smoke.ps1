@@ -203,16 +203,16 @@ try {
 	Check (@($cj.cards).Count -ge 3) "cards -json returns the cards ($(@($cj.cards).Count))"
 
 	Write-Host "== help for every command"
-	$h = & $exe '?' ensure | Out-String
-	Check ($h -match 'commands > ensure' -and $h -notmatch 'not found') "rundock ? ensure shows the ensure section"
-	$h = & $exe '?' restart | Out-String
-	Check ($h -match 'commands > restart' -and $h -match 'rundock restart <card>') "rundock ? restart shows the restart section"
+	$h = & $exe help ensure | Out-String
+	Check ($h -match 'commands > ensure' -and $h -notmatch 'not found') "rundock help ensure shows the ensure section"
+	$h = & $exe help restart | Out-String
+	Check ($h -match 'commands > restart' -and $h -match 'rundock restart <card>') "rundock help restart shows the restart section"
 	$allOk = $true
 	foreach ($cmdName in @('serve', 'folder', 'app', 'run', 'rerun', 'subscribe', 'poll', 'push', 'status', 'cards', 'stop', 'engine', 'mcp', 'version')) {
-		$h = & $exe '?' $cmdName | Out-String
+		$h = & $exe help $cmdName | Out-String
 		if ($h -match 'not found' -or $h -notmatch 'commands >') { $allOk = $false; Write-Host "  no help for $cmdName" }
 	}
-	Check $allOk "rundock ? <command> works for the other commands"
+	Check $allOk "rundock help <command> works for the other commands"
 
 	Write-Host "== restart: whole process tree, same card, same URL, subscribers kept"
 	$subsBefore = @((RdJson @('show') @('server 2')).subscribers).Count
