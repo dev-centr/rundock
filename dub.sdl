@@ -11,7 +11,7 @@ importPaths "source"
 stringImportPaths "."
 
 dependency "rundock:client" version="*"
-dependency "prohelp" repository="git+https://github.com/FreeCLI/prohelp.git" version="e45ab97e1744993f238c4632b8eb92aa1f285911"
+dependency "prohelp" version="~>0.4.1"
 dependency "sdlang-d" version="~>0.10.6"
 dependency "project-map" version="~>0.1.5"
 dependency "uniconfig-core" version="~>0.1.1"

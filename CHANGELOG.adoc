@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 2026-12-12
+
+=== prohelp 0.4.1
+
+* Help comes from prohelp 0.4.1 (DUB `~>0.4.1`): section summaries line up and wrap instead of being cut off, long usage lines wrap with a hanging indent, a docs link that only repeats the repository is hidden, and `?` / `?:i` are not help triggers (use `help`, `-help`, or `-help/i`).
+
 == 0.1.10 (2026-12-11)
 
 === Progressive help and FreeCLI compliance
