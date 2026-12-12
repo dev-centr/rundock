@@ -1,0 +1,357 @@
+= Plan: move the Rundock desktop UI from SolidJS 1.9 to SolidJS 2
+:description: Migration plan for the Rundock desktop front end (Tauri v2 + Solid) from solid-js 1.9 to solid-js 2, matching Library Toolbox.
+:hide-page:
+:toc:
+:toclevels: 2
+
+[NOTE]
+====
+*Status:* plan only. No code has been migrated. Written 2026-12-11 against Rundock 0.1.10 (commit 4b83306). Nothing here is pushed or released.
+
+*Evidence:* facts below come from the npm registry (queried 2026-12-11), the Solid 2.0 migration guide and RFCs in the solidjs/solid repository, the Solid 2.0 announcement, the Kobalte release notes, and the working Library Toolbox checkout. Items I could not confirm are marked *unverified*. Context7 could not be used: its monthly quota was exhausted when I tried.
+====
+
+== Goal and why
+
+* *Parity with Library Toolbox.* Library Toolbox (`dev-centr/library-toolbox`, same shape: D engine + Tauri v2 + Solid + vendored solid-ui) already runs on Solid 2. Two sibling apps on two framework majors means two sets of component code, two sets of gotchas, and no way to carry a fix across.
+* *One solid-ui lineage.* solid-ui is not a package here; each app vendors its own copy (see <<consumers>>). Library Toolbox has already ported six of the ten components to Solid 2. Rundock's port produces the Solid 2 versions of the other four (dialog, tooltip, checkbox, table), which the planned template-toolbox app will also need.
+* *Cheap now.* Rundock's desktop is small (39 source files, 7,234 lines) and touches few of the APIs Solid 2 removes. The reactive surface is about 12 effects, 6 `on()` calls, 2 `onMount` calls and 1 `createResource`. There is no router, no store, no context and no Suspense. Waiting only makes the port larger.
+* Ryan's words, relayed by DevCentr: Rundock "could tolerate being remade in solid 2." This plan is the first step. Local commits only; push and release need Ryan's go-ahead.
+
+== Key finding: the "prerelease" premise is out of date
+
+The request described Library Toolbox as using prerelease `vite-plugin-solid 3.0.0-next`. That is true of Library Toolbox's pin (`3.0.0-next.27`, 2026-08-12), but the ecosystem has moved past it:
+
+* *Solid 2.0.0 is stable.* `solid-js@2.0.0` was published 2026-11-17 and the announcement is dated 2026-11-16. `latest` is now `2.0.5` (2026-12-06). The `next` dist-tag is stale at `2.0.0-rc.23`; do not use it.
+* *The Vite plugin was renamed and is stable.* `vite-plugin-solid` has moved to `@solidjs/vite-plugin`, whose `latest` is `3.0.1` (2026-11-17). `vite-plugin-solid`'s own `latest` tag is still `2.11.17` (Solid 1 only, peer `solid-js ^1.7.2`), and its `next` tag is the `3.0.0-next.27` that Library Toolbox pins, which just depends on `@solidjs/vite-plugin ^3.0.0-next.27`.
+* *Kobalte 2 is stable.* `@kobalte/core@2.0.0` was released 2026-11-28 ("rebuilt for Solid 2.0"); `2.1.0` followed on 2026-12-05.
+
+So Rundock does not need to adopt a prerelease at all. Library Toolbox can also move to the stable plugin (see <<decisions>>).
+
+== Target versions
+
+[cols="2,2,2,3",options="header"]
+|===
+| Package | Rundock now | Library Toolbox now | Target for Rundock
+
+| `solid-js` | ^1.9.3 (locked 1.9.20) | ^2.0.4 (2.0.4) | ^2.0.5
+| `@solidjs/web` | not used | ^2.0.4 (2.0.4) | ^2.0.5 (new; owns `render` and JSX types)
+| Vite plugin | `vite-plugin-solid` ^2.11.0 (2.11.17) | `vite-plugin-solid` 3.0.0-next.27 | `@solidjs/vite-plugin` ^3.0.1 (remove `vite-plugin-solid`)
+| `vite` | ^6.0.3 (6.4.6) | ^8.0.0 (8.4.1) | ^8.4.1 (the plugin's peer range is Vite 8 or 9; latest is 8.4.2)
+| `@kobalte/core` | ^0.13.11 (0.13.14, peer solid-js ^1.9.8) | ^2.0.0 (2.0.0) | ^2.0.0 (resolves to 2.1.0; peers solid-js and @solidjs/web ^2.0.0)
+| `typescript` | ~5.6.3 | ~5.6.3 | unchanged
+| `tailwindcss` | ^3.4.17 | ^3.4.17 | unchanged (v4 is out of scope)
+| `@tauri-apps/api` | ~2.12.0 (lock has 2.12.5 and 2.13.0) | ~2.13.0 | ~2.13.0 (aligns; independent of Solid)
+| `@tauri-apps/plugin-dialog` | ^2.2.0 (2.8.4) | not used | unchanged
+| `@dev-centr/configui-web` | pinned commit 2be7284 (peer solid-js >=1.9.0 <3.0.0) | same commit | unchanged
+| `@devcentr/app-essentials` | pinned commit b2efb6c | same commit | unchanged
+| `@devcentr/theme-engine` | `file:../theme-engine` | not used | unchanged (no Solid imports)
+| `@solidjs/router` | not used | not used | not used (2.0.1 exists)
+| Node | desktop 24.14.0; release CI `"22"` | n/a | the plugin needs >=22.12.0; both satisfy it
+| `tsconfig` `jsxImportSource` | `solid-js` | `@solidjs/web` | `@solidjs/web`
+|===
+
+Sources: `npm view` for each package on 2026-12-11; `@solidjs/vite-plugin@3.0.1` README (Vite 8 and 9, Node >=22.12.0); Library Toolbox `desktop/package.json`, `pnpm-lock.yaml` and `node_modules`.
+
+Rundock's package versions are in `desktop/package.json`. Per the version rule, the product version stays in the root `VERSION` file; this migration changes dependency versions only.
+
+== What Solid 2 changes (from the sources)
+
+The authoritative guide is the https://github.com/solidjs/solid/blob/next/documentation/solid-2.0/MIGRATION.md[Solid 2.0 migration guide] (`documentation/solid-2.0/MIGRATION.md` on the `next` branch), with design rationale in the RFCs beside it (for example `01-reactivity-batching-effects.md`). The announcement is https://www.solidjs.com/blog/solid-2-0-the-long-hold["Solid 2.0 - The Long Hold"] (2026-11-16). The installed `solid-js` package also ships `skills/` (a Solid 2.0 skill, a cheatsheet and a reactivity-diagnostics skill) and `CHEATSHEET.md`; dev builds print stable diagnostic codes with a pointer to them.
+
+The changes that matter for Rundock:
+
+. *Packages and JSX types.* `solid-js/web` is now `@solidjs/web`. `solid-js` no longer exports the `JSX` namespace; `JSX`, `ComponentProps` and `ValidComponent` come from `@solidjs/web`, and `jsxImportSource` becomes `@solidjs/web`. Store helpers moved into `solid-js`.
+. *Batching.* All writes batch on a microtask. A setter no longer changes what a read returns until the batch flushes (or `flush()` is called). `batch` is gone.
+. *Split effects.* `createEffect(compute, apply)`: `compute` tracks and returns a value; `apply` runs side effects and may return cleanup. `on` is gone (the compute phase is the dependency list); `defer: true` is an option on `createEffect`. `createMemo`'s second argument is now `options` (the 1.x initial value is removed).
+. *No writes under owned scope.* Writing a signal inside an effect's tracking phase, a memo or a component body throws in dev (`REACTIVE_WRITE_IN_OWNED_SCOPE`). Writes belong in event handlers, effect `apply` callbacks and `onSettled`. The migration guide replaces `createComputed` write-back with function-form `createSignal(() => ...)`.
+. *Strict top-level reads.* Reading a prop or signal at the top of a component body, or destructuring props, warns in dev (`STRICT_READ_UNTRACKED`).
+. *Lifecycle.* `onMount` becomes `onSettled` (can return cleanup). Ref callbacks are unowned, so `onCleanup` inside a ref callback no longer works.
+. *Async.* `createResource` is removed: use an async `createMemo` and a `<Loading>` boundary. `Suspense` becomes `Loading`, `ErrorBoundary` becomes `Errored`, `startTransition` and `useTransition` are gone.
+. *Props helpers.* `splitProps` becomes `omit`; `mergeProps` becomes `merge`, and `merge` treats an explicit `undefined` as a real value that overrides.
+. *Control flow and DOM.* `Index` becomes `<For keyed={false}>`; `Context.Provider` becomes the context itself; `use:` directives, `classList`, `on:` and `attr:` are removed from JSX; lowercase `onclick` is now an attribute, not an event.
+
+Not changed for Rundock: `createSignal`, `createMemo(fn)`, `Show`, `For` (default keyed mode still passes the raw item and an index accessor), `Switch`/`Match`, `onCleanup` in a component body, and `createUniqueId` (confirmed in the 2.0.4 type definitions).
+
+== Reference implementation: Library Toolbox
+
+Checked in `Z:\code\github.com\dev-centr\library-toolbox\desktop`:
+
+* *Config.* `vite.config.ts` is `plugins: [solid()]` plus an `~` alias, port 1430, `build.target: "es2021"` (same as Rundock), using `import.meta.dirname`. `tsconfig.json` matches Rundock's except for `jsxImportSource: "@solidjs/web"` and Rundock's extra `theme-engine` path. `index.tsx` imports `render` from `@solidjs/web`. It builds with `tsc --noEmit && vite build` on Vite 8.4.1.
+* *solid-ui.* Its `src/components/ui` holds seven files (badge, button, card, separator, tabs, text-field plus the licence notice). The only Solid 2 edits are mechanical: `splitProps` becomes `omit` with reads from `props.*`, `mergeProps` becomes `merge`, and the type imports move to `@solidjs/web`. The palette tokens, variants and sizes differ from Rundock's (Library Toolbox has fewer button and badge variants), so its files cannot simply be copied over Rundock's.
+* *Not ported there:* dialog, tooltip, checkbox and table. Kobalte 2 behaviour for those four is *unverified*; Rundock will be the first to exercise it.
+* *Workarounds and shims:* none found. No `ownedWrite`, no polyfills, no patched packages. It uses `Loading` and `Errored` in `App.tsx`, `Shelf.tsx` and `LibraryDetails.tsx`, and `onSettled` once.
+* *Same third-party UI glue as Rundock:* `UpdatesDiagnosticsBox.tsx` is the same 21-line approach (not byte-identical), mounting `@dev-centr/configui-web/dom` through a ref callback. Its lockfile resolves `configui-web` against `solid-js@2.0.4` without trouble.
+* Library Toolbox is small (about 19 files, 1,200 lines), so it proves the toolchain and the vendored-component recipe, not the behaviour of Rundock's heavier screens.
+* Its `docs/modules/ROOT/pages/open-questions.adoc` still says "fall back to 1.9 if the prerelease is unwelcome". That text predates the stable release and should be updated there (not part of this plan's commit).
+
+[#consumers]
+== Shared packages and other consumers
+
+[cols="2,4",options="header"]
+|===
+| Item | Finding
+
+| `@devcentr/theme-engine`
+| Lives in this repo at `theme-engine/` (private, `file:../theme-engine`, plain TypeScript, 0 imports of `solid-js`). Rundock is its only consumer; Library Toolbox does not use it (its `lib/theme.ts` is 46 lines). `kits/solid-ui.ts` only maps theme tokens to solid-ui's CSS variable names. *No change needed, and no other repo is affected.* The one reference elsewhere is a planned-app seed note in project-plans.
+
+| solid-ui
+| *Not a shared package in either app.* Rundock's `desktop/src/components/ui` is a vendored shadcn-style copy (10 components on Kobalte, MIT notice in `LICENSE-solid-ui.md`); Library Toolbox has its own forked copy with a different palette. There is no Solid 2 branch or build to consume, and `ui.config.json` points at the solid-ui CLI, which targets Solid 1 output. Moving Rundock does not affect any other repo.
+
+| `@dev-centr/configui-web`, `@devcentr/app-essentials`
+| Shared by Rundock, Library Toolbox, hive-watch/ui and rules-manager/ui at the same pinned commits. Rundock and Library Toolbox use the framework-free `./dom` export (no Solid imports in it). The package peer range `solid-js >=1.9.0 <3.0.0` already admits Solid 2, and Library Toolbox proves it. *No change and no consumer impact.*
+
+| Other Solid 1.9 apps (devcentr.org, devcentr.app, centrmark, code-lens, prohelp site, stack-advisor and others)
+| They share no Rundock UI code, so they are unaffected. They stay on Solid 1.9 and Kobalte 0.13. No update-consumers fan-out is needed for this migration.
+|===
+
+If a shared Solid 2 `@devcentr/solid-ui` package is wanted later, that is a separate decision (see <<decisions>>); doing it inside this migration would couple two changes.
+
+== Inventory of Rundock's desktop
+
+* *Stack:* Tauri v2 (Rust side untouched), Solid 1.9, Vite 6, Tailwind 3, Kobalte 0.13, `@tauri-apps/api` and `plugin-dialog`. No router, no stores, no context, no `@solid-primitives` or corvu dependency of its own (they arrive only through Kobalte 0.13).
+* *Size:* 39 files in `desktop/src` (30 `.tsx`), 7,234 lines. Largest: `api.ts` 613, `Details.tsx` 679, `EngineStatus.tsx` 606, `App.tsx` 583, `lib/theme.ts` 529, `ContextToolbars.tsx` 487.
+* *State:* module-level `createSignal` in `store.ts`, `lib/theme.ts`, `lib/shortcuts.ts` and `lib/zoom.ts`, written from async code, timers and Tauri events. 111 `createSignal` hits across 16 files; none uses a function as its initial value (which would now mean "derived").
+* *Tests:* none for the UI. The only checks are `tsc --noEmit` (part of `pnpm build`), the D unit tests and `tests/smoke.ps1` (engine only). `ci.yml` does not build the desktop; `release.yml` does, with Node 22.
+* *Themes to check visually:* 8 presets in `theme-engine/src/presets.ts` (leather-light, leather-dark, paper, oled, day, dusk, pastels-light, pastels-dark) plus user-made custom themes.
+
+== API change map (Rundock file:line)
+
+Counts come from a case-sensitive scan of `desktop/src` on 2026-12-11. "Sites" means call sites, not import lines.
+
+[cols="2,1,4,3",options="header"]
+|===
+| 1.x API | Sites | Where | 2.0 action
+
+| `render` from `solid-js/web`
+| 1
+| `index.tsx:1`
+| import from `@solidjs/web`
+
+| `JSX`, `ComponentProps`, `ValidComponent` imported from `solid-js`
+| 16 files
+| `Details.tsx:1`, `Icons.tsx:1`, `ThemeEditor.tsx:1`, `ThemeTune.tsx:1`, `ShellOutput.tsx:1`, `ActionButton.tsx:1`, and `ui/` `badge`, `button`, `card`, `checkbox`, `dialog`, `separator`, `table`, `tabs`, `text-field`, `tooltip` (all line 1; `JSX.*` is used on 12 lines in 9 files, including `JSX.CSSProperties` at `ShellOutput.tsx:18`, `ThemeEditor.tsx:36`, `ThemeTune.tsx:25`)
+| import these types from `@solidjs/web`; `Component` stays in `solid-js`
+
+| `splitProps`
+| 32
+| 31 in `components/ui/*` (table 6, dialog 7, card 6, tabs 3, text-field 4, badge, button, checkbox, separator, tooltip 1 each); 1 in `ActionButton.tsx:18`
+| `omit(props, ...)` and read the picked keys from `props`, as Library Toolbox does
+
+| `mergeProps`
+| 1
+| `ui/text-field.tsx:25`
+| `merge`; check `undefined` overrides
+
+| `createResource`
+| 1
+| `Icons.tsx:96` (`CardIcon`, async icon load with a module cache)
+| async `createMemo` plus a `<Loading fallback={<KindGlyph/>}>` boundary; keep the `iconCache` logic
+
+| `createEffect` (single function)
+| 12
+| `AgentSetupModal.tsx:33`; `ContextToolbars.tsx:96`, `:102`; `Details.tsx:162`, `:172`, `:173`; `DiscoveryDialog.tsx:65`, `:76`; `EngineStatus.tsx:135`, `:136`; `ThemeTune.tsx:60`, `:64`
+| split into compute and apply; see the per-site notes below
+
+| `on(...)` helper
+| 6 (3 with `defer`)
+| `Details.tsx:163`, `:172` (defer), `:173` (defer); `DiscoveryDialog.tsx:66`; `EngineStatus.tsx:135`, `:136` (defer); "defer" means `{ defer: true }`
+| fold into the effect's compute function; `defer` becomes a `createEffect` option
+
+| `onMount`
+| 2
+| `App.tsx:74` (zoom, live start, global key handler), `EngineStatus.tsx:98`
+| `onSettled`; `App.tsx`'s `onCleanup` at line 121 becomes the returned cleanup
+
+| `onCleanup`
+| 5
+| `ActionButton.tsx:22` and `Details.tsx:177` (component body: unchanged); `ContextToolbars.tsx:110` and `DiscoveryDialog.tsx:81` (inside effects: return from apply); `App.tsx:121` (inside `onMount`)
+| see left
+
+| `createMemo(fn, init, options)`
+| 1
+| `DiscoveryDialog.tsx:85` (`[]` initial value plus a custom `equals` for path segments)
+| drop the initial value; keep `equals` in the options argument (*unverified* against the 2.0.5 types; the guide says the second argument is now `options`)
+
+| Writes from reactive scope
+| 2
+| `ThemeTune.tsx:60` (`setColorDrafts` from props) and `:64` (`setTokenDrafts` merged with the previous draft)
+| these throw in dev; convert to function-form `createSignal(() => ...)` (derived with write-back) or move the write into an event handler
+
+| `ref` callbacks
+| 2
+| `Details.tsx:628` (`ref={outEl}`), `UpdatesDiagnosticsBox.tsx:12`
+| no owner-dependent work in either, so likely unchanged; the second never disposes the mounted panel on unmount (optional fix with `onSettled` cleanup)
+
+| Function children of `Show`
+| 10
+| `Details.tsx:611`, `ThemeEditor.tsx:282`, `DevCentrModal.tsx:40`, `ThemeTune.tsx:102`, `DiscoveryDialog.tsx:177`, `ContextToolbars.tsx:290`, `:364`, `AgentSetupModal.tsx:130`, `:143`, `ThemePage.tsx:36`
+| the callback already receives an accessor in 1.9 and the guide shows the same in 2.0; verify at compile time
+
+| `For` with index parameter
+| 4
+| `DockModal.tsx:189`, `ThemeTune.tsx:122`, `ShellOutput.tsx:36`, `DiscoveryDialog.tsx:268` (27 `For` hits in all)
+| none expected (index stays an accessor in default mode)
+
+| Kobalte imports
+| 7 wrappers
+| `ui/button`, `checkbox`, `dialog`, `separator`, `tabs`, `text-field`, `tooltip` import `@kobalte/core/<part>` and `PolymorphicProps` from `@kobalte/core/polymorphic` (`text-field.tsx:4` imports it from the package root; Library Toolbox's copy uses `@kobalte/core/polymorphic` there, so change that one)
+| Library Toolbox runs button, separator, tabs and text-field on Kobalte 2.0.0 with the same import paths (apart from the `text-field` one noted); the other four are *unverified*
+|===
+
+Not present in Rundock (zero hits, so no work): `createStore`, `produce`, `reconcile`, `unwrap`, `batch`, `Suspense`, `ErrorBoundary`, `createComputed`, `createRenderEffect`, `untrack`, `Index`, `Dynamic`, `Portal` (Kobalte provides its own), `createContext`/`useContext`, `lazy`, `children()`, `use:` directives, JSX `classList` (the three `classList` hits in `lib/theme.ts` are the DOM API), `/*@once*/`, `createSelector`, lowercase `on*` JSX handlers, `getOwner`/`runWithOwner`/`createRoot`, `startTransition`, `catchError`.
+
+=== Per-site notes for the effects
+
+* `AgentSetupModal.tsx:33`: `createEffect(() => props.open, open => { if (open) void mcpSetupInfo().then(...) })`. The writes happen in promise callbacks, which are fine.
+* `ContextToolbars.tsx:96`: reads nothing reactive and fires one fetch; use `onSettled`.
+* `ContextToolbars.tsx:102`: compute `menu()`; the apply function registers the two window listeners and returns the cleanup that is now the `onCleanup` at line 110.
+* `Details.tsx:162`: compute `contextCacheKey(c())`; apply resets `selectedStep` and loads output and context. Apply may write signals. The two `defer` effects at 172 and 173 become `createEffect(selectedStep, () => void loadOutput(), { defer: true })` and the same for `eventTick`. The 1.5 s `setInterval` at 174 sits in the component body with an `onCleanup`; that stays valid but could move to `onSettled`.
+* `DiscoveryDialog.tsx:65`: compute `activeId()`, apply `(id, prev)` as today. `:76`: compute `activeId()`, apply starts the 1 s poll and returns its clear function.
+* `EngineStatus.tsx:135`, `:136`: `createEffect(conn, () => void loadInfo())` and the `eventTick` one with `{ defer: true }`.
+* `ThemeTune.tsx:60` and `:64`: the riskiest rewrites. Both are 1.x "derived state that the user can also edit" patterns (drafts that reset when the selected theme changes). Express them as function-form signals, and keep the draft-versus-valid-hex rule (`!current || parseHex(current)`) intact.
+
+== Phases
+
+Work happens in a linked worktree, per the git-worktrees rule, so the installed Rundock and its running engine are never disturbed:
+
+[source,powershell]
+----
+git -C Z:\code\github.com\dev-centr\rundock worktree add `
+  Z:\code\github.com\dev-centr\.worktrees\rundock-solid-2 -b agent/solid-2 main
+----
+
+Run the dev server through Rundock itself (service-manager rule), on a port other than `1420`, because the main checkout's Tauri dev port is fixed with `strictPort` and Library Toolbox already uses `1430`. Commit locally after each phase; push only on Ryan's say-so.
+
+[cols="1,3,4,2",options="header"]
+|===
+| Phase | Work | Exit criteria | Estimate
+
+| 0. Baseline
+| In the worktree: `pnpm install`, `pnpm build` on 1.9 passes. Capture a screenshot set of every screen in all 8 presets (home with active, stopped and archived cards; a card's details; Engine; Themes and the editor; Add dialog; Discovery dialog; Agent setup; Docker/Environment toolbar) as the "before". Read the Kobalte 2 migration notes (the guide linked from the Kobalte 2.0.0 release was not retrievable when this plan was written).
+| baseline green; screenshots stored outside the repo
+| 1.5 h
+
+| 1. Dependency and config bump
+| `desktop/package.json`: solid-js and @solidjs/web ^2.0.5, `@solidjs/vite-plugin` ^3.0.1 (drop `vite-plugin-solid`), vite ^8.4.1, @kobalte/core ^2.0.0, @tauri-apps/api ~2.13.0. `vite.config.ts`: swap the plugin import; keep the two aliases and `optimizeDeps.exclude` and confirm they still behave on Vite 8. `tsconfig.json`: `jsxImportSource: "@solidjs/web"`. Add `packageManager` and an `engines.node` of >=22.12 if wanted. Regenerate `pnpm-lock.yaml`.
+| `pnpm install` clean; `vite build` fails only on source errors, not on config
+| 1.5 h
+
+| 2. Compile fixes
+| Mechanical edits from the API map: `render` import, JSX and ComponentProps imports (16 files), `splitProps` to `omit` (32), `mergeProps` to `merge`, `onMount` to `onSettled`, `createMemo` initial-value removal.
+| `tsc --noEmit` passes
+| 3 h
+
+| 3. solid-ui and Kobalte alignment
+| Port the 10 vendored components. For button, badge, card, separator, tabs and text-field apply only the mechanical diff Library Toolbox used (do not copy its files: palette and variants differ). Port dialog, tooltip, checkbox and table by the same recipe and read each Kobalte 2 part's API for renamed props. Update `LICENSE-solid-ui.md` with the Solid 2 change note, as Library Toolbox did. Record the recipe so template-toolbox can reuse it.
+| all 10 components render in a scratch story page or the real screens; dialogs open, trap focus, close on Escape; tooltips show on hover and focus
+| 3 h
+
+| 4. Reactive-semantics review
+| Rewrite the 12 effects and the `CardIcon` resource per the notes above. Run in dev and clear every `STRICT_READ_UNTRACKED`, `REACTIVE_WRITE_IN_OWNED_SCOPE` and other diagnostic (each prints a repair-guide path). Review module-level state for read-after-write: `lib/theme.ts` persist-then-apply (around 357-369), `lib/zoom.ts:30-43`, `lib/shortcuts.ts:84`, `138-142`, `store.ts:69`. Anywhere code sets a signal and immediately reads it back in the same tick must be rewritten to use the value just computed (or `flush()` in a justified, commented spot).
+| zero dev diagnostics on all screens; keyboard shortcuts, zoom, theme switching and settings persistence behave as before
+| 4 h
+
+| 5. Visual and behaviour check
+| Repeat the Phase 0 screenshot set on all 8 presets (and one custom theme) and compare. Exercise: theme switching mid-session, theme editor and tune dialog, live output scrolling, SSE-driven refresh, discovery dialog queueing, Add dialog, folder picker (plugin-dialog), window drag region and no-decoration chrome, Ctrl +/-/0 zoom, Alt Left/Right navigation, Escape handling, light/dark toggle.
+| no visual regression or each difference explained; Ryan signs off on the screenshots
+| 3 h
+
+| 6. Desktop smoke and installer
+| `desktop/scripts/build-installer.ps1` (NSIS and MSI), install over the existing 0.1.x on the desktop, and confirm the engine re-attaches, cards keep running, the shim still resolves `rundock`, and the CSP (`default-src 'self'`) blocks nothing in the Vite 8 output. Run `dub test` and `tests/smoke.ps1` (engine, unaffected, as a regression guard). Consider adding `pnpm exec tsc --noEmit` for `desktop` to `ci.yml`.
+| installer installs and launches; engine untouched; smoke 69/0
+| 2 h
+
+| 7. Docs and release prep
+| Update `desktop/README.adoc` ("SolidJS ... solid-ui (Kobalte + Tailwind 3)"), `AGENTS.md` (stack line), the changelog entry, and the vendored-component notice. Bump `VERSION` through the single source and the stamp script (see decisions). No push and no tag without Ryan.
+| docs match the code; local commits only
+| 1 h
+|===
+
+*Total:* about 19 hours of focused work, or 2 to 3 working days including Ryan's visual review. If Kobalte 2's dialog or tooltip needs real changes the upper bound grows by about a day; if Phases 3 and 4 find nothing unexpected it is closer to a day and a half.
+
+== Risks
+
+[cols="2,4,4",options="header"]
+|===
+| Risk | Detail | Mitigation
+
+| Effect and batching semantics
+| The compute/apply split and microtask batching change when code runs and what a read returns right after a write. The code is mostly async-event-driven, which is the benign case, but `lib/theme.ts`, `zoom.ts`, `shortcuts.ts` and the two `ThemeTune` write-back effects are exactly where behaviour could drift silently.
+| Phase 4 review list; dev-mode diagnostics are on by default; manual check of persistence (reload the app after changing theme, zoom and shortcuts).
+
+| Prerelease churn
+| Largely gone: Solid 2.0 is stable and its release bar was a week with no regression. Library Toolbox's `vite-plugin-solid@next` pin is the only prerelease in sight, and Rundock will not use it. Kobalte 2.1.0 is only a week old.
+| Use stable `@solidjs/vite-plugin`; commit the lockfile; pin Kobalte exactly if 2.1.0 misbehaves (2.0.0 is what Library Toolbox runs).
+
+| Kobalte 2 on the four unported components
+| Dialog, tooltip, checkbox and table are unverified on Kobalte 2. The release notes show Solid 2 `merge` semantics caused real bugs in other Kobalte components (an explicit `undefined` prop overriding a default), so wrapper code that forwards optional props may need guards.
+| Phase 3 exercises each; fall back to Kobalte 2.0.0 or fix in the wrapper.
+
+| Vite 6 to 8 jump
+| Vite 8 is required by the plugin. Rundock has an alias to `../theme-engine/src/index.ts` and `optimizeDeps.exclude` that Library Toolbox does not need. Not verified on Vite 8.
+| Phase 1 builds and runs dev and prod before any source change; compare against Library Toolbox's config.
+
+| Tauri plugin compatibility
+| Low. `@tauri-apps/api` and `plugin-dialog` are framework-free JavaScript, the Rust side does not change, and the CSP is unaffected by the framework. Library Toolbox already runs `@tauri-apps/api` 2.13.0 with Solid 2. The one JS plugin used (dialog) is called from `DockModal.tsx` only.
+| Phase 6 smoke on the real installer; include the folder picker.
+
+| Dev-only diagnostics hide a prod problem
+| Strict-read and owned-write checks run in dev builds only.
+| Review the production build manually in Phase 5, not just `vite dev`.
+
+| No UI test net
+| Nothing automated covers the UI, so regressions show only to a human or screenshot comparison.
+| Phase 0 and 5 screenshots; consider adding the desktop typecheck to CI; a UI test framework is a separate decision (`@solidjs/testing-library` `latest` is 0.8.10, with 1.0.0-rc.2 on `next`; Solid 2 support not verified).
+
+| `solid-ui` CLI drift
+| `ui.config.json` and the solid-ui CLI generate Solid 1 code, so a future `solid-ui add` would reintroduce `splitProps`.
+| Note it in the vendored-component notice; add components by hand or from the Solid 2 copies.
+
+| Two apps drift anyway
+| After the port Rundock and Library Toolbox will each carry a divergent copy of the same ten components.
+| Decide on extraction after template-toolbox exists (see decisions).
+|===
+
+== Test plan
+
+. *Static:* `pnpm build` (`tsc --noEmit && vite build`) in the worktree, zero errors and no new warnings.
+. *Dev diagnostics:* run the dev server, walk every screen, and require an empty console. Treat every Solid diagnostic code as a failure; each points at the repair guide shipped in `node_modules/solid-js/skills/`.
+. *Visual:* the Phase 0 versus Phase 5 screenshot set across the 8 presets and one custom theme, light and dark.
+. *Behaviour checklist* (manual, against a running engine with at least one running, one stopped and one archived card): live output follows a running card; Start, Stop, Restart and Re-run buttons; Add dialog for a server, a folder server and a CLI run; Discovery dialog queue; push request; Environment and Settings toolbars; keyboard shortcuts including recording a new one; zoom persistence; theme and mode persistence across restart; Engine page values and Quit; tooltips on disabled actions; toast on error.
+. *Installer:* build NSIS and MSI, install over the previous release, relaunch, confirm cards re-attach and `rundock` still resolves through the shim.
+. *Regression guards:* `dub test` and `tests/smoke.ps1` (engine only; they should be unchanged).
+
+== Rollback
+
+* Everything lands on `agent/solid-2` in a linked worktree; `main` is untouched until Ryan approves a merge. Abandoning the migration means removing the worktree and branch.
+* If a problem appears after merge but before release, revert the merge commit; the dependency bump is a single `package.json` and lockfile change, so reverting restores Solid 1.9 exactly.
+* Releases already published (0.1.x installers, the WinGet manifest) keep working and are the user-level rollback: users reinstall the previous installer.
+* The engine, its API and `registry.json` do not change, so a UI rollback needs no data migration.
+
+== Effort estimate
+
+About 19 focused hours, 2 to 3 working days with review (breakdown in the phase table). Size basis: 39 files and about 7,200 lines, about 50 mechanical edits (16 type-import lines, 32 `splitProps`, and a handful of one-off renames) and about a dozen sites that need judgement (12 effects, one resource). The genuinely tricky ones are the two `ThemeTune` write-back effects, `CardIcon`'s resource, `DiscoveryDialog`'s memo and effects, and the `ContextToolbars` listener effect.
+
+[#decisions]
+== Open decisions for Ryan
+
+. *Plugin pin.* Use stable `@solidjs/vite-plugin ^3.0.1` for Rundock (recommended), and move Library Toolbox off `vite-plugin-solid 3.0.0-next.27` too so both apps match? That is a small change in the Library Toolbox repo and not part of this plan.
+. *solid-js patch level.* Both apps on `^2.0.5` (latest) or keep Library Toolbox's 2.0.4 as the reference? Recommended: 2.0.5 in both.
+. *Kobalte version.* `^2.0.0` (resolves to 2.1.0, released 2026-12-05) or exact 2.0.0 like Library Toolbox? Recommended: start at ^2.0.0; pin down only if something breaks.
+. *Shared solid-ui.* Keep vendored copies per app (recommended now) or extract a Solid 2 `@devcentr/solid-ui` package once template-toolbox exists as a third consumer? Extraction would also need a rule for how variants and palette tokens differ per app.
+. *Release shape.* Ship as `0.2.0` (a UI framework change deserves a minor bump; recommended) or `0.1.11`? Normal release or a pre-release first?
+. *Scope.* Keep cleanups out of the migration (recommended): `Loading`/`Errored` boundaries beyond `CardIcon`, disposing the `configui-web` panel on unmount, moving `Details`'s interval to `onSettled`, and the Tauri API bump if it complicates the diff.
+. *UI tests.* Add a UI test setup (Vitest plus a Solid 2 testing library) as a follow-up, or rely on typecheck plus screenshots? Not recommended inside this migration.
+. *CI.* Add the desktop `tsc --noEmit` to `ci.yml` now (cheap, recommended) so the next framework bump is caught early.
+. *Timing.* Start now, or after the next feature release so a Solid 2 regression cannot block it?
+
+== Sources
+
+* Solid 2.0 migration guide: https://github.com/solidjs/solid/blob/next/documentation/solid-2.0/MIGRATION.md
+* Solid 2.0 RFC 01, reactivity, batching and effects: https://github.com/solidjs/solid/blob/next/documentation/solid-2.0/01-reactivity-batching-effects.md
+* Solid 2.0 announcement, "Solid 2.0 - The Long Hold": https://www.solidjs.com/blog/solid-2-0-the-long-hold
+* `@solidjs/vite-plugin` README and registry entry (renamed from `vite-plugin-solid`; Vite 8 and 9; Node >=22.12.0): https://www.npmjs.com/package/@solidjs/vite-plugin
+* Kobalte releases (2.0.0 on 2026-11-28, "rebuilt for Solid 2.0"): https://github.com/kobaltedev/kobalte/releases
+* npm registry dist-tags and publish times for `solid-js`, `@solidjs/web`, `@solidjs/vite-plugin`, `vite-plugin-solid`, `@kobalte/core`, `@solidjs/router`, `vite`, `@tauri-apps/api` (queried 2026-12-11)
+* Library Toolbox working copy: `Z:\code\github.com\dev-centr\library-toolbox\desktop`
