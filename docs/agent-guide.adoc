@@ -3,9 +3,19 @@
 This page is for coding agents and harnesses.
 It is the short version of the rule: *do not start dev servers, folder servers, or long commands yourself; dock them.*
 
-== Connect via MCP (recommended)
+== Connect via CLI & Skill (recommended)
 
-Rundock ships a built-in Model Context Protocol (MCP) server over stdio:
+For local coding harnesses with shell access, inspect `registry.json` read-only and drive the `rundock` CLI directly using link:../skills/rundock/SKILL.md[`skills/rundock/SKILL.md`] (zero upfront MCP schema token bloat):
+
+----
+rundock status -json
+rundock ensure --project FTN --variant solid --branch fix-nav --as harness:chat-42 -json -- pnpm dev --port {port}
+rundock run --name verify --transient --archive-on-exit --wait --step "Test::dub test"
+----
+
+== Optional MCP fallback (shell-less hosts)
+
+For harnesses without shell access, Rundock also ships a stdio MCP server:
 
 ----
 rundock mcp
