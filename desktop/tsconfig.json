@@ -13,8 +13,7 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "~/*": ["./src/*"],
-      "@devcentr/theme-engine": ["../theme-engine/src/index.ts"]
+      "~/*": ["./src/*"]
     },
     "types": ["vite/client", "node"]
   },

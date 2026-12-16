@@ -1,4 +1,3 @@
-import { parseHsl } from "../../theme-engine/src/color.ts";
 import {
   COMPONENT_SPECS,
   CONVERT_TARGETS,
@@ -11,12 +10,13 @@ import {
   convertTheme,
   generateDuo,
   generateSolo,
+  parseHsl,
   parseThemeDocuments,
   partToken,
   resolveTheme,
   serializeComponentSpecs,
   serializeTheme,
-} from "../../theme-engine/src/index.ts";
+} from "@devcentr/theme-engine";
 
 let failed = 0;
 

@@ -3,6 +3,10 @@
 
 == 2026-12-16
 
+=== Extracted `@devcentr/theme-engine`
+
+* Extracted the embedded `theme-engine/` directory into the standalone `dev-centr/theme-engine` repository and rewired `desktop/` to consume `@devcentr/theme-engine` from GitHub.
+
 === CLI + Skill default for local harnesses
 
 * Added `skills/rundock/SKILL.md` and updated `docs/agent-guide.adoc` and `README.adoc` to recommend `registry.json` inspection + `rundock` CLI (`-json`) as the primary agent surface for shell-capable local harnesses, keeping `rundock mcp` optional for shell-less hosts.

@@ -15,8 +15,8 @@ importers:
         specifier: github:dev-centr/app-essentials#b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
         version: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
       '@devcentr/theme-engine':
-        specifier: file:../theme-engine
-        version: file:../theme-engine
+        specifier: github:dev-centr/theme-engine#44bd25030d70be36d6efeff66994ffa0d48d964f
+        version: https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f
       '@kobalte/core':
         specifier: ^0.13.11
         version: 0.13.14(solid-js@1.9.20)
@@ -167,8 +167,10 @@ packages:
     version: 0.1.0
     engines: {node: '>=20'}
 
-  '@devcentr/theme-engine@file:../theme-engine':
-    resolution: {directory: ../theme-engine, type: directory}
+  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f':
+    resolution: {gitHosted: true, integrity: sha512-xKaNBkkErFhgX71fPNvhRem5qWUAMgiuLQ14KJ05kS0FkhwTouzWuy/+virNzxEdpYAlp9Mcm2NoHVuOV2MMHg==, tarball: https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f}
+    version: 0.1.0
+    engines: {node: '>=20'}
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -1231,7 +1233,7 @@ snapshots:
 
   '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa': {}
 
-  '@devcentr/theme-engine@file:../theme-engine': {}
+  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f': {}
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true
