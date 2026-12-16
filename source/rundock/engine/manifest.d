@@ -1,4 +1,4 @@
-/// Reader for the optional `rundock { }` block in a project's `.devcentr.sdl`.
+/// Reader for the optional `rundock { }` block in a project's `.devcentr.kdl` (or legacy `.devcentr.sdl`).
 ///
 /// ---
 /// rundock {
@@ -77,17 +77,21 @@ class ManifestException : Exception
 	}
 }
 
-/// Load `<dir>/.devcentr.sdl` if present.
+/// Load `<dir>/.devcentr.kdl` (preferred) or `<dir>/.devcentr.sdl` if present.
 Manifest loadManifest(string dir)
 {
 	Manifest m;
 	if (!dir.length)
 		return m;
-	auto p = buildPath(dir, ".devcentr.sdl");
-	if (!exists(p))
+	foreach (name; [".devcentr.kdl", ".devcentr.sdl"])
+	{
+		auto p = buildPath(dir, name);
+		if (!exists(p))
+			continue;
+		m = parseManifest(readText(p), p);
+		m.path = p;
 		return m;
-	m = parseManifest(readText(p), p);
-	m.path = p;
+	}
 	return m;
 }
 
