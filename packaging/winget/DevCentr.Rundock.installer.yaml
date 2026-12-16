@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: DevCentr.Rundock
-PackageVersion: 0.1.0
+PackageVersion: 0.1.10
 InstallerLocale: en-US
 Platform:
   - Windows.Desktop
@@ -12,15 +12,15 @@ Installers:
   - Architecture: x64
     Scope: user
     InstallerType: nullsoft
-    InstallerUrl: https://github.com/dev-centr/rundock/releases/download/v0.1.0/Rundock_0.1.0_x64-setup.exe
-    InstallerSha256: REPLACE_WITH_NSIS_SHA256
+    InstallerUrl: https://github.com/dev-centr/rundock/releases/download/v0.1.10/Rundock_0.1.10_x64-setup.exe
+    InstallerSha256: 473f65d992ae6885a193dd99005743d2e259fb4223a62391ea5361edec77ca78
     InstallerSwitches:
       Silent: /S
       SilentWithProgress: /S
   - Architecture: x64
     Scope: machine
     InstallerType: wix
-    InstallerUrl: https://github.com/dev-centr/rundock/releases/download/v0.1.0/Rundock_0.1.0_x64_en-US.msi
-    InstallerSha256: REPLACE_WITH_MSI_SHA256
+    InstallerUrl: https://github.com/dev-centr/rundock/releases/download/v0.1.10/Rundock_0.1.10_x64_en-US.msi
+    InstallerSha256: 0954861e9e90a50bac9c43ffd795afcc527c06172fe0389c012bb47abe682667
 ManifestType: installer
 ManifestVersion: 1.6.0
