@@ -8,15 +8,15 @@ importers:
 
   .:
     dependencies:
-      '@dev-centr/configui-web':
-        specifier: github:dev-centr/configui-binders#2be7284245137d4a9c719438a5b51108e50aac6e&path:/web
-        version: https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web(solid-js@1.9.20)
       '@devcentr/app-essentials':
         specifier: github:dev-centr/app-essentials#b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
         version: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
+      '@devcentr/configui-web':
+        specifier: github:dev-centr/configui-binders#262356c5d1caec5b89eda020bc72f90868f709c4&path:/web
+        version: https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web(solid-js@1.9.20)
       '@devcentr/theme-engine':
-        specifier: github:dev-centr/theme-engine#44bd25030d70be36d6efeff66994ffa0d48d964f
-        version: https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f
+        specifier: github:dev-centr/theme-engine#affb23f73d73925fdf63c7309b0c3ed556bae09f
+        version: https://codeload.github.com/dev-centr/theme-engine/tar.gz/affb23f73d73925fdf63c7309b0c3ed556bae09f
       '@kobalte/core':
         specifier: ^0.13.11
         version: 0.13.14(solid-js@1.9.20)
@@ -156,20 +156,20 @@ packages:
     peerDependencies:
       solid-js: ^1.8
 
-  '@dev-centr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web':
-    resolution: {gitHosted: true, path: /web, tarball: https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e}
-    version: 0.2.0
-    peerDependencies:
-      solid-js: '>=1.9.0 <3.0.0'
-
   '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa':
     resolution: {gitHosted: true, tarball: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa}
     version: 0.1.0
     engines: {node: '>=20'}
 
-  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f':
-    resolution: {gitHosted: true, integrity: sha512-xKaNBkkErFhgX71fPNvhRem5qWUAMgiuLQ14KJ05kS0FkhwTouzWuy/+virNzxEdpYAlp9Mcm2NoHVuOV2MMHg==, tarball: https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f}
-    version: 0.1.0
+  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web':
+    resolution: {gitHosted: true, path: /web, tarball: https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4}
+    version: 0.2.0
+    peerDependencies:
+      solid-js: '>=1.9.0 <3.0.0'
+
+  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/affb23f73d73925fdf63c7309b0c3ed556bae09f':
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/dev-centr/theme-engine/tar.gz/affb23f73d73925fdf63c7309b0c3ed556bae09f}
+    version: 0.2.0
     engines: {node: '>=20'}
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -1227,13 +1227,13 @@ snapshots:
       '@floating-ui/dom': 1.8.0
       solid-js: 1.9.20
 
-  '@dev-centr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/2be7284245137d4a9c719438a5b51108e50aac6e#path:/web(solid-js@1.9.20)':
+  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa': {}
+
+  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web(solid-js@1.9.20)':
     dependencies:
       solid-js: 1.9.20
 
-  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa': {}
-
-  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/44bd25030d70be36d6efeff66994ffa0d48d964f': {}
+  '@devcentr/theme-engine@https://codeload.github.com/dev-centr/theme-engine/tar.gz/affb23f73d73925fdf63c7309b0c3ed556bae09f': {}
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true
