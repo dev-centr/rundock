@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.11 (2026-12-18)
+
+=== Desktop window controls
+
+* Restored the frameless title bar's Minimize, Maximize/Restore, and Hide (`×`) window controls at the top right (`WindowControls`), with red hover/pressed feedback on `×`.
+
 == 2026-12-16
 
 === Extracted `@devcentr/theme-engine`

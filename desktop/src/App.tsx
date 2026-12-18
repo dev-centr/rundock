@@ -17,6 +17,7 @@ import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
+import WindowControls from "./components/WindowControls";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" } | { kind: "themes" };
 
@@ -202,7 +203,7 @@ export default function App() {
     <div class={cn("flex h-full flex-col", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
         data-tauri-drag-region
-        class="flex h-12 shrink-0 select-none items-center gap-2 border-b border-border-subtle bg-surface-1 px-4"
+        class="flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
       >
         <div class="flex min-w-0 flex-1 items-center self-stretch" data-tauri-drag-region>
           <span class="font-display text-base font-semibold tracking-tight text-foreground" data-tauri-drag-region>
@@ -210,52 +211,55 @@ export default function App() {
           </span>
         </div>
 
-        <button
-          type="button"
-          class={cn(
-            "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            view().kind === "engine"
-              ? "border-border-strong bg-surface-2 text-foreground"
-              : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
-          )}
-          aria-current={view().kind === "engine" ? "page" : undefined}
-          title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
-          onClick={openEngineStatus}
-        >
-          <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
-          {connLabel()}
-        </button>
+        <div class="flex items-center gap-2 pr-2">
+          <button
+            type="button"
+            class={cn(
+              "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              view().kind === "engine"
+                ? "border-border-strong bg-surface-2 text-foreground"
+                : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
+            )}
+            aria-current={view().kind === "engine" ? "page" : undefined}
+            title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
+            onClick={openEngineStatus}
+          >
+            <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
+            {connLabel()}
+          </button>
 
-        <div class="relative w-56 shrink">
-          <TextField class="w-full select-text" value={query()} onChange={onFilterChange}>
-            <TextFieldLabel class="sr-only">Find</TextFieldLabel>
-            <TextFieldInput
-              id="rundock-find"
-              type="search"
-              placeholder="Find…"
-              class="h-9 [&::-webkit-search-cancel-button]:hidden"
-              style={!query().trim() ? { "padding-right": `${keycapRowWidth(shortcuts().find)}px` } : undefined}
-              aria-keyshortcuts={ariaKeyshortcuts(shortcuts().find)}
-            />
-          </TextField>
-          <Show when={!query().trim()}>
-            <span class="pointer-events-none absolute inset-y-0 right-1.5 flex items-center">
-              <KeyComboView combo={shortcuts().find} decorative />
-            </span>
-          </Show>
+          <div class="relative w-56 shrink">
+            <TextField class="w-full select-text" value={query()} onChange={onFilterChange}>
+              <TextFieldLabel class="sr-only">Find</TextFieldLabel>
+              <TextFieldInput
+                id="rundock-find"
+                type="search"
+                placeholder="Find…"
+                class="h-9 [&::-webkit-search-cancel-button]:hidden"
+                style={!query().trim() ? { "padding-right": `${keycapRowWidth(shortcuts().find)}px` } : undefined}
+                aria-keyshortcuts={ariaKeyshortcuts(shortcuts().find)}
+              />
+            </TextField>
+            <Show when={!query().trim()}>
+              <span class="pointer-events-none absolute inset-y-0 right-1.5 flex items-center">
+                <KeyComboView combo={shortcuts().find} decorative />
+              </span>
+            </Show>
+          </div>
+          <ActionButton
+            size="icon"
+            class="size-9 shrink-0 p-0"
+            aria-label="Start a run"
+            reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
+            tip="Start a server, folder, GUI app, or CLI run"
+            onClick={() => setDockOpen(true)}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </ActionButton>
         </div>
-        <ActionButton
-          size="icon"
-          class="size-9 shrink-0 p-0"
-          aria-label="Start a run"
-          reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
-          tip="Start a server, folder, GUI app, or CLI run"
-          onClick={() => setDockOpen(true)}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </ActionButton>
+        <WindowControls />
       </header>
 
       <Show when={updateNotice()?.updateAvailable}>
@@ -377,7 +381,7 @@ export default function App() {
                                 <p class="max-w-xl text-sm text-muted-foreground">
                                   Connect your coding agent via <strong class="font-medium text-foreground">MCP</strong> so it docks
                                   dev servers, static builds, and CLI runs here automatically — and follows Rundock's{" "}
-                                  <code class="font-mono text-xs">.devcentr.sdl</code> format — instead of leaving stray terminals
+                                  <code class="font-mono text-xs">.devcentr.kdl</code> format — instead of leaving stray terminals
                                   behind.
                                 </p>
                               </div>
