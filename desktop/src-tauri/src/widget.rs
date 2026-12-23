@@ -54,6 +54,7 @@ mod win {
     const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
     const QUNS_PRESENTATION_MODE: i32 = 4;
     const SW_SHOWNOACTIVATE: i32 = 4;
+    const ERROR_ACCESS_DENIED: u32 = 5;
     const ERROR_ALREADY_EXISTS: u32 = 183;
     const INFINITE: u32 = 0xFFFF_FFFF;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -145,6 +146,9 @@ mod win {
         let name = to_wide(WAKE_EVENT_NAME);
         let h = unsafe { CreateEventW(core::ptr::null_mut(), 0, 0, name.as_ptr()) };
         if h == 0 {
+            if unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
+                return None;
+            }
             return Some(0);
         }
         let err = unsafe { GetLastError() };

@@ -13,12 +13,14 @@ import std.process : environment, thisProcessID;
 
 import rundock.client.protocol;
 import rundock.client.transport : addressInUse;
+import rundock.engine.gui_launch : GuiAutoLauncher, shouldLaunchGuiForEvent;
 import rundock.engine.http : HttpApi;
 import rundock.engine.ipc : startIpc, AddressInUse, openClients;
 import rundock.engine.model : iso, nowMs;
 import rundock.engine.proc : platformLauncher;
 import rundock.engine.registry : Registry;
 import rundock.engine.rpc : Dispatcher, EngineInfo;
+import rundock.engine.singleton : acquireEngineSingleton;
 
 private shared bool stopRequested;
 private shared bool stopCardsRequested;
@@ -49,6 +51,16 @@ int runEngine()
 {
 	auto dir = stateDir();
 	mkdirRecurse(dir);
+	// Acquire an atomic OS single-instance lock before addressInUse() or Registry load
+	// so concurrent engine launches cannot race and both mutate registry.json.
+	auto engineLock = acquireEngineSingleton(dir, ipcAddress());
+	if (!engineLock.acquired)
+	{
+		log(dir, "another Rundock engine already owns lock for " ~ ipcAddress());
+		return 3;
+	}
+	scope (exit)
+		engineLock.release();
 	// Check the address before the Registry loads state. A second engine that loses the
 	// race must not re-attach cards, write events, or save the registry the first one owns.
 	if (addressInUse(ipcAddress()))
@@ -60,6 +72,24 @@ int runEngine()
 	reg.timing.disconnectMs = envLong("RUNDOCK_DISCONNECT_SEC", 15 * 60) * 1000;
 	reg.timing.offerMs = envLong("RUNDOCK_OFFER_SEC", 5 * 60) * 1000;
 	auto idleExitMs = envLong("RUNDOCK_ENGINE_IDLE_EXIT_SEC", 120) * 1000;
+
+	// Snapshot the event cursor before accepting IPC so the very first card that
+	// cold-started this engine still triggers singleton GUI auto-launch.
+	long guiEventSeq = 0;
+	try
+	{
+		auto initEv = reg.eventsSince(0, 0);
+		if (auto sp = "seq" in initEv)
+		{
+			if (sp.type == JSONType.integer)
+				guiEventSeq = sp.integer;
+			else if (sp.type == JSONType.uinteger)
+				guiEventSeq = cast(long) sp.uinteger;
+		}
+	}
+	catch (Exception)
+	{
+	}
 
 	EngineInfo info;
 	info.pid = thisProcessID;
@@ -109,6 +139,7 @@ int runEngine()
 	auto discoveryEnabled = environment.get("RUNDOCK_DISCOVERY", "1") != "0";
 	if (!discoveryEnabled)
 		reg.markDiscoveryDisabled();
+	auto guiLauncher = GuiAutoLauncher(info.exePath, dir);
 	auto idleSince = MonoTime.currTime;
 	long ticks;
 	while (!atomicLoad(stopRequested))
@@ -125,6 +156,34 @@ int runEngine()
 			auto discoveryEvery = reg.pendingDiscoveryCount() > 0 ? 2 : 6;
 			if (discoveryEnabled && (ticks == 1 || ticks % discoveryEvery == 0))
 				reg.pollDiscovery();
+
+			auto evRes = reg.eventsSince(guiEventSeq, 0);
+			if (auto sp = "seq" in evRes)
+			{
+				if (sp.type == JSONType.integer)
+					guiEventSeq = sp.integer;
+				else if (sp.type == JSONType.uinteger)
+					guiEventSeq = cast(long) sp.uinteger;
+			}
+			if (auto ep = "events" in evRes)
+			{
+				if (ep.type == JSONType.array)
+				{
+					string triggerType;
+					foreach (ev; ep.array)
+					{
+						if (ev.type != JSONType.object)
+							continue;
+						if (auto tp = "type" in ev)
+						{
+							if (tp.type == JSONType.string && shouldLaunchGuiForEvent(tp.str))
+								triggerType = tp.str;
+						}
+					}
+					if (triggerType.length)
+						guiLauncher.ensureLaunched(triggerType, (string m) { log(dir, m); });
+				}
+			}
 		}
 		catch (Exception e)
 			log(dir, "tick: " ~ e.msg);

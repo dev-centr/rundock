@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.12 (2026-12-23)
+
+=== Singleton engine lock and fast singleton GUI auto-launch
+
+* Added an atomic OS-level single-instance lock (`Local\RundockEngine-<key>` named mutex on Windows, `flock` on `engine.lock` on POSIX) acquired before `addressInUse()` and `new Registry(...)`, closing the startup race window where concurrent engine launches could both mutate `registry.json`.
+* Added fast singleton auto-launch of `rundock-desktop` from the headless engine whenever `card.added`, `card.discovered`, or `discovery.pending` events register: checks the `Local\RundockDesktopWake` kernel event in O(1) before spawning, tracks the launched child handle and a 15 s cooldown, respects `RUNDOCK_NO_GUI`, `RUNDOCK_AUTO_LAUNCH_GUI`, and `CI`, passes `--background` during fullscreen/presentation apps and `--notice` otherwise, and snapshots the event cursor before IPC starts so the cold-start card is never missed.
+* Hardened `rundock-desktop`'s single-instance guard to fail closed on `ERROR_ACCESS_DENIED` and added `--notice` startup surfacing/slow taskbar flash.
+
 == 0.1.11 (2026-12-18)
 
 === Desktop window controls

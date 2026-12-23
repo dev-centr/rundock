@@ -80,7 +80,12 @@ if (-not $SkipEngine) {
   $sdlText = [IO.File]::ReadAllText($sdl)
   $sdlText = [regex]::Replace($sdlText, 'path="([^"]+)"', {
       param($m)
-      $abs = [IO.Path]::GetFullPath((Join-Path $repo $m.Groups[1].Value))
+      $rel = $m.Groups[1].Value
+      $abs = [IO.Path]::GetFullPath((Join-Path $repo $rel))
+      if (-not (Test-Path $abs)) {
+        $parentFallback = [IO.Path]::GetFullPath((Join-Path (Split-Path $repo -Parent) $rel))
+        if (Test-Path $parentFallback) { $abs = $parentFallback }
+      }
       if (-not (Test-Path $abs)) { throw "dub.sdl path dependency not found: $abs" }
       'path="' + ($abs -replace '\\', '/') + '"'
     })
@@ -91,8 +96,13 @@ if (-not $SkipEngine) {
     $json = [IO.File]::ReadAllText($sel)
     $json = [regex]::Replace($json, '"path"\s*:\s*"([^"]+)"', {
         param($m)
-        $abs = [IO.Path]::GetFullPath((Join-Path $repo $m.Groups[1].Value)) -replace '\\', '/'
-        '"path":"' + $abs + '"'
+        $rel = $m.Groups[1].Value
+        $abs = [IO.Path]::GetFullPath((Join-Path $repo $rel))
+        if (-not (Test-Path $abs)) {
+          $parentFallback = [IO.Path]::GetFullPath((Join-Path (Split-Path $repo -Parent) $rel))
+          if (Test-Path $parentFallback) { $abs = $parentFallback }
+        }
+        '"path":"' + ($abs -replace '\\', '/') + '"'
       })
     [IO.File]::WriteAllText($sel, $json, [Text.UTF8Encoding]::new($false))
   }
@@ -113,6 +123,10 @@ function Resolve-OshShimStub {
   $sibling = Join-Path (Split-Path $repo -Parent) "ibex-install-builder\osh-shim.exe"
   if (Test-Path $sibling) {
     return (Resolve-Path $sibling).Path
+  }
+  $ownerSibling = Join-Path (Split-Path (Split-Path $repo -Parent) -Parent) "ibex-install-builder\osh-shim.exe"
+  if (Test-Path $ownerSibling) {
+    return (Resolve-Path $ownerSibling).Path
   }
   throw "osh-shim.exe not found (FreeCLI SH-3 dispatcher). Set OSH_SHIM_STUB to the stub, or keep a checkout of dev-centr/ibex-install-builder next to rundock."
 }

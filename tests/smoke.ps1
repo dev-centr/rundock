@@ -19,6 +19,7 @@ $env:RUNDOCK_PIPE = if ($isWin) { "rundock-smoke-$id" } else { Join-Path $tmp 'r
 $env:RUNDOCK_HTTP_PORT = '17399'
 $env:RUNDOCK_OFFER_SEC = '4'
 $env:RUNDOCK_DISCOVERY = '0'
+$env:RUNDOCK_NO_GUI = '1'
 $env:RUNDOCK_AS = ''
 $api = "http://127.0.0.1:$($env:RUNDOCK_HTTP_PORT)"
 $script:failures = 0

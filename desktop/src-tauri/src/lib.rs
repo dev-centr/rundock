@@ -430,8 +430,10 @@ async fn load_icon(icon: String, cwd: String, worktree: Option<String>, url: Str
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let background = std::env::args().any(|a| a == "--background");
-    widget::set_started_in_background(background);
-    let Some(wake_handle) = widget::acquire_single_instance(background) else {
+    let notice = std::env::args().any(|a| a == "--notice");
+    let effective_bg = background || (notice && widget::is_fullscreen_active());
+    widget::set_started_in_background(effective_bg);
+    let Some(wake_handle) = widget::acquire_single_instance(effective_bg) else {
         return;
     };
     widget::ensure_toast_aumid();
@@ -445,10 +447,17 @@ pub fn run() {
             widget::ensure_autostart_default();
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Rundock");
-                if background {
+                if effective_bg {
                     let _ = w.set_skip_taskbar(true);
                     let _ = w.hide();
                 }
+            }
+            if notice && !effective_bg {
+                let app_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(250));
+                    let _ = widget::surface_notice(app_handle);
+                });
             }
             app_essentials::tauri_commands::setup_app_essentials(
                 app.handle(),
