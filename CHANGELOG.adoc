@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.16 (2026-12-24)
+
+=== Card/Details UX polish, footer `+`, DevRouter integration, and conditional `Kill`
+
+* Wired `Open in DevCentr` to launch the separate-process **DevCentr Ecosystem App Router** (`DevRouter.exe`) when installed (falling back to `devcentr://` or `DevHome.exe`).
+* Updated home cards: removed raw command text and the redundant launcher-command tag, added icons to `Open` (now outline with globe icon), `Start`/`Resume`, and `Re-run`, added a sharp diagonal glass reflection line (`.card-glass-sheen`), switched `Running` badges to neutral surface + bright green LED, tightened & vertically centered card contents while reserving a fixed bottom `Detected` slot for aligned icons and `Open | Folder` buttons, moved the `+` button into the footer beside `Connect agent`, and horizontally centered the unified home sections group.
+* Overhauled `Details`: replaced the redundant kind tag with a branch/worktree identity pill on the title row and the full command line underneath, styled mutually exclusive state buttons so only the active state is bright (`Started` green / `Stopped` red / `Paused` yellow) while inactive buttons are dimmed versions of their hue, styled `Exclude…` white and `Send to Agent…` blue, pinned `Archive | Delete` on the right so left buttons wrap first on narrow viewports, and showed `Kill` next to PID only after `Stop` fails to terminate that PID.
+
 == 0.1.15 (2026-12-23)
 
 === Tier 1 external-process log attachment and Orbital Core identity pin
