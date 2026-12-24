@@ -1,6 +1,17 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.17 (2026-12-24)
+
+=== Liquid-glass frame, startup flash fix, centered top bar, and instant theme switches
+
+* Prevented the white startup flash by starting the `main` Tauri window hidden, applying the OS-matched WebView2 background color before load (`set_background_color`), painting the saved theme ground inside `theme-boot.js` before stylesheets arrive, syncing the native window color on theme switches, and revealing the window after its first committed paint (with a 1500 ms fallback guard).
+* Removed the diagonal `.card-glass-sheen` reflection streak from home cards so card contents read cleanly on matte surfaces.
+* Added a `@ybouane/liquidglass` WebGL refraction layer (`LiquidGlassBar`) to the top header and bottom footer bars with adaptive frosted (light) and dark-glass (dark) presets over a subtle CSS backdrop-blur baseline so scrolling cards glide smoothly beneath both bars.
+* Added a subtle top-left radial gradient (paired with soft bottom-right depth) behind home cards and workspace views in both light and dark themes.
+* Grouped the `Find…` search field and `Listening` status pill together and horizontally centered them inside the top bar across desktop and minimum-width layouts.
+* Eliminated staggered light/dark theme transition timings by freezing transitions across two animation frames on theme toggles, preset/token edits, and OS scheme changes (and unified `WindowControls` hover timing).
+
 == 0.1.16 (2026-12-24)
 
 === Card/Details UX polish, footer `+`, DevRouter integration, and conditional `Kill`
