@@ -82,6 +82,8 @@ export default function App() {
   const [toast, setToast] = createSignal<string | null>(null);
   const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
   const [updating, setUpdating] = createSignal(false);
+  const [mainWidth, setMainWidth] = createSignal(1200);
+  let mainEl: HTMLElement | undefined;
   let toastTimer: number | undefined;
 
   const showError = (m: string) => {
@@ -159,6 +161,15 @@ export default function App() {
       }
     };
     window.addEventListener("focus", onWinFocus);
+    let mainRo: ResizeObserver | undefined;
+    if (mainEl) {
+      setMainWidth(mainEl.clientWidth || 1200);
+      mainRo = new ResizeObserver((entries) => {
+        const w = entries[0]?.contentRect.width;
+        if (w && w > 0) setMainWidth(w);
+      });
+      mainRo.observe(mainEl);
+    }
     let unlistenFocus: (() => void) | undefined;
     void listen<{ cardKey?: string }>("rundock://focus-card", (ev) => {
       const key = ev.payload?.cardKey;
@@ -171,6 +182,7 @@ export default function App() {
     onCleanup(() => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("focus", onWinFocus);
+      mainRo?.disconnect();
       unlistenFocus?.();
     });
   });
@@ -216,6 +228,16 @@ export default function App() {
   const stopped = () => filtered().filter((c) => !c.archived && !isDockLive(c));
   const archived = () => filtered().filter((c) => !!c.archived);
   const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
+  const homeGroupWidth = createMemo(() => {
+    const colW = 340;
+    const gap = 14;
+    const padX = mainWidth() >= 640 ? 48 : 32;
+    const inner = Math.max(colW, mainWidth() - padX);
+    const maxPossible = Math.max(1, Math.floor((inner + gap) / (colW + gap)));
+    const maxSectionCards = Math.max(active().length, stopped().length, archivedVisible() ? archived().length : 0, 1);
+    const cols = Math.min(maxPossible, maxSectionCards);
+    return cols * colW + (cols - 1) * gap;
+  });
 
   const currentCard = createMemo(() => {
     const v = view();
@@ -319,18 +341,6 @@ export default function App() {
               </span>
             </Show>
           </div>
-          <ActionButton
-            size="icon"
-            class="size-9 shrink-0 p-0"
-            aria-label="Start a run"
-            reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
-            tip="Start a server, folder, GUI app, or CLI run"
-            onClick={() => setDockOpen(true)}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </ActionButton>
         </div>
         <WindowControls />
       </header>
@@ -346,7 +356,7 @@ export default function App() {
         </div>
       </Show>
 
-      <main class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
+      <main ref={(el) => (mainEl = el)} class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
         <Show when={view().kind !== "home"}>
           <nav aria-label="Breadcrumb" class="mb-4 flex min-w-0 items-center gap-1.5 text-sm">
             <Button variant="quiet" size="icon" class="size-8 p-0" aria-label="Back" onClick={goUp}>
@@ -411,6 +421,11 @@ export default function App() {
             </div>
           </Match>
           <Match when={true}>
+            <div
+              class={cn("mx-auto max-w-full", cards().length === 0 && "max-w-4xl")}
+              style={cards().length > 0 ? { width: `${homeGroupWidth()}px` } : undefined}
+              data-testid="home-group"
+            >
             <h1 class="sr-only">Rundock runs</h1>
             <section>
               <SectionHead title="Active" count={active().length} note="Running or paused." />
@@ -551,6 +566,7 @@ export default function App() {
                 </Show>
               </section>
             </Show>
+            </div>
           </Match>
         </Switch>
       </main>
@@ -579,6 +595,19 @@ export default function App() {
           </svg>
           Connect agent
         </Button>
+        <ActionButton
+          size="icon"
+          variant="outline"
+          class="size-9 shrink-0 p-0"
+          aria-label="Start a run"
+          reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
+          tip="Start a server, folder, GUI app, or CLI run"
+          onClick={() => setDockOpen(true)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </ActionButton>
         <div class="flex-1" />
         <Show when={updateNotice()?.updateAvailable}>
           <Button

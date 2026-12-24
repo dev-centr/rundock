@@ -145,9 +145,41 @@ fn pct_encode(s: &str) -> String {
     out
 }
 
-/// Open a repository folder in DevCentr.
+fn find_router() -> Option<PathBuf> {
+    if let Some(inst) = find_installed() {
+        if let Some(dir) = inst.parent() {
+            let cand = dir.join(if cfg!(windows) { "DevRouter.exe" } else { "devrouter" });
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let cand = PathBuf::from(local).join("Programs").join("DevCentr").join("DevRouter.exe");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+/// Open a repository folder via the DevCentr Ecosystem App Router (`DevRouter.exe`),
+/// falling back to `devcentr://` or `DevHome.exe` if the router is not installed.
 #[tauri::command]
 pub fn open_in_devcentr(app: AppHandle, path: String) -> Result<(), String> {
+    if let Some(router) = find_router() {
+        return Command::new(router)
+            .args(["--entity", "project", "--id", &path, "--source", "rundock"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
     if has_protocol() {
         let url = format!("devcentr://open?path={}", pct_encode(&path));
         return app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());

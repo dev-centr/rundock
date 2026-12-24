@@ -2,7 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
-import { Card, cardAction, cardKindTag, cardKindTagTitle, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
+import { Card, cardAction, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
 import { acknowledgeCardGlow, cardGlowState, liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
@@ -11,22 +11,40 @@ import { StatusBadge, SubsBadge } from "./Badges";
 
 function FolderGlyph() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      class="size-3.5 shrink-0"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
     </svg>
   );
 }
 
-/** A home-grid card. Centered vertical layout; right-click opens common actions. */
+function GlobeGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20" />
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
+    </svg>
+  );
+}
+
+function PlayGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="6 3 20 12 6 21 6 3" />
+    </svg>
+  );
+}
+
+function RerunGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+/** A home-grid card. Vertically centered tight stack with a reserved Detected slot so rows align cleanly. */
 export default function CardTile(props: {
   card: Card;
   onSelect: (c: Card) => void;
@@ -129,7 +147,7 @@ export default function CardTile(props: {
       <CardBox
         data-card-key={c().key}
         class={cn(
-          "group flex min-h-[210px] cursor-pointer flex-col items-center gap-2.5 p-5 text-center outline-none transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-border-strong/60 hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          "group relative flex min-h-[228px] cursor-pointer flex-col items-center gap-2 overflow-hidden p-5 pb-3.5 text-center outline-none transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-border-strong/60 hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           muted() && "border-dashed bg-surface-1/70",
           glow() === "active" && "card-notice-glow",
           glow() === "fading" && "card-notice-glow-fading",
@@ -155,130 +173,123 @@ export default function CardTile(props: {
           }
         }}
       >
-        {/* Line 1: big unstyled icon */}
-        <div class="flex items-center justify-center">
-          <CardIcon card={c()} size={56} />
-        </div>
+        {/* Sharp diagonal glass reflection sheen */}
+        <span class="card-glass-sheen" aria-hidden="true" />
 
-        {/* Line 2: project name */}
-        <div class="w-full truncate font-display text-base font-semibold leading-tight text-foreground" title={c().key}>
-          {c().project}
-        </div>
-
-        {/* Line 3: Worktree: <label> (or run name) */}
-        <Show when={worktreeLine()}>
-          <div class="w-full truncate text-xs text-muted-foreground" title={worktreeLine()}>
-            {worktreeLine()}
+        {/* Tightly grouped, vertically centered card contents */}
+        <div class="relative z-[1] flex w-full flex-1 flex-col items-center justify-center gap-2.5">
+          {/* Icon */}
+          <div class="flex items-center justify-center">
+            <CardIcon card={c()} size={56} />
           </div>
-        </Show>
 
-        {/* Line 4: statuses + duration */}
-        <div class="flex flex-wrap items-center justify-center gap-1.5">
-          <StatusBadge card={c()} />
-          <Show when={cardKindTag(c())}>
-            <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
-              {cardKindTag(c())}
-            </Badge>
-          </Show>
-          <SubsBadge card={c()} />
-          <Show when={battery()}>
-            <Badge round variant="outline" class="font-mono">
-              {c().stepSummary
-                ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
-                : `${c().steps?.length ?? 0} steps`}
-            </Badge>
-          </Show>
-          <Show when={c().archived}>
-            <Badge round variant="subtle">
-              Archived
-            </Badge>
-          </Show>
-          <span
-            class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground"
-            title="How long it has been running, or how long the last run lasted"
-          >
-            {elapsedLabel()}
-          </span>
-        </div>
-
-        {/* Optional battery step progress bar */}
-        <Show when={battery() && c().steps?.length}>
-          <div class="flex w-full gap-1 pt-0.5" aria-label="Battery step progress">
-            <For each={c().steps}>
-              {(st) => (
-                <span
-                  class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
-                  title={`${st.index + 1}. ${st.label}: ${st.status}`}
-                />
-              )}
-            </For>
+          {/* Project name */}
+          <div class="w-full truncate font-display text-base font-semibold leading-tight text-foreground" title={c().key}>
+            {c().project}
           </div>
-        </Show>
 
-        {/* Optional CLI command line (URL and disk path text are intentionally omitted) */}
-        <Show when={isRun(c()) && c().command?.length}>
-          <div
-            class="line-clamp-2 w-full cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
-            title={c().command.join(" ")}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {c().command.join(" ")}
+          {/* Worktree / instance label */}
+          <Show when={worktreeLine()}>
+            <div class="w-full truncate text-xs text-muted-foreground" title={worktreeLine()}>
+              {worktreeLine()}
+            </div>
+          </Show>
+
+          {/* Status badges + elapsed */}
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            <StatusBadge card={c()} />
+            <SubsBadge card={c()} />
+            <Show when={battery()}>
+              <Badge round variant="outline" class="font-mono">
+                {c().stepSummary
+                  ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
+                  : `${c().steps?.length ?? 0} steps`}
+              </Badge>
+            </Show>
+            <Show when={c().archived}>
+              <Badge round variant="subtle">
+                Archived
+              </Badge>
+            </Show>
+            <span
+              class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground"
+              title="How long it has been running, or how long the last run lasted"
+            >
+              {elapsedLabel()}
+            </span>
           </div>
-        </Show>
 
-        {/* Action buttons: Open/Start/Resume/Re-run + Folder button when applicable */}
-        <div class="mt-auto flex flex-wrap items-center justify-center gap-2 pt-2">
-          <Show
-            when={isRun(c())}
-            fallback={
-              <Show
-                when={isLive(c()) && !paused()}
-                fallback={
-                  <ActionButton size="sm" class="shrink-0" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
-                    {paused() ? "Resume" : "Start"}
-                  </ActionButton>
-                }
-              >
-                <ActionButton
-                  size="sm"
-                  class="shrink-0"
-                  reason={openReason()}
-                  tip={c().url ? `Open ${c().url} in your browser` : undefined}
-                  onClick={() => act(() => openUrl(c().url))}
+          {/* Optional battery step progress bar */}
+          <Show when={battery() && c().steps?.length}>
+            <div class="flex w-full gap-1 pt-0.5" aria-label="Battery step progress">
+              <For each={c().steps}>
+                {(st) => (
+                  <span
+                    class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
+                    title={`${st.index + 1}. ${st.label}: ${st.status}`}
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+
+          {/* Action buttons right on the next line after status tags */}
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+            <Show
+              when={isRun(c())}
+              fallback={
+                <Show
+                  when={isLive(c()) && !paused()}
+                  fallback={
+                    <ActionButton size="sm" class="shrink-0 gap-1.5" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
+                      <PlayGlyph />
+                      <span>{paused() ? "Resume" : "Start"}</span>
+                    </ActionButton>
+                  }
                 >
-                  Open
-                </ActionButton>
-              </Show>
-            }
-          >
-            <ActionButton
-              size="sm"
-              class="shrink-0"
-              variant="outline"
-              reason={isLive(c()) && "This run is still going"}
-              onClick={() => act(() => cardAction(c(), "rerun"))}
+                  <ActionButton
+                    size="sm"
+                    variant="outline"
+                    class="shrink-0 gap-1.5"
+                    reason={openReason()}
+                    tip={c().url ? `Open ${c().url} in your browser` : undefined}
+                    onClick={() => act(() => openUrl(c().url))}
+                  >
+                    <GlobeGlyph />
+                    <span>Open</span>
+                  </ActionButton>
+                </Show>
+              }
             >
-              Re-run
-            </ActionButton>
-          </Show>
-          <Show when={folderPath()}>
-            <ActionButton
-              size="sm"
-              variant="outline"
-              class="shrink-0 gap-1.5"
-              tip={`Open ${folderPath()} on disk`}
-              onClick={() => act(() => openPath(folderPath()))}
-            >
-              <FolderGlyph />
-              <span>Folder</span>
-            </ActionButton>
-          </Show>
+              <ActionButton
+                size="sm"
+                class="shrink-0 gap-1.5"
+                variant="outline"
+                reason={isLive(c()) && "This run is still going"}
+                onClick={() => act(() => cardAction(c(), "rerun"))}
+              >
+                <RerunGlyph />
+                <span>Re-run</span>
+              </ActionButton>
+            </Show>
+            <Show when={folderPath()}>
+              <ActionButton
+                size="sm"
+                variant="outline"
+                class="shrink-0 gap-1.5"
+                tip={`Open ${folderPath()} on disk`}
+                onClick={() => act(() => openPath(folderPath()))}
+              >
+                <FolderGlyph />
+                <span>Folder</span>
+              </ActionButton>
+            </Show>
+          </div>
         </div>
 
-        {/* Last line: Detected badge when observed */}
-        <Show when={c().observed}>
-          <div class="flex justify-center">
+        {/* Reserved footer slot keeps icons & Open|Folder buttons aligned across Detected & managed cards */}
+        <div class="relative z-[1] flex h-6 shrink-0 items-center justify-center">
+          <Show when={c().observed}>
             <Badge
               round
               variant="outline"
@@ -287,8 +298,8 @@ export default function CardTile(props: {
             >
               Detected
             </Badge>
-          </div>
-        </Show>
+          </Show>
+        </div>
       </CardBox>
 
       <Show when={menuPos()}>

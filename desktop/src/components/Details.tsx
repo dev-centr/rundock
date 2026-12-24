@@ -11,8 +11,6 @@ import {
   Card,
   CardContext,
   cardAction,
-  cardKindTag,
-  cardKindTagTitle,
   cardSecondLine,
   destroyCard,
   devcentrStatus,
@@ -173,6 +171,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const [agentOpen, setAgentOpen] = createSignal(false);
   const [agentTab, setAgentTab] = createSignal<SendToAgentTab>("push");
   const [starterIcon, setStarterIcon] = createSignal<string | null>(null);
+  const [stopTriedPid, setStopTriedPid] = createSignal<number | null>(null);
   const [lines, setLines] = createSignal<OutputLine[]>([]);
   const [notice, setNotice] = createSignal<string | null>(null);
   const [outErr, setOutErr] = createSignal<string | null>(null);
@@ -299,38 +298,86 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const dirty = () => !!wt()?.dirtyHash;
   const paused = () => c().status === "frozen";
   const running = () => isLive(c()) && !paused();
+  const stoppedState = () => !(isLive(c()) || paused());
   const busyReason = () => busy() && "Working on the last action…";
   const openSendToAgent = (tab: SendToAgentTab) => {
     setAgentTab(tab);
     setAgentOpen(true);
   };
+  const wtBadgeLabel = () => wt()?.branch || wt()?.label || "";
+  const commandSummary = () => (c().command?.length ? joinCommand(c().command) : cardSecondLine(c()));
+
+  createEffect(() => {
+    const pid = c().pid;
+    if (!pid || stoppedState()) {
+      setStopTriedPid(null);
+    }
+  });
+
+  const handleStop = async () => {
+    const pidBefore = c().pid;
+    await run("stop", () => cardAction(c(), "stop"));
+    if (pidBefore > 0 && c().pid === pidBefore && (isLive(c()) || paused())) {
+      setStopTriedPid(pidBefore);
+    }
+  };
+
+  const startBtnCls = () =>
+    running()
+      ? "gap-1.5 border-emerald-500/75 bg-emerald-500/20 font-semibold text-emerald-700 aria-disabled:opacity-100 aria-disabled:hover:bg-emerald-500/20 dark:text-emerald-300"
+      : "gap-1.5 border-emerald-500/25 bg-emerald-500/5 text-emerald-700/65 hover:border-emerald-500/60 hover:bg-emerald-500/15 hover:text-emerald-700 dark:text-emerald-300/65 dark:hover:text-emerald-200";
+  const stopBtnCls = () =>
+    stoppedState()
+      ? "gap-1.5 border-red-500/75 bg-red-500/20 font-semibold text-red-700 aria-disabled:opacity-100 aria-disabled:hover:bg-red-500/20 dark:text-red-300"
+      : "gap-1.5 border-red-500/25 bg-red-500/5 text-red-700/65 hover:border-red-500/60 hover:bg-red-500/15 hover:text-red-700 dark:text-red-300/65 dark:hover:text-red-200";
+  const pauseBtnCls = () =>
+    paused()
+      ? "gap-1.5 border-amber-500/75 bg-amber-500/20 font-semibold text-amber-800 aria-disabled:opacity-100 aria-disabled:hover:bg-amber-500/20 dark:text-amber-300"
+      : "gap-1.5 border-amber-500/25 bg-amber-500/5 text-amber-800/65 hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-800 dark:text-amber-300/65 dark:hover:text-amber-200";
+  const excludeBtnCls =
+    "gap-1.5 border-border-strong bg-white text-zinc-900 hover:bg-zinc-100 dark:border-white/75 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200";
+  const sendAgentBtnCls =
+    "gap-1.5 border-sky-500/60 bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-300 dark:hover:bg-sky-500/30";
 
   return (
     <section class="mx-auto flex max-w-6xl flex-col gap-4">
       <header class="flex flex-wrap items-start gap-4">
         <CardIcon card={c()} size={56} />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div class="flex min-w-0 items-center gap-2">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
             <h1 class="truncate font-display text-2xl font-semibold tracking-tight">{c().project}</h1>
+            <Show when={wtBadgeLabel()}>
+              <Badge
+                round
+                variant="outline"
+                class="shrink-0 gap-1 border-border-strong/60 bg-surface-2 font-mono text-xs text-foreground"
+                title={wt()?.path ? `Worktree: ${wt()!.path}` : `Worktree: ${wtBadgeLabel()}`}
+              >
+                <svg viewBox="0 0 24 24" class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="6" y1="3" x2="6" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+                {wtBadgeLabel()}
+              </Badge>
+            </Show>
             <Show when={c().observed}>
-              <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running. Take over to capture its output.">
+              <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running outside of Rundock.">
                 Detected
               </Badge>
             </Show>
           </div>
-          <Show when={cardSecondLine(c())}>
-            <p class="truncate text-sm text-muted-foreground">{cardSecondLine(c())}</p>
+          <Show when={commandSummary()}>
+            <p class="break-all font-mono text-xs text-muted-foreground" title={commandSummary()}>
+              {commandSummary()}
+            </p>
           </Show>
           <div class="flex flex-wrap items-center gap-1.5">
             <Badge round variant="subtle" title={`Command id. Example: rundock stop "${c().id}"`}>
               {c().id}
             </Badge>
             <StatusBadge card={c()} />
-            <Show when={cardKindTag(c())}>
-              <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
-                {cardKindTag(c())}
-              </Badge>
-            </Show>
             <SubsBadge card={c()} />
             <Show when={isBattery(c())}>
               <Badge round variant="outline" class="font-mono">
@@ -371,102 +418,105 @@ export default function Details(props: { card: Card; onBack: () => void; onError
         <div
           role="toolbar"
           aria-label="Run actions"
-          class="flex flex-wrap items-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile"
+          class="flex items-start justify-between gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile"
         >
-          <Show
-            when={!isRun(c())}
-            fallback={
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <Show
+              when={!isRun(c())}
+              fallback={
+                <ActionButton
+                  variant="outline"
+                  class="gap-1.5"
+                  reason={busyReason() || (isLive(c()) && "This run is still going")}
+                  onClick={() => run("rerun", () => cardAction(c(), "rerun"))}
+                >
+                  <RerunIcon />
+                  <span>Re-run</span>
+                </ActionButton>
+              }
+            >
               <ActionButton
                 variant="outline"
-                class="gap-1.5"
-                reason={busyReason() || (isLive(c()) && "This run is still going")}
-                onClick={() => run("rerun", () => cardAction(c(), "rerun"))}
+                class={startBtnCls()}
+                reason={busyReason() || (running() && "Already started")}
+                tip={running() ? "Process is currently running" : paused() ? "Resume the paused process tree" : "Start this card"}
+                onClick={() => run("wake", () => cardAction(c(), "wake"))}
               >
-                <RerunIcon />
-                <span>Re-run</span>
+                <PlayIcon />
+                <span>{running() ? "Started" : paused() ? "Resume" : "Start"}</span>
               </ActionButton>
-            }
-          >
+            </Show>
+            <ActionButton
+              variant="outline"
+              class={stopBtnCls()}
+              reason={busyReason() || (stoppedState() && "Already stopped")}
+              tip={stoppedState() ? "Process is stopped" : "End the process tree. The card, subscribers, and log stay."}
+              onClick={() => void handleStop()}
+            >
+              <StopIcon />
+              <span>{stoppedState() ? "Stopped" : "Stop"}</span>
+            </ActionButton>
+            <Show when={!isRun(c())}>
+              <ActionButton
+                variant="outline"
+                class={pauseBtnCls()}
+                reason={busyReason() || (paused() ? "Already paused" : c().status !== "running" && "Only a running card can be paused")}
+                tip={paused() ? "Process is paused" : "Pause the process tree in place and trim its memory; Resume picks up where it left off."}
+                onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
+              >
+                <PauseIcon />
+                <span>{paused() ? "Paused" : "Pause"}</span>
+              </ActionButton>
+            </Show>
+            <Show when={c().observed && c().cwd}>
+              <ActionButton
+                variant="outline"
+                class={excludeBtnCls}
+                reason={busyReason()}
+                tip="Choose a folder prefix to ignore in future auto-detection"
+                onClick={() => setExcludeOpen(true)}
+              >
+                <BanIcon />
+                <span>Exclude…</span>
+              </ActionButton>
+            </Show>
+            <ActionButton
+              variant="outline"
+              class={sendAgentBtnCls}
+              reason={busyReason()}
+              tip="Open options for sending a push or restart request to an agent chat"
+              onClick={() => openSendToAgent("push")}
+            >
+              <SendIcon />
+              <span>Send to Agent…</span>
+            </ActionButton>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
             <ActionButton
               variant="outline"
               class="gap-1.5"
-              reason={busyReason() || (running() && "Already running")}
-              tip={paused() ? "Resume the paused process tree" : "Start this card"}
-              onClick={() => run("wake", () => cardAction(c(), "wake"))}
+              reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
+              tip={
+                c().archived
+                  ? "Restore this card back to your main dock"
+                  : "Move this finished card out of Active/Stopped into Archived; logs stay"
+              }
+              onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
             >
-              <PlayIcon />
-              <span>{paused() ? "Resume" : "Start"}</span>
+              <ArchiveIcon />
+              <span>{c().archived ? "Unarchive" : "Archive"}</span>
             </ActionButton>
-          </Show>
-          <ActionButton
-            variant="delete"
-            class="gap-1.5"
-            reason={busyReason() || (!(isLive(c()) || paused()) && "Not running")}
-            tip="End the process tree. The card, subscribers, and log stay."
-            onClick={() => run("stop", () => cardAction(c(), "stop"))}
-          >
-            <StopIcon />
-            <span>Stop</span>
-          </ActionButton>
-          <Show when={!isRun(c())}>
             <ActionButton
-              variant="outline"
-              class="gap-1.5"
-              reason={busyReason() || (paused() ? "Already paused" : c().status !== "running" && "Only a running card can be paused")}
-              tip="Pause the process tree in place and trim its memory; Resume picks up where it left off."
-              onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
-            >
-              <PauseIcon />
-              <span>Pause</span>
-            </ActionButton>
-          </Show>
-          <Show when={c().observed && c().cwd}>
-            <ActionButton
-              variant="outline"
+              variant="delete"
               class="gap-1.5"
               reason={busyReason()}
-              tip="Choose a folder prefix to ignore in future auto-detection"
-              onClick={() => setExcludeOpen(true)}
+              tip="Stop the process if it is running and clear this card; logs and files stay"
+              onClick={() => setConfirmDelete(true)}
             >
-              <BanIcon />
-              <span>Exclude…</span>
+              <TrashIcon />
+              <span>Delete</span>
             </ActionButton>
-          </Show>
-          <ActionButton
-            variant="outline"
-            class="gap-1.5"
-            reason={busyReason()}
-            tip="Open options for sending a push or restart request to an agent chat"
-            onClick={() => openSendToAgent("push")}
-          >
-            <SendIcon />
-            <span>Send to Agent…</span>
-          </ActionButton>
-          <span class="flex-1" />
-          <ActionButton
-            variant="outline"
-            class="gap-1.5"
-            reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
-            tip={
-              c().archived
-                ? "Restore this card back to your main dock"
-                : "Move this finished card out of Active/Stopped into Archived; logs stay"
-            }
-            onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
-          >
-            <ArchiveIcon />
-            <span>{c().archived ? "Unarchive" : "Archive"}</span>
-          </ActionButton>
-          <ActionButton
-            variant="delete"
-            class="gap-1.5"
-            reason={busyReason()}
-            tip="Stop the process if it is running and clear this card; logs and files stay"
-            onClick={() => setConfirmDelete(true)}
-          >
-            <TrashIcon />
-            <span>Delete</span>
-          </ActionButton>
+          </div>
         </div>
 
         <ContextToolbars card={c()} context={context()} loading={contextLoading()} onError={props.onError} />
@@ -625,13 +675,13 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                 <Meta label="PID" mono>
                   <span class="inline-flex items-center gap-2">
                     <span>{c().pid}</span>
-                    <Show when={isLive(c()) || paused()}>
+                    <Show when={stopTriedPid() === c().pid && (isLive(c()) || paused())}>
                       <ActionButton
                         size="xs"
                         variant="delete"
                         class="h-5 px-2 text-[11px] font-sans"
                         reason={busyReason()}
-                        tip="Force-terminate this PID immediately if Stop didn't end it"
+                        tip="Force-terminate this PID immediately because Stop did not end it"
                         onClick={() => run("kill", () => cardAction(c(), "kill"))}
                       >
                         Kill

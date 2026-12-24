@@ -32,13 +32,23 @@ const variants: Record<string, Variant> = {
 export function StatusBadge(props: { card: Card }) {
   const s = () => badgeStatus(props.card);
   const pulsing = () => ["starting", "push-waiting", "claimed"].includes(s());
+  const isRunning = () => s() === "running";
   return (
     <Badge
       round
-      variant={variants[s()] ?? "stopped"}
+      variant={isRunning() ? "outline" : (variants[s()] ?? "stopped")}
+      class={cn(isRunning() && "border-border-subtle bg-surface-2 text-foreground")}
       title={`status: ${props.card.status === "frozen" ? "paused" : props.card.status}; push: ${props.card.pushState || "idle"}`}
     >
-      <span class={cn("size-1.5 rounded-full bg-current", pulsing() && "animate-pulse-dot")} aria-hidden="true" />
+      <span
+        class={cn(
+          isRunning()
+            ? "size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)]"
+            : "size-1.5 rounded-full bg-current",
+          pulsing() && "animate-pulse-dot",
+        )}
+        aria-hidden="true"
+      />
       {labels[s()] ?? s()}
     </Badge>
   );

@@ -373,3 +373,43 @@
 header[data-tauri-drag-region] {
   pointer-events: auto !important;
 }
+
+/* Sharp diagonal glass reflection line inside home cards. */
+.card-glass-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.card-glass-sheen::before {
+  content: "";
+  position: absolute;
+  top: -55%;
+  left: -25%;
+  width: 150%;
+  height: 210%;
+  transform: rotate(-32deg);
+  background: linear-gradient(
+    90deg,
+    transparent 44%,
+    rgba(255, 255, 255, 0.04) 47.2%,
+    rgba(255, 255, 255, 0.22) 48.3%,
+    rgba(255, 255, 255, 0.52) 48.6%,
+    rgba(255, 255, 255, 0.14) 48.95%,
+    rgba(255, 255, 255, 0.03) 51.5%,
+    transparent 55%
+  );
+}
+:root.dark .card-glass-sheen::before {
+  background: linear-gradient(
+    90deg,
+    transparent 44%,
+    rgba(255, 255, 255, 0.025) 47.2%,
+    rgba(255, 255, 255, 0.11) 48.3%,
+    rgba(255, 255, 255, 0.26) 48.6%,
+    rgba(255, 255, 255, 0.08) 48.95%,
+    rgba(255, 255, 255, 0.015) 51.5%,
+    transparent 55%
+  );
+}
