@@ -8,13 +8,14 @@ import {
   DiscoveryState,
   EngineStatus,
   PendingDiscovery,
+  ToastPayload,
   ensureEngine,
   getDiscovery,
   getState,
   isFullscreenActive,
   isLive,
-  notifyService,
   setWidgetPresence,
+  showToastNotice,
   startedInBackground,
   surfaceNotice,
 } from "./api";
@@ -22,14 +23,30 @@ import {
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
 
 const AUTO_HIDE_KEY = "rundock.autoHideWhenEmpty";
+const NOTIFY_TOAST_KEY = "rundock.notifyToast";
+const NOTIFY_CARD_GLOW_KEY = "rundock.notifyCardGlow";
+const NOTIFY_RAISE_KEY = "rundock.notifyRaiseWindow";
+const NOTIFY_WINDOW_GLOW_KEY = "rundock.notifyWindowGlow";
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v === null ? fallback : v === "true";
+  } catch {
+    return fallback;
+  }
+}
+
+function writeBoolPref(key: string, val: boolean) {
+  try {
+    window.localStorage.setItem(key, val ? "true" : "false");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readAutoHide(): boolean {
-  try {
-    const v = window.localStorage.getItem(AUTO_HIDE_KEY);
-    return v === null ? true : v === "true";
-  } catch {
-    return true;
-  }
+  return readBoolPref(AUTO_HIDE_KEY, true);
 }
 
 const [cards, setCards] = createSignal<Card[]>([]);
@@ -42,8 +59,13 @@ const [lastError, setLastError] = createSignal<string | null>(null);
 const [now, setNow] = createSignal(Date.now());
 const [eventTick, setEventTick] = createSignal(0);
 const [autoHideWhenEmpty, setAutoHideSignal] = createSignal<boolean>(readAutoHide());
+const [notifyToast, setNotifyToastSignal] = createSignal<boolean>(readBoolPref(NOTIFY_TOAST_KEY, true));
+const [notifyCardGlow, setNotifyCardGlowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_CARD_GLOW_KEY, true));
+const [notifyRaiseWindow, setNotifyRaiseWindowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_RAISE_KEY, false));
+const [notifyWindowGlow, setNotifyWindowGlowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_WINDOW_GLOW_KEY, false));
 const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
 const [noticeGlow, setNoticeGlow] = createSignal(false);
+const [glowingCards, setGlowingCards] = createSignal<Record<string, "active" | "fading">>({});
 
 export {
   cards,
@@ -55,9 +77,67 @@ export {
   now,
   eventTick,
   autoHideWhenEmpty,
+  notifyToast,
+  notifyCardGlow,
+  notifyRaiseWindow,
+  notifyWindowGlow,
   windowVisible,
   noticeGlow,
+  glowingCards,
 };
+
+export function setNotifyToast(v: boolean) {
+  setNotifyToastSignal(v);
+  writeBoolPref(NOTIFY_TOAST_KEY, v);
+}
+export function setNotifyCardGlow(v: boolean) {
+  setNotifyCardGlowSignal(v);
+  writeBoolPref(NOTIFY_CARD_GLOW_KEY, v);
+  if (!v) setGlowingCards({});
+}
+export function setNotifyRaiseWindow(v: boolean) {
+  setNotifyRaiseWindowSignal(v);
+  writeBoolPref(NOTIFY_RAISE_KEY, v);
+}
+export function setNotifyWindowGlow(v: boolean) {
+  setNotifyWindowGlowSignal(v);
+  writeBoolPref(NOTIFY_WINDOW_GLOW_KEY, v);
+  if (!v) setNoticeGlow(false);
+}
+
+const glowFadeTimers = new Map<string, number>();
+
+export function cardGlowState(cardKey: string): "active" | "fading" | null {
+  return glowingCards()[cardKey] ?? null;
+}
+
+export function markCardGlow(cardKey: string) {
+  if (!cardKey) return;
+  const prev = glowFadeTimers.get(cardKey);
+  if (prev !== undefined) {
+    window.clearTimeout(prev);
+    glowFadeTimers.delete(cardKey);
+  }
+  setGlowingCards((map) => ({ ...map, [cardKey]: "active" }));
+}
+
+export function acknowledgeCardGlow(cardKey: string) {
+  const cur = glowingCards()[cardKey];
+  if (cur !== "active") return;
+  setGlowingCards((map) => ({ ...map, [cardKey]: "fading" }));
+  const prev = glowFadeTimers.get(cardKey);
+  if (prev !== undefined) window.clearTimeout(prev);
+  const tid = window.setTimeout(() => {
+    glowFadeTimers.delete(cardKey);
+    setGlowingCards((map) => {
+      if (!(cardKey in map)) return map;
+      const next = { ...map };
+      delete next[cardKey];
+      return next;
+    });
+  }, 5000);
+  glowFadeTimers.set(cardKey, tid);
+}
 
 export const pendingDiscoveries = (): PendingDiscovery[] => discovery()?.pending ?? [];
 
@@ -86,7 +166,7 @@ let timer: number | undefined;
 let inflight = false;
 let again = false;
 let deferredReveal = false;
-let deferredToast: { title: string; body: string } | null = null;
+let deferredToast: ToastPayload | null = null;
 let bgMode = false;
 let initialPresenceSynced = false;
 let lastPresenceKey = "";
@@ -97,6 +177,7 @@ const seenNotices = new Set<string>();
 let noticesSeeded = false;
 
 function pulseNotice() {
+  if (!notifyWindowGlow()) return;
   const t = Date.now();
   if (t - lastPulse < 2000 && noticeGlow()) return;
   lastPulse = t;
@@ -125,10 +206,19 @@ function noteNoticedServers() {
     if (bgMode && ids.length > 0) void surfaceForNotice();
     return;
   }
-  const fresh = ids.some((id) => !seenNotices.has(id));
+  const freshIds = ids.filter((id) => !seenNotices.has(id));
   seenNotices.clear();
   for (const id of ids) seenNotices.add(id);
-  if (fresh) void surfaceForNotice();
+  if (freshIds.length) {
+    if (notifyCardGlow()) {
+      for (const id of freshIds) {
+        if (id.startsWith("card:")) {
+          markCardGlow(id.slice(5));
+        }
+      }
+    }
+    void surfaceForNotice();
+  }
 }
 
 async function applyPresence(visible: boolean, skipTaskbar: boolean, activate = false) {
@@ -140,37 +230,39 @@ async function applyPresence(visible: boolean, skipTaskbar: boolean, activate = 
   }
 }
 
-async function revealPolite(toast?: { title: string; body: string }) {
+async function revealPolite(toast?: ToastPayload) {
   await surfaceForNotice(toast);
 }
 
-/** Bring the window forward and play the slow glow. Fullscreen apps wait. */
-async function surfaceForNotice(toast?: { title: string; body: string }) {
+/** Handle launch/detection notices according to user notification preferences. Never steals focus; fullscreen apps wait. */
+async function surfaceForNotice(toast?: ToastPayload) {
   const t = Date.now();
-  const raise = t - lastSurface > 2000;
-  if (raise) lastSurface = t;
+  const shouldRaise = notifyRaiseWindow() && t - lastSurface > 2000;
   try {
-    if (raise) {
-      const fs = await isFullscreenActive();
-      if (fs) {
-        deferredReveal = true;
-        if (toast) deferredToast = toast;
-        return;
-      }
+    const fs = await isFullscreenActive().catch(() => false);
+    if (fs) {
+      if (shouldRaise) deferredReveal = true;
+      if (toast && notifyToast()) deferredToast = toast;
+      return;
+    }
+    if (shouldRaise) {
+      lastSurface = t;
       const res = await surfaceNotice();
       if (res.deferredFullscreen) {
         deferredReveal = true;
-        if (toast) deferredToast = toast;
+        if (toast && notifyToast()) deferredToast = toast;
         return;
       }
       setWindowVisible(true);
       deferredReveal = false;
       lastPresenceKey = "1:0";
     }
-    pulseNotice();
-    if (toast) {
+    if (notifyWindowGlow()) {
+      pulseNotice();
+    }
+    if (toast && notifyToast()) {
       deferredToast = null;
-      await notifyService(toast.title, toast.body).catch(() => {});
+      await showToastNotice(toast).catch(() => {});
     }
   } catch {
     // Non-Tauri preview environments simply ignore widget calls.
@@ -287,6 +379,7 @@ let started = false;
 
 interface EngineEventPayload {
   type?: string;
+  card?: string;
   cardId?: string;
   data?: Record<string, any>;
 }
@@ -301,7 +394,7 @@ export async function startLive(): Promise<void> {
 
   // If a reveal/toast was deferred during a fullscreen app, deliver it politely once fullscreen ends.
   window.setInterval(async () => {
-    if (!deferredReveal) return;
+    if (!deferredReveal && !deferredToast) return;
     const fs = await isFullscreenActive().catch(() => false);
     if (!fs) {
       const t = deferredToast ?? undefined;
@@ -316,30 +409,52 @@ export async function startLive(): Promise<void> {
     queueRefresh();
     const p = ev.payload;
     if (!p || typeof p !== "object") return;
+    const cardKey = String(p.card || p.data?.key || "");
     if (p.type === "discovery.pending") {
       const exe = String(p.data?.exeName || "Local service");
-      const port = p.data?.port ? `:${p.data.port}` : "";
+      const port = p.data?.port ? Number(p.data.port) : 0;
       const cwd = String(p.data?.cwd || "");
       void surfaceForNotice({
-        title: `New service detected (${exe}${port})`,
-        body: cwd ? `Choose whether to include or exclude ${cwd} in Rundock.` : "Open Rundock to include or exclude this folder.",
+        id: `pending:${Date.now()}`,
+        title: `New service detected (${exe}${port ? `:${port}` : ""})`,
+        body: cwd ? `Choose whether to include or exclude ${cwd}.` : "Click to include or exclude this folder.",
+        cardKey: "",
+        kind: "server",
+        project: exe,
+        port,
+        badge: "Pending",
       });
     } else if (p.type === "card.discovered") {
       const exe = String(p.data?.exe || "service");
-      const port = p.data?.port ? ` on port ${p.data.port}` : "";
+      const port = p.data?.port ? Number(p.data.port) : 0;
+      if (cardKey && notifyCardGlow()) markCardGlow(cardKey);
       void surfaceForNotice({
-        title: "Service auto-detected",
-        body: `Rundock attached to ${exe}${port} (${p.cardId || "server"}).`,
+        id: `disc:${cardKey}:${Date.now()}`,
+        title: `Detected: ${exe}`,
+        body: `${port ? `Listening on port ${port} · ` : ""}${p.cardId || "server"} · click to locate`,
+        cardKey,
+        kind: "server",
+        project: exe,
+        port,
+        badge: "Detected",
       });
     } else if (p.type === "card.added") {
       const observed = !!p.data?.observed;
       if (!observed) {
         const proj = String(p.data?.project || p.cardId || "Service");
         const name = p.data?.name && p.data.name !== proj ? ` / ${p.data.name}` : "";
+        const port = p.data?.port ? Number(p.data.port) : 0;
         const url = p.data?.url ? ` · ${p.data.url}` : "";
+        if (cardKey && notifyCardGlow()) markCardGlow(cardKey);
         void surfaceForNotice({
-          title: "Service docked",
-          body: `${proj}${name}${url}`,
+          id: `add:${cardKey}:${Date.now()}`,
+          title: `Started: ${proj}${name}`,
+          body: `${p.cardId || "docked"}${url} · click to locate`,
+          cardKey,
+          kind: String(p.data?.kind || "server"),
+          project: proj,
+          port,
+          badge: "Started",
         });
       }
     }

@@ -1,9 +1,25 @@
 import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { listen } from "@tauri-apps/api/event";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, isDockLive } from "./api";
-import { bootScanning, cards, conn, connect, engine, lastError, noticeGlow, refresh, startLive } from "./store";
+import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, destroyCard, isDockLive } from "./api";
+import {
+  acknowledgeCardGlow,
+  bootScanning,
+  cards,
+  conn,
+  connect,
+  engine,
+  glowingCards,
+  lastError,
+  markCardGlow,
+  noticeGlow,
+  queueRefresh,
+  refresh,
+  startLive,
+} from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
 import DiscoveryDialog from "./components/DiscoveryDialog";
@@ -61,6 +77,8 @@ export default function App() {
   const [showArchived, setShowArchived] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
   const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
+  const [deleteTarget, setDeleteTarget] = createSignal<Card | null>(null);
+  const [deleting, setDeleting] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
   const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
   const [updating, setUpdating] = createSignal(false);
@@ -119,8 +137,62 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKey, true);
-    onCleanup(() => window.removeEventListener("keydown", onKey, true));
+    const scrollToCard = (cardKey: string) => {
+      if (!cardKey) return;
+      setView({ kind: "home" });
+      if (query().trim() && !filtered().some((c) => c.key === cardKey)) {
+        setQuery("");
+      }
+      const target = cards().find((c) => c.key === cardKey);
+      if (target?.archived) setShowArchived(true);
+      markCardGlow(cardKey);
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-card-key="${CSS.escape(cardKey)}"]`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 60);
+    };
+    const onWinFocus = () => {
+      const hovered = document.querySelector("[data-card-key]:hover");
+      const key = hovered?.getAttribute("data-card-key");
+      if (key && glowingCards()[key] === "active") {
+        acknowledgeCardGlow(key);
+      }
+    };
+    window.addEventListener("focus", onWinFocus);
+    let unlistenFocus: (() => void) | undefined;
+    void listen<{ cardKey?: string }>("rundock://focus-card", (ev) => {
+      const key = ev.payload?.cardKey;
+      if (key) scrollToCard(key);
+    })
+      .then((fn) => {
+        unlistenFocus = fn;
+      })
+      .catch(() => {});
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("focus", onWinFocus);
+      unlistenFocus?.();
+    });
   });
+
+  const confirmDeleteCard = async () => {
+    const target = deleteTarget();
+    if (!target) return;
+    setDeleting(true);
+    try {
+      await destroyCard(target);
+      setDeleteTarget(null);
+      const curView = view();
+      if (curView.kind === "card" && curView.key === target.key) {
+        goUp();
+      }
+      queueRefresh(30);
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const installUpdate = async () => {
     setUpdating(true);
@@ -203,9 +275,10 @@ export default function App() {
     <div class={cn("flex h-full flex-col", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
         data-tauri-drag-region
-        class="flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
+        class="pointer-events-auto relative z-[60] flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
       >
         <div class="flex min-w-0 flex-1 items-center self-stretch" data-tauri-drag-region>
+          <RundockMark size={22} class="mr-2 shrink-0 pointer-events-none" />
           <span class="font-display text-base font-semibold tracking-tight text-foreground" data-tauri-drag-region>
             Rundock
           </span>
@@ -412,7 +485,9 @@ export default function App() {
                 }
               >
                 <div class={cardGrid}>
-                  <For each={active()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                  <For each={active()}>
+                    {(c) => <CardTile card={c} onSelect={selectCard} onRequestDelete={setDeleteTarget} onError={showError} />}
+                  </For>
                 </div>
               </Show>
             </section>
@@ -425,7 +500,9 @@ export default function App() {
                   note="Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them."
                 />
                 <div class={cardGrid}>
-                  <For each={stopped()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                  <For each={stopped()}>
+                    {(c) => <CardTile card={c} onSelect={selectCard} onRequestDelete={setDeleteTarget} onError={showError} />}
+                  </For>
                 </div>
               </section>
             </Show>
@@ -466,7 +543,9 @@ export default function App() {
                     fallback={<p class="text-sm text-muted-foreground">No archived runs.</p>}
                   >
                     <div class={cardGrid}>
-                      <For each={archived()}>{(c) => <CardTile card={c} onSelect={selectCard} onError={showError} />}</For>
+                      <For each={archived()}>
+                        {(c) => <CardTile card={c} onSelect={selectCard} onRequestDelete={setDeleteTarget} onError={showError} />}
+                      </For>
                     </div>
                   </Show>
                 </Show>
@@ -572,6 +651,27 @@ export default function App() {
       <DiscoveryDialog onError={showError} />
 
       <AgentSetupModal open={agentSetupOpen()} onOpenChange={setAgentSetupOpen} onError={showError} />
+
+      <Dialog open={deleteTarget() !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete card?</DialogTitle>
+            <DialogDescription>
+              Deleting <strong class="text-foreground">{deleteTarget()?.key}</strong> stops its process if it is running, then removes the card
+              and its subscriber list from Rundock.
+            </DialogDescription>
+          </DialogHeader>
+          <p class="text-sm text-muted-foreground">Log files and the worktree's files are left untouched. You can dock it again any time.</p>
+          <DialogFooter>
+            <Button variant="outline" disabled={deleting()} onClick={() => setDeleteTarget(null)}>
+              Keep it
+            </Button>
+            <Button variant="delete-confirm" disabled={deleting()} onClick={() => void confirmDeleteCard()}>
+              {deleting() ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Show when={toast()}>
         <div

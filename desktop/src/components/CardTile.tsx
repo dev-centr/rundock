@@ -1,17 +1,42 @@
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { Portal } from "solid-js/web";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
-import { Separator } from "~/components/ui/separator";
-import { Card, cardAction, cardKindTag, cardKindTagTitle, cardSecondLine, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
-import { liveElapsed, queueRefresh } from "../store";
+import { Card, cardAction, cardKindTag, cardKindTagTitle, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
+import { acknowledgeCardGlow, cardGlowState, liveElapsed, queueRefresh } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
 import { CardIcon } from "./Icons";
 import { StatusBadge, SubsBadge } from "./Badges";
 
-/** A home-grid card. Clicking the body opens details; only the button inside acts. */
-export default function CardTile(props: { card: Card; onSelect: (c: Card) => void; onError: (m: string) => void }) {
+function FolderGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      class="size-3.5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+    </svg>
+  );
+}
+
+/** A home-grid card. Centered vertical layout; right-click opens common actions. */
+export default function CardTile(props: {
+  card: Card;
+  onSelect: (c: Card) => void;
+  onRequestDelete?: (c: Card) => void;
+  onError: (m: string) => void;
+}) {
   const c = () => props.card;
+  const [menuPos, setMenuPos] = createSignal<{ x: number; y: number } | null>(null);
+  let menuEl: HTMLDivElement | undefined;
+
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -21,13 +46,40 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
       queueRefresh(30);
     }
   };
+
+  createEffect(() => {
+    if (!menuPos()) return;
+    const close = () => setMenuPos(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
+      close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        close();
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey, true);
+    onCleanup(() => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey, true);
+    });
+  });
+
   const muted = () => !!c().archived;
-  const pathLines = () => {
-    const lines: { text: string; open?: "path" }[] = [];
-    if (c().url) lines.push({ text: c().url });
-    if (isRun(c()) && c().command?.length) lines.push({ text: c().command.join(" ") });
-    if (!c().url && c().cwd && !lines.some((line) => line.text === c().cwd)) lines.push({ text: c().cwd, open: "path" });
-    return lines.length ? lines : [{ text: "—" }];
+  const folderPath = () => c().cwd || c().worktree?.path || "";
+  const worktreeLine = () => {
+    const wt = c().worktree?.label || c().worktree?.branch || "";
+    if (wt) return `Worktree: ${wt}`;
+    const name = c().name?.trim();
+    if (name && name !== c().project && name !== "main") return name;
+    return "";
   };
   const openReason = () => {
     if (c().url) return "";
@@ -41,6 +93,9 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     return fmtDuration(sec);
   };
   const battery = () => isBattery(c());
+  const glow = () => cardGlowState(c().key);
+  const paused = () => c().status === "frozen";
+
   const stepColor = (status: string) => {
     switch (status) {
       case "succeeded":
@@ -56,128 +111,132 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
     }
   };
 
+  const openContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuW = 200;
+    const menuH = 260;
+    const x = Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8));
+    const y = Math.max(8, Math.min(e.clientY, window.innerHeight - menuH - 8));
+    setMenuPos({ x, y });
+  };
+
+  const menuItemClass =
+    "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45";
+
   return (
-    <CardBox
-      class={cn(
-        "group flex min-h-[156px] cursor-pointer flex-col gap-3 p-4 outline-none transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-border-strong/60 hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        muted() && "border-dashed bg-surface-1/70",
-      )}
-      tabindex="0"
-      role="button"
-      aria-label={`${c().project} ${c().name}: open details`}
-      onClick={() => props.onSelect(c())}
-      onKeyDown={(e: KeyboardEvent) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
-          e.preventDefault();
+    <>
+      <CardBox
+        data-card-key={c().key}
+        class={cn(
+          "group flex min-h-[210px] cursor-pointer flex-col items-center gap-2.5 p-5 text-center outline-none transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-border-strong/60 hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          muted() && "border-dashed bg-surface-1/70",
+          glow() === "active" && "card-notice-glow",
+          glow() === "fading" && "card-notice-glow-fading",
+        )}
+        tabindex="0"
+        role="button"
+        aria-label={`${c().project} ${c().name}: open details`}
+        onMouseEnter={() => {
+          if (typeof document !== "undefined" && document.hasFocus()) {
+            acknowledgeCardGlow(c().key);
+          }
+        }}
+        onClick={() => {
+          acknowledgeCardGlow(c().key);
           props.onSelect(c());
-        }
-      }}
-    >
-      <div class="flex min-w-0 items-center gap-3">
-        <CardIcon card={c()} size={42} />
-        <div class="min-w-0 flex-1">
-          <div class="flex min-w-0 items-center gap-2">
-            <div class="truncate font-display text-[15px] font-semibold" title={c().key}>
-              {c().project}
-            </div>
-            <Show when={c().observed}>
-              <Badge round variant="outline" class="shrink-0 font-medium" title="Rundock found this process already running. Take over to capture its output.">
-                Detected
-              </Badge>
-            </Show>
+        }}
+        onContextMenu={openContextMenu}
+        onKeyDown={(e: KeyboardEvent) => {
+          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+            e.preventDefault();
+            acknowledgeCardGlow(c().key);
+            props.onSelect(c());
+          }
+        }}
+      >
+        {/* Line 1: big unstyled icon */}
+        <div class="flex items-center justify-center">
+          <CardIcon card={c()} size={56} />
+        </div>
+
+        {/* Line 2: project name */}
+        <div class="w-full truncate font-display text-base font-semibold leading-tight text-foreground" title={c().key}>
+          {c().project}
+        </div>
+
+        {/* Line 3: Worktree: <label> (or run name) */}
+        <Show when={worktreeLine()}>
+          <div class="w-full truncate text-xs text-muted-foreground" title={worktreeLine()}>
+            {worktreeLine()}
           </div>
-          <Show when={cardSecondLine(c())}>
-            <div class="truncate text-sm text-muted-foreground" title={cardSecondLine(c())}>
-              {cardSecondLine(c())}
-            </div>
+        </Show>
+
+        {/* Line 4: statuses + duration */}
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <StatusBadge card={c()} />
+          <Show when={cardKindTag(c())}>
+            <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
+              {cardKindTag(c())}
+            </Badge>
           </Show>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap gap-1.5">
-        <StatusBadge card={c()} />
-        <Show when={cardKindTag(c())}>
-          <Badge round variant="outline" class="font-medium" title={cardKindTagTitle(c())}>
-            {cardKindTag(c())}
-          </Badge>
-        </Show>
-        <SubsBadge card={c()} />
-        <Show when={battery()}>
-          <Badge round variant="outline" class="font-mono">
-            {c().stepSummary
-              ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
-              : `${c().steps?.length ?? 0} steps`}
-          </Badge>
-        </Show>
-        <Show when={c().archived}>
-          <Badge round variant="subtle">
-            Archived
-          </Badge>
-        </Show>
-      </div>
-
-      <Show when={battery() && c().steps?.length}>
-        <div class="flex gap-1" aria-label="Battery step progress">
-          <For each={c().steps}>
-            {(st) => (
-              <span
-                class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
-                title={`${st.index + 1}. ${st.label}: ${st.status}`}
-              />
-            )}
-          </For>
-        </div>
-      </Show>
-
-      <div class="mt-auto flex flex-col gap-2">
-        <Separator class="bg-border-subtle" />
-        <For each={pathLines()}>
-          {(line) => (
-            <Show
-              when={line.open === "path"}
-              fallback={
-                <div
-                  class="cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
-                  title={line.text}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {line.text}
-                </div>
-              }
-            >
-              <a
-                href="#"
-                class="cursor-pointer break-all font-mono text-xs leading-relaxed text-link underline decoration-current/40 underline-offset-2 hover:text-link-hover"
-                title={`Open ${line.text} on disk`}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (window.getSelection()?.toString()) return;
-                  void act(() => openPath(line.text));
-                }}
-              >
-                {line.text}
-              </a>
-            </Show>
-          )}
-        </For>
-        <div class="flex items-center justify-between gap-3">
+          <SubsBadge card={c()} />
+          <Show when={battery()}>
+            <Badge round variant="outline" class="font-mono">
+              {c().stepSummary
+                ? `${c().stepSummary!.passed}/${c().stepSummary!.total} steps`
+                : `${c().steps?.length ?? 0} steps`}
+            </Badge>
+          </Show>
+          <Show when={c().archived}>
+            <Badge round variant="subtle">
+              Archived
+            </Badge>
+          </Show>
           <span
             class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground"
             title="How long it has been running, or how long the last run lasted"
           >
             {elapsedLabel()}
           </span>
+        </div>
+
+        {/* Optional battery step progress bar */}
+        <Show when={battery() && c().steps?.length}>
+          <div class="flex w-full gap-1 pt-0.5" aria-label="Battery step progress">
+            <For each={c().steps}>
+              {(st) => (
+                <span
+                  class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
+                  title={`${st.index + 1}. ${st.label}: ${st.status}`}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
+
+        {/* Optional CLI command line (URL and disk path text are intentionally omitted) */}
+        <Show when={isRun(c()) && c().command?.length}>
+          <div
+            class="line-clamp-2 w-full cursor-text select-text break-all font-mono text-xs leading-relaxed text-muted-foreground"
+            title={c().command.join(" ")}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {c().command.join(" ")}
+          </div>
+        </Show>
+
+        {/* Action buttons: Open/Start/Resume/Re-run + Folder button when applicable */}
+        <div class="mt-auto flex flex-wrap items-center justify-center gap-2 pt-2">
           <Show
             when={isRun(c())}
             fallback={
               <Show
-                when={isLive(c()) && c().status !== "frozen"}
+                when={isLive(c()) && !paused()}
                 fallback={
                   <ActionButton size="sm" class="shrink-0" variant="outline" onClick={() => act(() => cardAction(c(), "wake"))}>
-                    {c().status === "frozen" ? "Resume" : "Start"}
+                    {paused() ? "Resume" : "Start"}
                   </ActionButton>
                 }
               >
@@ -203,8 +262,156 @@ export default function CardTile(props: { card: Card; onSelect: (c: Card) => voi
               Re-run
             </ActionButton>
           </Show>
+          <Show when={folderPath()}>
+            <ActionButton
+              size="sm"
+              variant="outline"
+              class="shrink-0 gap-1.5"
+              tip={`Open ${folderPath()} on disk`}
+              onClick={() => act(() => openPath(folderPath()))}
+            >
+              <FolderGlyph />
+              <span>Folder</span>
+            </ActionButton>
+          </Show>
         </div>
-      </div>
-    </CardBox>
+
+        {/* Last line: Detected badge when observed */}
+        <Show when={c().observed}>
+          <div class="flex justify-center">
+            <Badge
+              round
+              variant="outline"
+              class="shrink-0 font-medium"
+              title="Rundock found this process already running outside of Rundock."
+            >
+              Detected
+            </Badge>
+          </div>
+        </Show>
+      </CardBox>
+
+      <Show when={menuPos()}>
+        {(pos) => (
+          <Portal>
+            <div
+              ref={(el) => {
+                menuEl = el;
+              }}
+              role="menu"
+              aria-label={`Actions for ${c().project}`}
+              class="fixed z-[90] min-w-[184px] rounded-md border border-border-strong bg-popover p-1 text-popover-foreground shadow-lift"
+              style={{ left: `${pos().x}px`, top: `${pos().y}px` }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class={menuItemClass}
+                onClick={() => {
+                  setMenuPos(null);
+                  props.onSelect(c());
+                }}
+              >
+                Open details
+              </button>
+              <Show when={c().url}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => openUrl(c().url));
+                  }}
+                >
+                  Open in browser
+                </button>
+              </Show>
+              <Show when={folderPath()}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => openPath(folderPath()));
+                  }}
+                >
+                  Open folder
+                </button>
+              </Show>
+              <div class="my-1 h-px bg-border-subtle" role="separator" />
+              <Show when={isRun(c())}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  disabled={isLive(c())}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => cardAction(c(), "rerun"));
+                  }}
+                >
+                  Re-run
+                </button>
+              </Show>
+              <Show when={!isRun(c()) && !(isLive(c()) && !paused())}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => cardAction(c(), "wake"));
+                  }}
+                >
+                  {paused() ? "Resume" : "Start"}
+                </button>
+              </Show>
+              <Show when={isLive(c()) || paused()}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => cardAction(c(), "stop"));
+                  }}
+                >
+                  Stop
+                </button>
+              </Show>
+              <button
+                type="button"
+                role="menuitem"
+                class={menuItemClass}
+                disabled={!c().archived && isLive(c())}
+                onClick={() => {
+                  setMenuPos(null);
+                  void act(() => cardAction(c(), c().archived ? "unarchive" : "archive"));
+                }}
+              >
+                {c().archived ? "Unarchive" : "Archive"}
+              </button>
+              <div class="my-1 h-px bg-border-subtle" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                class={cn(menuItemClass, "text-status-error hover:bg-status-error/10")}
+                onClick={() => {
+                  setMenuPos(null);
+                  props.onRequestDelete?.(c());
+                }}
+              >
+                Delete…
+              </button>
+            </div>
+          </Portal>
+        )}
+      </Show>
+    </>
   );
 }

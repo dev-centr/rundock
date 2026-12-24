@@ -7,9 +7,29 @@
 //! - Windows sign-in autostart (`HKCU\...\Run` with `--background`), on until turned off.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+static PENDING_TOAST: Mutex<Option<ToastPayload>> = Mutex::new(None);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastPayload {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub card_key: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub project: String,
+    #[serde(default)]
+    pub port: u16,
+    #[serde(default)]
+    pub badge: String,
+}
 
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
@@ -54,6 +74,15 @@ mod win {
     const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
     const QUNS_PRESENTATION_MODE: i32 = 4;
     const SW_SHOWNOACTIVATE: i32 = 4;
+    const HWND_TOPMOST: isize = -1;
+    const HWND_NOTOPMOST: isize = -2;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+    const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+    const SPI_GETWORKAREA: u32 = 0x0030;
     const ERROR_ACCESS_DENIED: u32 = 5;
     const ERROR_ALREADY_EXISTS: u32 = 183;
     const INFINITE: u32 = 0xFFFF_FFFF;
@@ -61,6 +90,15 @@ mod win {
 
     pub const AUMID: &str = "org.devcentr.rundock";
     const WAKE_EVENT_NAME: &str = "Local\\RundockDesktopWake";
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
 
     #[link(name = "shell32")]
     extern "system" {
@@ -70,6 +108,23 @@ mod win {
     #[link(name = "user32")]
     extern "system" {
         fn ShowWindow(hwnd: isize, nCmdShow: i32) -> i32;
+        fn SetWindowPos(
+            hwnd: isize,
+            hWndInsertAfter: isize,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            uFlags: u32,
+        ) -> i32;
+        fn GetWindowLongPtrW(hwnd: isize, nIndex: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: isize, nIndex: i32, dwNewLong: isize) -> isize;
+        fn SystemParametersInfoW(
+            uiAction: u32,
+            uiParam: u32,
+            pvParam: *mut core::ffi::c_void,
+            fWinIni: u32,
+        ) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -136,6 +191,54 @@ mod win {
     pub fn show_no_activate(hwnd: isize) {
         unsafe {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    /// Raise a window above other windows temporarily WITHOUT stealing keyboard focus.
+    pub fn raise_no_activate(hwnd: isize, topmost: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Mark the secondary toast window as non-activating and hidden from Alt+Tab.
+    pub fn make_toast_non_activating(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, cur | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+        }
+    }
+
+    /// Primary monitor work area `(left, top, right, bottom)` in physical pixels.
+    pub fn primary_work_area() -> Option<(i32, i32, i32, i32)> {
+        let mut r = Rect::default();
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                &mut r as *mut Rect as *mut core::ffi::c_void,
+                0,
+            )
+        };
+        if ok != 0 {
+            Some((r.left, r.top, r.right, r.bottom))
+        } else {
+            None
         }
     }
 
@@ -301,6 +404,11 @@ mod win {
     }
     pub fn ensure_autostart_default() {}
     pub fn flash_slow(_hwnd: isize) {}
+    pub fn raise_no_activate(_hwnd: isize, _topmost: bool) {}
+    pub fn make_toast_non_activating(_hwnd: isize) {}
+    pub fn primary_work_area() -> Option<(i32, i32, i32, i32)> {
+        None
+    }
 }
 
 pub fn acquire_single_instance(background: bool) -> Option<isize> {
@@ -332,8 +440,8 @@ pub fn reveal_and_focus(app: &AppHandle) {
     }
 }
 
-/// Bring the window forward. A brief always-on-top raises it when Windows
-/// would otherwise ignore a background focus request. Fullscreen apps wait.
+/// Bring the window above other windows WITHOUT stealing keyboard focus.
+/// Fullscreen apps wait.
 fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
     if win::is_fullscreen_active() {
         return Ok(PresenceResult {
@@ -346,22 +454,29 @@ fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
         return Err("main window not found".into());
     };
     let _ = w.set_skip_taskbar(false);
-    let _ = w.set_always_on_top(true);
-    let _ = w.show();
-    let _ = w.unminimize();
-    let _ = w.set_focus();
     #[cfg(windows)]
-    if let Ok(hwnd) = w.hwnd() {
-        win::flash_slow(hwnd.0 as isize);
-    }
-    let app2 = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        if let Some(w) = app2.get_webview_window("main") {
-            let _ = w.set_always_on_top(false);
+    {
+        if let Ok(hwnd) = w.hwnd() {
+            let h = hwnd.0 as isize;
+            win::raise_no_activate(h, true);
+            win::flash_slow(h);
+            let app2 = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                if let Some(w2) = app2.get_webview_window("main") {
+                    if let Ok(hwnd2) = w2.hwnd() {
+                        win::raise_no_activate(hwnd2.0 as isize, false);
+                    }
+                }
+            });
         }
-    });
-    let _ = app.emit("rundock://revealed", serde_json::json!({ "activated": true, "notice": true }));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w.show();
+        let _ = w.unminimize();
+    }
+    let _ = app.emit("rundock://revealed", serde_json::json!({ "activated": false, "notice": true }));
     Ok(PresenceResult {
         visible: true,
         skip_taskbar: false,
@@ -369,10 +484,87 @@ fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
     })
 }
 
-/// Show the window in front and flash it slowly. Used when a server is noticed.
+/// Show the window above others without stealing focus. Used when a server is noticed.
 #[tauri::command]
 pub fn surface_notice(app: AppHandle) -> Result<PresenceResult, String> {
     raise_main(&app)
+}
+
+#[tauri::command]
+pub fn get_pending_toast() -> Option<ToastPayload> {
+    PENDING_TOAST.lock().ok().and_then(|g| g.clone())
+}
+
+fn position_toast_window(w: &tauri::WebviewWindow) {
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let win_w = (368.0 * scale) as i32;
+    let win_h = (108.0 * scale) as i32;
+    let margin = (16.0 * scale) as i32;
+    if let Some((_l, _t, right, bottom)) = win::primary_work_area() {
+        let x = (right - win_w - margin).max(0);
+        let y = (bottom - win_h - margin).max(0);
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// Show or update the non-activating clickable toast notification window (hidden during fullscreen).
+#[tauri::command]
+pub fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<bool, String> {
+    if win::is_fullscreen_active() {
+        return Ok(false);
+    }
+    if let Ok(mut g) = PENDING_TOAST.lock() {
+        *g = Some(payload.clone());
+    }
+    let w = if let Some(existing) = app.get_webview_window("toast") {
+        existing
+    } else {
+        WebviewWindowBuilder::new(&app, "toast", WebviewUrl::App("index.html?view=toast".into()))
+            .title("Rundock notice")
+            .decorations(false)
+            .transparent(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .inner_size(368.0, 108.0)
+            .build()
+            .map_err(|e| e.to_string())?
+    };
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        win::make_toast_non_activating(hwnd.0 as isize);
+    }
+    position_toast_window(&w);
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        win::show_no_activate(hwnd.0 as isize);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w.show();
+    }
+    let _ = w.emit("rundock://toast-update", payload);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn dismiss_toast_notice(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("toast") {
+        let _ = w.hide();
+    }
+}
+
+#[tauri::command]
+pub fn activate_toast_target(app: AppHandle, card_key: String) {
+    if let Some(w) = app.get_webview_window("toast") {
+        let _ = w.hide();
+    }
+    reveal_and_focus(&app);
+    let _ = app.emit("rundock://focus-card", serde_json::json!({ "cardKey": card_key }));
 }
 
 pub fn ensure_autostart_default() {

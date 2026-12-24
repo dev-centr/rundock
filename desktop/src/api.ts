@@ -30,6 +30,22 @@ export interface Initiator {
   terminal: string;
   via: string;
   at: string;
+  parentPid?: number;
+  starterExePath?: string;
+  starterName?: string;
+  starterHarness?: string;
+  starterChatId?: string;
+}
+
+export interface ToastPayload {
+  id: string;
+  title: string;
+  body: string;
+  cardKey: string;
+  kind?: string;
+  project?: string;
+  port?: number;
+  badge?: string;
 }
 
 export interface PushInfo {
@@ -328,7 +344,7 @@ export const outputLines = (o: CardOutput): OutputLine[] =>
   Array.isArray(o.colorized) ? o.colorized : (o.lines ?? []).map((text) => ({ text, spans: [] }));
 export const cardAction = (
   c: Card,
-  action: "stop" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive" | "takeover",
+  action: "stop" | "kill" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive" | "takeover",
 ) => api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
 export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
 export const ensureCard = (params: Record<string, unknown>) =>
@@ -340,6 +356,15 @@ export const isFullscreenActive = () => invoke<boolean>("is_fullscreen_active");
 export const setWidgetPresence = (visible: boolean, skipTaskbar: boolean, activate = false) =>
   invoke<PresenceResult>("set_widget_presence", { visible, skipTaskbar, activate });
 export const surfaceNotice = () => invoke<PresenceResult>("surface_notice");
+export const getPendingToast = () => invoke<ToastPayload | null>("get_pending_toast");
+export const showToastNotice = (payload: ToastPayload) => invoke<boolean>("show_toast_notice", { payload });
+export const dismissToastNotice = () => invoke<void>("dismiss_toast_notice");
+export const activateToastTarget = (cardKey: string) => invoke<void>("activate_toast_target", { cardKey });
+export const extractExeIcon = (exePath: string) => invoke<string | null>("extract_exe_icon", { exePath });
+export const sendAgentBusPrompt = (harness: string, chatId: string, prompt: string, cwd?: string) =>
+  invoke<string>("send_agent_bus_prompt", { harness, chatId, prompt, cwd: cwd ?? null });
+export const openHarnessChat = (harness: string, chatId: string) =>
+  invoke<void>("open_harness_chat", { harness, chatId });
 export const notifyService = (title: string, body: string) =>
   invoke<boolean>("notify_service", { title, body });
 export const autostartStatus = () => invoke<boolean>("autostart_status");

@@ -146,7 +146,7 @@ const DialogPortal: Component<DialogPrimitive.DialogPortalProps> = (props) => {
   const [, rest] = splitProps(props, ["children"]);
   return (
     <DialogPrimitive.Portal {...rest}>
-      <div class="fixed inset-0 z-50 flex items-start justify-center p-4 sm:items-center">{props.children}</div>
+      <div class="fixed inset-x-0 bottom-0 top-12 z-50 flex items-start justify-center p-4 sm:items-center">{props.children}</div>
     </DialogPrimitive.Portal>
   );
 };
@@ -160,7 +160,7 @@ const DialogOverlay = <T extends ValidComponent = "div">(props: PolymorphicProps
   return (
     <DialogPrimitive.Overlay
       class={cn(
-        "fixed inset-0 z-50 bg-[hsl(var(--shadow-color)/0.45)] backdrop-blur-[1px] data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0",
+        "fixed inset-x-0 bottom-0 top-12 z-50 bg-[hsl(var(--shadow-color)/0.45)] backdrop-blur-[1px] data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0",
         props.class,
       )}
       {...rest}
@@ -177,7 +177,15 @@ type DialogContentProps<T extends ValidComponent = "div"> = DialogPrimitive.Dial
 };
 
 const DialogContent = <T extends ValidComponent = "div">(props: PolymorphicProps<T, DialogContentProps<T>>) => {
-  const [local, rest] = splitProps(props as DialogContentProps, ["class", "style", "maxHeight", "children", "ref"]);
+  const [local, rest] = splitProps(props as DialogContentProps, [
+    "class",
+    "style",
+    "maxHeight",
+    "children",
+    "ref",
+    "onPointerDownOutside",
+    "onInteractOutside",
+  ]);
   const [hasBody, setHasBody] = createSignal(false);
   const [stableHeight, setStableHeight] = createSignal<number | null>(null);
 
@@ -283,13 +291,22 @@ const DialogContent = <T extends ValidComponent = "div">(props: PolymorphicProps
   });
 
   const computedStyle = (): JSX.CSSProperties | string => {
-    const maxH = local.maxHeight ?? "calc(100vh - 2rem)";
+    const maxH = local.maxHeight ?? "calc(100vh - 5rem)";
     const base: JSX.CSSProperties = { "--dialog-max-h": maxH };
     const h = stableHeight();
     if (h != null) {
-      base["min-height"] = `min(${h}px, var(--dialog-max-h, calc(100vh - 2rem)))`;
+      base["min-height"] = `min(${h}px, var(--dialog-max-h, calc(100vh - 5rem)))`;
     }
     return mergeStyle(base, local.style);
+  };
+
+  const isHeaderInteraction = (event: Event): boolean => {
+    const orig = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent ?? event;
+    if ("clientY" in orig && typeof (orig as PointerEvent).clientY === "number" && (orig as PointerEvent).clientY < 48) {
+      return true;
+    }
+    const target = orig.target as HTMLElement | null;
+    return !!(target && typeof target.closest === "function" && target.closest("header[data-tauri-drag-region]"));
   };
 
   return (
@@ -302,8 +319,22 @@ const DialogContent = <T extends ValidComponent = "div">(props: PolymorphicProps
             assignRef(local.ref, el);
           }}
           style={computedStyle()}
+          onPointerDownOutside={(e) => {
+            if (isHeaderInteraction(e)) {
+              e.preventDefault();
+              return;
+            }
+            if (typeof local.onPointerDownOutside === "function") local.onPointerDownOutside(e);
+          }}
+          onInteractOutside={(e) => {
+            if (isHeaderInteraction(e)) {
+              e.preventDefault();
+              return;
+            }
+            if (typeof local.onInteractOutside === "function") local.onInteractOutside(e);
+          }}
           class={cn(
-            "fixed left-1/2 top-1/2 z-50 flex max-h-[var(--dialog-max-h,calc(100vh-2rem))] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border bg-card p-6 shadow-lift transition-none duration-200 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95",
+            "fixed left-1/2 top-[calc(50%+1.5rem)] z-50 flex max-h-[var(--dialog-max-h,calc(100vh-5rem))] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border bg-card p-6 shadow-lift transition-none duration-200 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95",
             hasBody() ? "overflow-hidden" : "overflow-y-auto",
             local.class,
           )}

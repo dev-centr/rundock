@@ -8,14 +8,16 @@
 !macro NSIS_HOOK_POSTINSTALL
   DetailPrint "Registering rundock in the FreeCLI CLI shim directory..."
   ClearErrors
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\register-osh-shim.ps1" -Action Register -TargetExe "$INSTDIR\engine\rundock.exe" -StubExe "$INSTDIR\engine\osh-shim.exe" -Scope User -PackageVersion "${VERSION}"' $0
+  nsExec::ExecToLog /TIMEOUT=30000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -InputFormat None -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\register-osh-shim.ps1" -Action Register -TargetExe "$INSTDIR\engine\rundock.exe" -StubExe "$INSTDIR\engine\osh-shim.exe" -Scope User -PackageVersion "${VERSION}"'
+  Pop $0
   DetailPrint "Shim registration exit code: $0"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   DetailPrint "Removing the rundock FreeCLI CLI shim..."
   ClearErrors
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\register-osh-shim.ps1" -Action Unregister -Scope User' $0
+  nsExec::ExecToLog /TIMEOUT=30000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -InputFormat None -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\register-osh-shim.ps1" -Action Unregister -Scope User'
+  Pop $0
   DetailPrint "Shim removal exit code: $0"
 !macroend
 

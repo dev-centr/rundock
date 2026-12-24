@@ -119,13 +119,13 @@ export function CardIcon(props: { card: Card; size?: number }) {
   return (
     <div
       class={cn(
-        "grid flex-none place-items-center rounded-[10px] border border-border-subtle bg-surface-2",
+        "grid flex-none place-items-center",
         kindColor[props.card.kind] ?? "text-kind-server",
       )}
       style={{ width: `${size()}px`, height: `${size()}px` }}
     >
-      <Show when={src()} fallback={<KindGlyph kind={props.card.kind} size={Math.round(size() * 0.6)} />}>
-        <img src={src()!} alt="" class="object-contain" width={Math.round(size() * 0.66)} height={Math.round(size() * 0.66)} />
+      <Show when={src()} fallback={<KindGlyph kind={props.card.kind} size={Math.round(size() * 0.78)} />}>
+        <img src={src()!} alt="" class="max-h-full max-w-full object-contain" width={size()} height={size()} />
       </Show>
     </div>
   );

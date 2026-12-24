@@ -498,7 +498,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if !widget::allow_exit() {
+                if window.label() == "main" && !widget::allow_exit() {
                     api.prevent_close();
                     widget::hide_to_background(window.app_handle());
                 }
@@ -521,6 +521,9 @@ pub fn run() {
             tools::open_in_uniconfig,
             tools::docker_browse,
             tools::open_docker_desktop,
+            tools::extract_exe_icon,
+            tools::send_agent_bus_prompt,
+            tools::open_harness_chat,
             widget::started_in_background,
             widget::is_fullscreen_active,
             widget::set_widget_presence,
@@ -528,6 +531,10 @@ pub fn run() {
             widget::autostart_status,
             widget::set_autostart,
             widget::surface_notice,
+            widget::get_pending_toast,
+            widget::show_toast_notice,
+            widget::dismiss_toast_notice,
+            widget::activate_toast_target,
             widget::quit_app,
             update::update_check,
             update::update_apply,

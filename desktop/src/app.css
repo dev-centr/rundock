@@ -185,6 +185,59 @@
     }
   }
 
+  /* Persistent pulse glow on newly launched/detected cards until focused + hovered,
+     then continues pulsing while fading out smoothly over 5 seconds. */
+  .card-notice-glow,
+  .card-notice-glow-fading {
+    position: relative;
+  }
+  .card-notice-glow::after,
+  .card-notice-glow-fading::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    z-index: 1;
+    animation: rundock-card-pulse 2.2s ease-in-out infinite;
+  }
+  .card-notice-glow-fading::after {
+    animation:
+      rundock-card-pulse 2.2s ease-in-out infinite,
+      rundock-card-fade-out 5s linear forwards;
+  }
+  @keyframes rundock-card-pulse {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 1px hsl(var(--copper) / 0.45),
+        0 0 0 0 hsl(var(--copper) / 0.1);
+    }
+    50% {
+      box-shadow:
+        0 0 0 2px hsl(var(--copper) / 0.95),
+        0 0 22px 2px hsl(var(--copper) / 0.42);
+    }
+  }
+  @keyframes rundock-card-fade-out {
+    0% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card-notice-glow::after {
+      animation: none;
+      box-shadow: 0 0 0 2px hsl(var(--copper) / 0.9);
+    }
+    .card-notice-glow-fading::after {
+      animation: rundock-card-fade-out 5s linear forwards;
+      box-shadow: 0 0 0 2px hsl(var(--copper) / 0.9);
+    }
+  }
+
   /* Muted, unavailable controls stay focusable (aria-disabled) but look inert. */
   [aria-disabled="true"] {
     cursor: not-allowed;
@@ -313,4 +366,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sc-output .sc-tok { transition: none; }
+}
+
+/* Keep the draggable titlebar and its window controls clickable even while a
+ * modal dialog sets pointer-events: none on body. */
+header[data-tauri-drag-region] {
+  pointer-events: auto !important;
 }

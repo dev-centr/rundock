@@ -32,10 +32,18 @@ import {
   engine,
   eventTick,
   lastError,
+  notifyCardGlow,
+  notifyRaiseWindow,
+  notifyToast,
+  notifyWindowGlow,
   now,
   refresh,
   refreshDiscovery,
   setAutoHideWhenEmpty,
+  setNotifyCardGlow,
+  setNotifyRaiseWindow,
+  setNotifyToast,
+  setNotifyWindowGlow,
 } from "../store";
 import { cn } from "~/lib/utils";
 import KeyComboView from "./KeyCombo";
@@ -497,7 +505,7 @@ export default function EngineStatusPage(props: {
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
             <p class="text-sm text-muted-foreground">
-              Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. When a server is noticed, the window comes forward and glows. It waits while another app is fullscreen.
+              Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. By default, new or detected services show a clickable toast and pulse-glow the card without stealing focus. All notices pause while another app is fullscreen.
             </p>
             <div class="flex flex-col gap-2.5">
               <Checkbox
@@ -509,6 +517,28 @@ export default function EngineStatusPage(props: {
                 checked={autoHideWhenEmpty()}
                 onChange={setAutoHideWhenEmpty}
                 label="Hide from taskbar when no services are running"
+              />
+              <Separator class="my-1" />
+              <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Launch & detection notifications</div>
+              <Checkbox
+                checked={notifyToast()}
+                onChange={setNotifyToast}
+                label="Show clickable toast notification (opens Rundock and scrolls to the card)"
+              />
+              <Checkbox
+                checked={notifyCardGlow()}
+                onChange={setNotifyCardGlow}
+                label="Pulse-glow the launched/detected card until hovered while focused (5s fade-out)"
+              />
+              <Checkbox
+                checked={notifyRaiseWindow()}
+                onChange={setNotifyRaiseWindow}
+                label="Raise main window above other apps without stealing focus"
+              />
+              <Checkbox
+                checked={notifyWindowGlow()}
+                onChange={setNotifyWindowGlow}
+                label="Glow main window border on notice"
               />
             </div>
             <Separator />

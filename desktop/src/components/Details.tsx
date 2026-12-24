@@ -1,4 +1,4 @@
-import { For, JSX, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
+import { For, JSX, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card as Panel, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -14,9 +14,9 @@ import {
   cardKindTag,
   cardKindTagTitle,
   cardSecondLine,
-  decideDiscovery,
   destroyCard,
   devcentrStatus,
+  extractExeIcon,
   fmtAgo,
   fmtDuration,
   fmtTime,
@@ -29,6 +29,7 @@ import {
   isRun,
   joinCommand,
   launchedBy,
+  openHarnessChat,
   openInDevCentr,
   openPath,
   openUrl,
@@ -41,6 +42,75 @@ import ContextToolbars from "./ContextToolbars";
 import { CardIcon, DevCentrMark } from "./Icons";
 import { StatusBadge, SubsBadge } from "./Badges";
 import DevCentrModal from "./DevCentrModal";
+import ExcludeDialog from "./ExcludeDialog";
+import SendToAgentModal, { type SendToAgentTab } from "./SendToAgentModal";
+
+const tbIcon = "size-4 shrink-0";
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="6 3 20 12 6 21 6 3" />
+    </svg>
+  );
+}
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+  );
+}
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </svg>
+  );
+}
+function RerunIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+function BanIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m5.6 5.6 12.8 12.8" />
+    </svg>
+  );
+}
+function SendIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M22 2 11 13" />
+      <path d="m22 2-7 20-4-9-9-4Z" />
+    </svg>
+  );
+}
+function ArchiveIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="2" y="3" width="20" height="5" rx="1" />
+      <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+      <path d="M10 12h4" />
+    </svg>
+  );
+}
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" class={tbIcon} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    </svg>
+  );
+}
 
 function FolderLink(props: { path: string; onOpen: (path: string) => void }) {
   return (
@@ -85,15 +155,24 @@ function Meta(props: { label: string; children: JSX.Element; mono?: boolean }) {
 
 /** Remember discovered Environment / Settings context across Details mounts so bars never flash or unload. */
 const contextCache = new Map<string, CardContext>();
+/** Dedup in-flight context requests per key so spinners never pile up. */
+const inflightContext = new Map<string, Promise<CardContext>>();
+const starterIconCache = new Map<string, string | null>();
 
+const CONTEXT_TIMEOUT_MS = 15_000;
 const contextCacheKey = (c: Card) => `${c.key}|${c.cwd}|${c.command?.join("\0") ?? ""}`;
 
 /** The detailed status page for one card. */
 export default function Details(props: { card: Card; onBack: () => void; onError: (m: string) => void }) {
   const c = () => props.card;
+  const ctxKey = createMemo(() => contextCacheKey(c()));
   const [busy, setBusy] = createSignal<string | null>(null);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
   const [invite, setInvite] = createSignal(false);
+  const [excludeOpen, setExcludeOpen] = createSignal(false);
+  const [agentOpen, setAgentOpen] = createSignal(false);
+  const [agentTab, setAgentTab] = createSignal<SendToAgentTab>("push");
+  const [starterIcon, setStarterIcon] = createSignal<string | null>(null);
   const [lines, setLines] = createSignal<OutputLine[]>([]);
   const [notice, setNotice] = createSignal<string | null>(null);
   const [outErr, setOutErr] = createSignal<string | null>(null);
@@ -142,7 +221,17 @@ export default function Details(props: { card: Card; onBack: () => void; onError
       setContextLoading(true);
     }
     try {
-      const ctx = await getCardContext(card);
+      let pending = inflightContext.get(key);
+      if (!pending) {
+        const timeout = new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error("Context detection timed out")), CONTEXT_TIMEOUT_MS),
+        );
+        pending = Promise.race([getCardContext(card), timeout]).finally(() => {
+          inflightContext.delete(key);
+        });
+        inflightContext.set(key, pending);
+      }
+      const ctx = await pending;
       contextCache.set(key, ctx);
       if (reqId === contextReqSeq) {
         setContext(ctx);
@@ -160,14 +249,34 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   };
 
   createEffect(
-    on(
-      () => contextCacheKey(c()),
-      () => {
-        setSelectedStep(undefined);
-        void loadOutput();
-        void loadContext();
-      },
-    ),
+    on(ctxKey, () => {
+      setSelectedStep(undefined);
+      void loadOutput();
+      void loadContext();
+    }),
+  );
+
+  const starterExe = createMemo(() => c().initiator?.starterExePath || "");
+  createEffect(
+    on(starterExe, (exe) => {
+      if (!exe) {
+        setStarterIcon(null);
+        return;
+      }
+      if (starterIconCache.has(exe)) {
+        setStarterIcon(starterIconCache.get(exe) ?? null);
+        return;
+      }
+      setStarterIcon(null);
+      void extractExeIcon(exe)
+        .then((url) => {
+          starterIconCache.set(exe, url ?? null);
+          if (starterExe() === exe) setStarterIcon(url ?? null);
+        })
+        .catch(() => {
+          starterIconCache.set(exe, null);
+        });
+    }),
   );
   createEffect(on(selectedStep, () => void loadOutput(), { defer: true }));
   createEffect(on(eventTick, () => void loadOutput(), { defer: true }));
@@ -190,8 +299,11 @@ export default function Details(props: { card: Card; onBack: () => void; onError
   const dirty = () => !!wt()?.dirtyHash;
   const paused = () => c().status === "frozen";
   const running = () => isLive(c()) && !paused();
-  const pushing = () => c().pushState === "push-waiting" || c().pushState === "claimed";
   const busyReason = () => busy() && "Working on the last action…";
+  const openSendToAgent = (tab: SendToAgentTab) => {
+    setAgentTab(tab);
+    setAgentOpen(true);
+  };
 
   return (
     <section class="mx-auto flex max-w-6xl flex-col gap-4">
@@ -246,9 +358,11 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             </a>
           </Show>
         </div>
-        <div class="ml-auto">
-          <Button variant="outline" class="gap-0" onClick={openDevCentr} title="Open this repository in DevCentr">
-            Open in <span class="inline-flex items-center gap-1"><DevCentrMark class="size-4" />DevCentr</span>
+        <div class="ml-auto flex items-center gap-2">
+          <span class="text-xs font-medium text-muted-foreground">Open in</span>
+          <Button variant="outline" class="gap-2" onClick={openDevCentr} title="Open this repository in DevCentr">
+            <DevCentrMark class="size-4" />
+            <span>DevCentr</span>
           </Button>
         </div>
       </header>
@@ -264,71 +378,74 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             fallback={
               <ActionButton
                 variant="outline"
+                class="gap-1.5"
                 reason={busyReason() || (isLive(c()) && "This run is still going")}
                 onClick={() => run("rerun", () => cardAction(c(), "rerun"))}
               >
-                Re-run
+                <RerunIcon />
+                <span>Re-run</span>
               </ActionButton>
             }
           >
             <ActionButton
               variant="outline"
+              class="gap-1.5"
               reason={busyReason() || (running() && "Already running")}
               tip={paused() ? "Resume the paused process tree" : "Start this card"}
               onClick={() => run("wake", () => cardAction(c(), "wake"))}
             >
-              {paused() ? "Resume" : "Start"}
+              <PlayIcon />
+              <span>{paused() ? "Resume" : "Start"}</span>
             </ActionButton>
           </Show>
           <ActionButton
-            variant="outline"
+            variant="delete"
+            class="gap-1.5"
             reason={busyReason() || (!(isLive(c()) || paused()) && "Not running")}
             tip="End the process tree. The card, subscribers, and log stay."
             onClick={() => run("stop", () => cardAction(c(), "stop"))}
           >
-            Stop
+            <StopIcon />
+            <span>Stop</span>
           </ActionButton>
           <Show when={!isRun(c())}>
             <ActionButton
               variant="outline"
+              class="gap-1.5"
               reason={busyReason() || (paused() ? "Already paused" : c().status !== "running" && "Only a running card can be paused")}
               tip="Pause the process tree in place and trim its memory; Resume picks up where it left off."
               onClick={() => run("freeze", () => cardAction(c(), "freeze"))}
             >
-              Pause
+              <PauseIcon />
+              <span>Pause</span>
             </ActionButton>
           </Show>
-          <Show when={c().observed}>
+          <Show when={c().observed && c().cwd}>
             <ActionButton
               variant="outline"
-              reason={busyReason() || (!c().command?.length && "No command line was captured for this process")}
-              tip="Stop the external process and relaunch it inside Rundock for live colorized logs"
-              onClick={() => run("takeover", () => cardAction(c(), "takeover"))}
+              class="gap-1.5"
+              reason={busyReason()}
+              tip="Choose a folder prefix to ignore in future auto-detection"
+              onClick={() => setExcludeOpen(true)}
             >
-              Take over
+              <BanIcon />
+              <span>Exclude…</span>
             </ActionButton>
-            <Show when={c().cwd}>
-              <ActionButton
-                variant="outline"
-                reason={busyReason()}
-                tip={`Add ${c().cwd} to discovery exclude rules so future processes here are ignored`}
-                onClick={() => run("exclude", () => decideDiscovery("", "exclude", c().cwd))}
-              >
-                Exclude folder
-              </ActionButton>
-            </Show>
           </Show>
           <ActionButton
             variant="outline"
-            reason={busyReason() || (pushing() && "A push hand-off is already in progress")}
-            tip="Hand the push to the most recently active connected agent chat"
-            onClick={() => run("push", () => cardAction(c(), "push"))}
+            class="gap-1.5"
+            reason={busyReason()}
+            tip="Open options for sending a push or restart request to an agent chat"
+            onClick={() => openSendToAgent("push")}
           >
-            Request push
+            <SendIcon />
+            <span>Send to Agent…</span>
           </ActionButton>
           <span class="flex-1" />
           <ActionButton
             variant="outline"
+            class="gap-1.5"
             reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
             tip={
               c().archived
@@ -337,15 +454,18 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             }
             onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
           >
-            {c().archived ? "Unarchive" : "Archive"}
+            <ArchiveIcon />
+            <span>{c().archived ? "Unarchive" : "Archive"}</span>
           </ActionButton>
           <ActionButton
             variant="delete"
+            class="gap-1.5"
             reason={busyReason()}
             tip="Stop the process if it is running and clear this card; logs and files stay"
             onClick={() => setConfirmDelete(true)}
           >
-            Delete
+            <TrashIcon />
+            <span>Delete</span>
           </ActionButton>
         </div>
 
@@ -353,13 +473,49 @@ export default function Details(props: { card: Card; onBack: () => void; onError
       </div>
 
       <Show when={c().observed}>
-        <div role="status" class="rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground">
-          <strong class="text-foreground">Already running when Rundock found it.</strong> Rundock did not start this process
-          {c().pid ? ` (PID ${c().pid})` : ""}. Stop and Pause work immediately. Take over restarts it inside Rundock so the log is captured here.
-          <Show when={!c().url && c().lastReason}>
-            {" "}
-            {c().lastReason}
-          </Show>
+        <div
+          role="status"
+          class="flex flex-col gap-3 rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0 flex-1">
+            <span class="text-foreground font-medium">Process was started </span>
+            <Show when={c().initiator?.starterName}>
+              <span class="inline-flex items-center gap-1.5 align-middle font-semibold text-foreground">
+                <span>by</span>
+                <Show when={starterIcon()}>
+                  <img src={starterIcon()!} alt="" class="inline-block size-4 shrink-0 object-contain" />
+                </Show>
+                <span>{c().initiator.starterName}</span>
+              </span>{" "}
+            </Show>
+            <span>
+              outside of Rundock{c().pid ? ` (PID ${c().pid})` : ""}. To capture logs inside of Rundock, take ownership.
+            </span>
+            <Show when={!c().url && c().lastReason}>
+              {" "}
+              <span>{c().lastReason}</span>
+            </Show>
+          </div>
+          <div class="flex shrink-0 flex-col gap-2 sm:w-52">
+            <ActionButton
+              variant="outline"
+              size="sm"
+              class="w-full"
+              reason={busyReason() || (!c().command?.length && "No command line was captured for this process")}
+              tip="Stop the external process and relaunch it inside Rundock for live colorized logs"
+              onClick={() => run("takeover", () => cardAction(c(), "takeover"))}
+            >
+              Take Ownership
+            </ActionButton>
+            <Button
+              variant="quiet"
+              size="sm"
+              class="w-full"
+              onClick={() => openSendToAgent("restart")}
+            >
+              Ask Agent to Restart…
+            </Button>
+          </div>
         </div>
       </Show>
 
@@ -416,7 +572,21 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               <Meta label="Kind">{c().kind}</Meta>
               <Show when={c().pid}>
                 <Meta label="PID" mono>
-                  {c().pid}
+                  <span class="inline-flex items-center gap-2">
+                    <span>{c().pid}</span>
+                    <Show when={isLive(c()) || paused()}>
+                      <ActionButton
+                        size="xs"
+                        variant="delete"
+                        class="h-5 px-2 text-[11px] font-sans"
+                        reason={busyReason()}
+                        tip="Force-terminate this PID immediately if Stop didn't end it"
+                        onClick={() => run("kill", () => cardAction(c(), "kill"))}
+                      >
+                        Kill
+                      </ActionButton>
+                    </Show>
+                  </span>
                 </Meta>
               </Show>
               <Show when={c().port}>
@@ -487,6 +657,7 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                     <TableHead>Chat</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Last active</TableHead>
+                    <TableHead class="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -504,6 +675,16 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                           </Badge>
                         </TableCell>
                         <TableCell title={fmtTime(s.lastActiveAt)}>{fmtAgo(s.lastActiveAt, now())}</TableCell>
+                        <TableCell class="text-right">
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            disabled={!s.harness || !s.chatId}
+                            onClick={() => void openHarnessChat(s.harness, s.chatId).catch((e) => props.onError(String(e)))}
+                          >
+                            Open Chat
+                          </Button>
+                        </TableCell>
                       </TableRow>
                     )}
                   </For>
@@ -674,6 +855,8 @@ export default function Details(props: { card: Card; onBack: () => void; onError
       </Dialog>
 
       <DevCentrModal open={invite()} onOpenChange={setInvite} />
+      <ExcludeDialog open={excludeOpen()} onOpenChange={setExcludeOpen} card={c()} onError={props.onError} />
+      <SendToAgentModal open={agentOpen()} onOpenChange={setAgentOpen} card={c()} initialTab={agentTab()} onError={props.onError} />
     </section>
   );
 }

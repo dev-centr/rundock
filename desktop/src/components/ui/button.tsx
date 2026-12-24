@@ -22,9 +22,9 @@ const buttonVariants = cva(
         ghost: "hover:bg-surface-2 hover:text-foreground aria-disabled:hover:bg-transparent",
         quiet: "text-muted-foreground hover:bg-surface-2 hover:text-foreground aria-disabled:hover:bg-transparent",
         delete:
-          "border border-border-strong/50 bg-transparent text-muted-foreground hover:border-status-error/50 hover:bg-status-error/10 hover:text-status-error",
+          "border border-status-error/50 bg-status-error/10 text-status-error hover:border-status-error/70 hover:bg-status-error/20 hover:text-status-error aria-disabled:hover:bg-status-error/10",
         "delete-confirm":
-          "border border-status-error/40 bg-status-error/15 text-foreground hover:bg-status-error/25",
+          "border border-status-error/70 bg-status-error text-destructive-foreground hover:bg-status-error/90",
         link: "h-auto px-0 text-link underline underline-offset-4 hover:text-link-hover",
       },
       size: {

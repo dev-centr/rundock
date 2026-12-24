@@ -64,7 +64,7 @@ fn find_installed() -> Option<PathBuf> {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
 
-    if let Some(p) = on_path(&["devcentr.exe", "DevCentr.exe"]) {
+    if let Some(p) = on_path(&["DevHome.exe", "devhome.exe", "devcentr.exe", "DevCentr.exe"]) {
         return Some(p);
     }
     let env = |k: &str| std::env::var(k).ok().map(PathBuf::from);
@@ -80,7 +80,7 @@ fn find_installed() -> Option<PathBuf> {
         }
     }
     for d in &dirs {
-        for n in ["DevCentr.exe", "devcentr.exe"] {
+        for n in ["DevHome.exe", "devhome.exe", "DevCentr.exe", "devcentr.exe"] {
             let p = d.join(n);
             if p.is_file() {
                 return Some(p);
@@ -107,7 +107,7 @@ fn find_installed() -> Option<PathBuf> {
                 return Some(PathBuf::from(icon));
             }
             let loc: String = app.get_value("InstallLocation").unwrap_or_default();
-            for n in ["DevCentr.exe", "devcentr.exe"] {
+            for n in ["DevHome.exe", "devhome.exe", "DevCentr.exe", "devcentr.exe"] {
                 let p = PathBuf::from(&loc).join(n);
                 if !loc.is_empty() && p.is_file() {
                     return Some(p);
@@ -120,7 +120,7 @@ fn find_installed() -> Option<PathBuf> {
 
 #[cfg(not(windows))]
 fn find_installed() -> Option<PathBuf> {
-    if let Some(p) = on_path(&["devcentr", "DevCentr"]) {
+    if let Some(p) = on_path(&["devhome", "DevHome", "devcentr", "DevCentr"]) {
         return Some(p);
     }
     let mac = PathBuf::from("/Applications/DevCentr.app/Contents/MacOS/DevCentr");
