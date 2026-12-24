@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.13 (2026-12-23)
+
+=== Stable modal dialog height across option switches
+
+* Added generalized dialog-height stabilization primitives in the desktop UI (`DialogBody`, `StableOptionPanels`, `StableOptionPanel`, `StableHeightSlot`, `src/lib/stable-dialog.ts`, and automatic `<Tabs>` height stabilization inside `DialogContent`) so modals with mutually exclusive option views hold their outer `min-height` at `min(max_i H_dialog(i), H_max)`.
+* Kept inactive option panels mounted once in zero-height, clipped, `inert` out-of-flow wrappers and isolated scrolling to `DialogBody` so shorter tabs never inherit ghost scrollbars from taller overflowing tabs, while `transition-none` on `DialogContent` prevents Tailwind's `duration-200` from animating `min-height` and `transform`.
+* Wired `AgentSetupModal`, `DockModal`, `ThemeEditor`, and the Docker containers filter dialog in `ContextToolbars`; locked variable descriptions above the `DockModal` tab bar so switching tabs never moves the tab bar under the pointer; and preserved progressive expansion and clean reversion (no ratchet) for decision flows such as `Multi-step battery` / `+ Add step`, `Publish` confirmation, and the MCP self-test status banner.
+
 == 0.1.12 (2026-12-23)
 
 === Singleton engine lock and fast singleton GUI auto-launch
