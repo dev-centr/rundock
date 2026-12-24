@@ -1,6 +1,17 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.14 (2026-12-23)
+
+=== Engine memory/CPU fixes, card & Details overhaul, and fullscreen-safe toast notices
+
+* Fixed the runaway RAM/CPU leak triggered when `GET /v1/cards/:id/context` scanned multi-repo container folders (`cwd = Z:\code\github.com\dev-centr`): guarded `context.d` against multi-repo containers, reparse points, and deep/large trees with a shallow stack fallback; added a 60 s TTL singleflight cache and HTTP timeout/concurrency cap (`64` -> `503`) in the engine; memoized `contextCacheKey` and deduplicated in-flight requests in `Details.tsx`; reduced `refreshStale()` polling from 5 s to 30 s while skipping archived cards and deduplicating worktrees; and stopped `reconcileObservedLocked` from rewriting `registry.json` when observed metadata has not changed.
+* Collapsed child listeners (such as `workerd` spawned by `wrangler`) into their parent listener during discovery, captured starter process metadata (`parentPid`, `starterExePath`, `starterName`, `starterHarness`, `starterChatId`), and added `cards.kill` (`POST /v1/cards/:id/kill`) for force-terminating hung processes.
+* Redesigned `CardTile` with a centered vertical layout (56 px unstyled icon, project name, `Worktree:` label, statuses + duration, CLI command on `cli-run` cards without raw URL/path text, `Open`/`Start`/`Re-run` + `Folder` button, `Detected` badge below, right-click context menu, and persistent copper notice glow that fades over 5 s once focused and hovered).
+* Overhauled `Details`: moved `Open in` outside the spaced `DevCentr` button, added toolbar icons, styled both `Stop` and `Delete` red, replaced `Exclude folder` with `Exclude…` (`ExcludeDialog`), replaced `Request push` with the stable-height tabbed `Send to Agent…` modal (`SendToAgentModal` with copyable prompt and `agent-bus` delivery), moved `Take Ownership` into a two-column observed banner alongside `Ask Agent to Restart…` and starter app icon/name, added a red `Kill` button next to PID, and added `Open Chat` links in Connections.
+* Added non-activating notice surfacing, a fullscreen-safe secondary toast window (`?view=toast`), and four notification preference toggles in Settings (`EngineStatus`).
+* Kept the draggable titlebar (`header[data-tauri-drag-region]`) unblurred and interactive above modal dialog overlays (`top-12`), restored the `RundockMark` icon in the header, and ran NSIS post-install/pre-uninstall shim scripts silently via `nsExec::ExecToLog` with `-WindowStyle Hidden`.
+
 == 0.1.13 (2026-12-23)
 
 === Stable modal dialog height across option switches
