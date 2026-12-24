@@ -13,6 +13,7 @@ import {
   conn,
   connect,
   engine,
+  glassStyle,
   glowingCards,
   lastError,
   markCardGlow,
@@ -308,6 +309,7 @@ export default function App() {
     <div class={cn("rundock-bg-gradient relative h-full overflow-hidden", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
         data-tauri-drag-region
+        data-glass-style={glassStyle()}
         class="rundock-glass-bar pointer-events-auto absolute inset-x-0 top-0 z-[60] grid h-12 shrink-0 select-none grid-cols-[1fr_auto_1fr] items-stretch border-b"
       >
         <LiquidGlassBar edge="top" />
@@ -586,7 +588,10 @@ export default function App() {
         </Switch>
       </main>
 
-      <footer class="rundock-glass-bar absolute inset-x-0 bottom-0 z-[30] flex h-12 shrink-0 items-center gap-2 border-t px-4">
+      <footer
+        data-glass-style={glassStyle()}
+        class="rundock-glass-bar absolute inset-x-0 bottom-0 z-[30] flex h-12 shrink-0 items-center gap-2 border-t px-4"
+      >
         <LiquidGlassBar edge="bottom" />
         <Button
           variant="outline"

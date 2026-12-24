@@ -15,6 +15,7 @@ import {
   themeTokens,
 } from "../lib/theme";
 import { cn } from "~/lib/utils";
+import GlassStyleControl from "./GlassStyleControl";
 import ThemeEditor from "./ThemeEditor";
 import ThemeTune from "./ThemeTune";
 
@@ -173,11 +174,14 @@ export default function ThemePage(props: { onError: (message: string) => void })
 
   return (
     <section class="mx-auto flex max-w-5xl flex-col gap-6">
-      <header>
-        <h1 class="font-display text-2xl font-semibold tracking-tight">Themes</h1>
-        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Pick a light theme and a dark theme. They do not have to be a pair. Edit opens every color in that theme, including the ones derived from its inputs, with a preview that stays in view.
-        </p>
+      <header class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="font-display text-2xl font-semibold tracking-tight">Themes</h1>
+          <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+            Pick a light theme and a dark theme. They do not have to be a pair. Edit opens every color in that theme, including the ones derived from its inputs, with a preview that stays in view.
+          </p>
+        </div>
+        <GlassStyleControl class="shrink-0" />
       </header>
 
       <div class="grid gap-6 lg:grid-cols-2">

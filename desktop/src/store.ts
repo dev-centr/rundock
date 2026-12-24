@@ -21,12 +21,24 @@ import {
 } from "./api";
 
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
+export type GlassStyle = "glass" | "frost" | "dark";
 
 const AUTO_HIDE_KEY = "rundock.autoHideWhenEmpty";
 const NOTIFY_TOAST_KEY = "rundock.notifyToast";
 const NOTIFY_CARD_GLOW_KEY = "rundock.notifyCardGlow";
 const NOTIFY_RAISE_KEY = "rundock.notifyRaiseWindow";
 const NOTIFY_WINDOW_GLOW_KEY = "rundock.notifyWindowGlow";
+const GLASS_STYLE_KEY = "rundock.glassStyle";
+
+function readGlassStyle(): GlassStyle {
+  try {
+    const v = window.localStorage.getItem(GLASS_STYLE_KEY);
+    if (v === "glass" || v === "frost" || v === "dark") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "frost";
+}
 
 function readBoolPref(key: string, fallback: boolean): boolean {
   try {
@@ -63,6 +75,7 @@ const [notifyToast, setNotifyToastSignal] = createSignal<boolean>(readBoolPref(N
 const [notifyCardGlow, setNotifyCardGlowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_CARD_GLOW_KEY, true));
 const [notifyRaiseWindow, setNotifyRaiseWindowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_RAISE_KEY, false));
 const [notifyWindowGlow, setNotifyWindowGlowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_WINDOW_GLOW_KEY, false));
+const [glassStyle, setGlassStyleSignal] = createSignal<GlassStyle>(readGlassStyle());
 const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
 const [noticeGlow, setNoticeGlow] = createSignal(false);
 const [glowingCards, setGlowingCards] = createSignal<Record<string, "active" | "fading">>({});
@@ -81,6 +94,7 @@ export {
   notifyCardGlow,
   notifyRaiseWindow,
   notifyWindowGlow,
+  glassStyle,
   windowVisible,
   noticeGlow,
   glowingCards,
@@ -103,6 +117,14 @@ export function setNotifyWindowGlow(v: boolean) {
   setNotifyWindowGlowSignal(v);
   writeBoolPref(NOTIFY_WINDOW_GLOW_KEY, v);
   if (!v) setNoticeGlow(false);
+}
+export function setGlassStyle(v: GlassStyle) {
+  setGlassStyleSignal(v);
+  try {
+    window.localStorage.setItem(GLASS_STYLE_KEY, v);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const glowFadeTimers = new Map<string, number>();

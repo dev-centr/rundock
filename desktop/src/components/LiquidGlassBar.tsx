@@ -1,40 +1,60 @@
 import { createEffect, onCleanup, onMount } from "solid-js";
 import { LiquidGlass, type GlassConfig } from "@ybouane/liquidglass";
 import { theme, themeVersion, type ThemeMode } from "~/lib/theme";
+import { glassStyle, type GlassStyle } from "~/store";
 
-function glassConfig(mode: ThemeMode): Partial<GlassConfig> {
-  if (mode === "dark") {
+function glassConfig(style: GlassStyle, mode: ThemeMode): Partial<GlassConfig> {
+  if (style === "glass") {
     return {
-      blurAmount: 0.38,
-      refraction: 0.42,
+      blurAmount: 0.04,
+      refraction: 0.68,
+      chromAberration: 0.05,
+      edgeHighlight: 0.24,
+      specular: 0.22,
+      fresnel: 0.85,
+      cornerRadius: 0,
+      zRadius: 18,
+      opacity: 0.72,
+      saturation: 0.14,
+      tintStrength: 0.12,
+      brightness: mode === "dark" ? -0.04 : 0.04,
+      shadowOpacity: 0,
+      shadowSpread: 0,
+      shadowOffsetY: 0,
+    };
+  }
+  if (style === "dark") {
+    return {
+      blurAmount: 0.34,
+      refraction: 0.45,
       chromAberration: 0.03,
       edgeHighlight: 0.14,
-      specular: 0.1,
-      fresnel: 0.65,
+      specular: 0.12,
+      fresnel: 0.68,
       cornerRadius: 0,
       zRadius: 16,
-      opacity: 0.76,
-      saturation: 0.08,
-      tintStrength: 0.05,
-      brightness: -0.32,
+      opacity: 0.86,
+      saturation: 0.06,
+      tintStrength: 0.04,
+      brightness: -0.34,
       shadowOpacity: 0,
       shadowSpread: 0,
       shadowOffsetY: 0,
     };
   }
   return {
-    blurAmount: 0.35,
-    refraction: 0.38,
-    chromAberration: 0.025,
+    blurAmount: 0.42,
+    refraction: 0.36,
+    chromAberration: 0.02,
     edgeHighlight: 0.16,
-    specular: 0.12,
+    specular: 0.1,
     fresnel: 0.55,
     cornerRadius: 0,
     zRadius: 16,
-    opacity: 0.72,
-    saturation: 0.1,
+    opacity: 0.78,
+    saturation: 0.08,
     tintStrength: 0.08,
-    brightness: 0.12,
+    brightness: mode === "dark" ? 0.06 : 0.14,
     shadowOpacity: 0,
     shadowSpread: 0,
     shadowOffsetY: 0,
@@ -63,7 +83,7 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
   let disposed = false;
   let resizeRaf = 0;
 
-  const paintBackdrop = (mode: ThemeMode) => {
+  const paintBackdrop = (style: GlassStyle, mode: ThemeMode) => {
     if (!hostEl || !bgCanvas) return;
     const rect = hostEl.getBoundingClientRect();
     const cssW = Math.max(1, Math.round(rect.width || window.innerWidth || 1200));
@@ -80,11 +100,12 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
     if (!ctx) return;
 
     const styles = getComputedStyle(document.documentElement);
-    const s0 = readHslTriplet(styles, "--surface-0", mode === "dark" ? "25 12% 8%" : "40 33% 95%");
-    const s1 = readHslTriplet(styles, "--surface-1", mode === "dark" ? "26 11% 11.5%" : "40 40% 98.5%");
-    const s2 = readHslTriplet(styles, "--surface-2", mode === "dark" ? "26 10% 16%" : "38 24% 91%");
-    const copper = readHslTriplet(styles, "--copper", mode === "dark" ? "22 72% 60%" : "18 62% 38%");
-    const paused = readHslTriplet(styles, "--status-paused", mode === "dark" ? "210 52% 74%" : "212 40% 36%");
+    const effectiveDark = style === "dark" || mode === "dark";
+    const s0 = style === "dark" ? "25, 14%, 10%" : readHslTriplet(styles, "--surface-0", mode === "dark" ? "25 12% 8%" : "40 33% 95%");
+    const s1 = style === "dark" ? "26, 12%, 14%" : readHslTriplet(styles, "--surface-1", mode === "dark" ? "26 11% 11.5%" : "40 40% 98.5%");
+    const s2 = style === "dark" ? "26, 10%, 19%" : readHslTriplet(styles, "--surface-2", mode === "dark" ? "26 10% 16%" : "38 24% 91%");
+    const copper = readHslTriplet(styles, "--copper", effectiveDark ? "22 72% 60%" : "18 62% 38%");
+    const paused = readHslTriplet(styles, "--status-paused", effectiveDark ? "210 52% 74%" : "212 40% 36%");
 
     const winH = Math.max(cssH, window.innerHeight || 800);
     const offsetY = props.edge === "bottom" ? winH - cssH : 0;
@@ -93,20 +114,22 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    // Base fill matching the shell ground.
-    ctx.fillStyle = `hsla(${s0}, ${mode === "dark" ? 0.56 : 0.6})`;
+    // Base fill tuned per glass preset.
+    const baseAlpha =
+      style === "dark" ? 0.72 : style === "glass" ? (mode === "dark" ? 0.32 : 0.34) : mode === "dark" ? 0.56 : 0.64;
+    ctx.fillStyle = `hsla(${s0}, ${baseAlpha})`;
     ctx.fillRect(0, 0, cssW, cssH);
 
     // Matching top-left radial gradient slice projected into window coordinates.
     const tlRadius = Math.max(cssW * 0.72, winH * 0.62);
     const tl = ctx.createRadialGradient(0, -offsetY, 0, 0, -offsetY, tlRadius);
-    if (mode === "dark") {
-      tl.addColorStop(0, `hsla(${copper}, 0.22)`);
-      tl.addColorStop(0.38, `hsla(${s2}, 0.42)`);
+    if (effectiveDark) {
+      tl.addColorStop(0, `hsla(${copper}, ${style === "glass" ? 0.28 : style === "dark" ? 0.2 : 0.22})`);
+      tl.addColorStop(0.38, `hsla(${s2}, ${style === "glass" ? 0.3 : 0.42})`);
       tl.addColorStop(0.7, `hsla(${s0}, 0)`);
     } else {
-      tl.addColorStop(0, `hsla(${copper}, 0.14)`);
-      tl.addColorStop(0.38, `hsla(${s1}, 0.58)`);
+      tl.addColorStop(0, `hsla(${copper}, ${style === "glass" ? 0.18 : 0.14})`);
+      tl.addColorStop(0.38, `hsla(${s1}, ${style === "glass" ? 0.36 : 0.58})`);
       tl.addColorStop(0.7, `hsla(${s0}, 0)`);
     }
     ctx.fillStyle = tl;
@@ -115,11 +138,11 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
     // Matching bottom-right atmospheric depth slice.
     const brRadius = Math.max(cssW * 0.68, winH * 0.58);
     const br = ctx.createRadialGradient(cssW, winH - offsetY, 0, cssW, winH - offsetY, brRadius);
-    if (mode === "dark") {
-      br.addColorStop(0, `hsla(${paused}, 0.14)`);
+    if (effectiveDark) {
+      br.addColorStop(0, `hsla(${paused}, ${style === "glass" ? 0.18 : 0.14})`);
       br.addColorStop(0.72, `hsla(${s0}, 0)`);
     } else {
-      br.addColorStop(0, `hsla(${s2}, 0.58)`);
+      br.addColorStop(0, `hsla(${s2}, ${style === "glass" ? 0.36 : 0.58})`);
       br.addColorStop(0.72, `hsla(${s0}, 0)`);
     }
     ctx.fillStyle = br;
@@ -127,11 +150,23 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
 
     // Subtle soft horizontal sheen ribbon so bevel refraction and Fresnel remain visible.
     const ribbon = ctx.createLinearGradient(0, 0, cssW, cssH);
-    if (mode === "dark") {
-      ribbon.addColorStop(0, "rgba(255, 255, 255, 0.06)");
+    if (style === "glass") {
+      if (effectiveDark) {
+        ribbon.addColorStop(0, "rgba(255, 255, 255, 0.12)");
+        ribbon.addColorStop(0.35, "rgba(255, 255, 255, 0.03)");
+        ribbon.addColorStop(0.65, `hsla(${copper}, 0.09)`);
+        ribbon.addColorStop(1, "rgba(255, 255, 255, 0.08)");
+      } else {
+        ribbon.addColorStop(0, "rgba(255, 255, 255, 0.54)");
+        ribbon.addColorStop(0.4, "rgba(255, 255, 255, 0.16)");
+        ribbon.addColorStop(0.72, `hsla(${copper}, 0.07)`);
+        ribbon.addColorStop(1, "rgba(255, 255, 255, 0.38)");
+      }
+    } else if (effectiveDark) {
+      ribbon.addColorStop(0, "rgba(255, 255, 255, 0.05)");
       ribbon.addColorStop(0.35, "rgba(255, 255, 255, 0.015)");
-      ribbon.addColorStop(0.65, `hsla(${copper}, 0.06)`);
-      ribbon.addColorStop(1, "rgba(255, 255, 255, 0.04)");
+      ribbon.addColorStop(0.65, `hsla(${copper}, 0.05)`);
+      ribbon.addColorStop(1, "rgba(255, 255, 255, 0.035)");
     } else {
       ribbon.addColorStop(0, "rgba(255, 255, 255, 0.42)");
       ribbon.addColorStop(0.4, "rgba(255, 255, 255, 0.12)");
@@ -144,10 +179,10 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
     ctx.restore();
   };
 
-  const syncVisuals = (mode: ThemeMode) => {
-    paintBackdrop(mode);
+  const syncVisuals = (style: GlassStyle, mode: ThemeMode) => {
+    paintBackdrop(style, mode);
     if (glassEl) {
-      glassEl.dataset.config = JSON.stringify(glassConfig(mode));
+      glassEl.dataset.config = JSON.stringify(glassConfig(style, mode));
     }
     if (instance && bgCanvas) {
       instance.markChanged(bgCanvas);
@@ -156,13 +191,13 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
 
   onMount(() => {
     if (!hostEl || !bgCanvas || !glassEl) return;
-    syncVisuals(theme());
+    syncVisuals(glassStyle(), theme());
 
     const ro = new ResizeObserver(() => {
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       resizeRaf = window.requestAnimationFrame(() => {
         resizeRaf = 0;
-        syncVisuals(theme());
+        syncVisuals(glassStyle(), theme());
       });
     });
     ro.observe(hostEl);
@@ -194,9 +229,10 @@ export default function LiquidGlassBar(props: { edge: "top" | "bottom" }) {
 
   createEffect(() => {
     themeVersion();
+    const style = glassStyle();
     const mode = theme();
     if (hostEl && bgCanvas && glassEl) {
-      syncVisuals(mode);
+      syncVisuals(style, mode);
     }
   });
 

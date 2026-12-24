@@ -49,6 +49,7 @@ import { cn } from "~/lib/utils";
 import KeyComboView from "./KeyCombo";
 import { beginRecording, cancelRecording, recording, resetShortcuts, shortcutDefs, shortcutNotice, shortcuts } from "../lib/shortcuts";
 import { StatusBadge } from "./Badges";
+import GlassStyleControl from "./GlassStyleControl";
 import { RundockMark } from "./Icons";
 
 function MetaRow(props: { label: string; value?: string | number | null; mono?: boolean; children?: any }) {
@@ -508,6 +509,8 @@ export default function EngineStatusPage(props: {
               Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. By default, new or detected services show a clickable toast and pulse-glow the card without stealing focus. All notices pause while another app is fullscreen.
             </p>
             <div class="flex flex-col gap-2.5">
+              <GlassStyleControl />
+              <Separator class="my-1" />
               <Checkbox
                 checked={autostart()}
                 onChange={(v) => void toggleAutostart(v)}

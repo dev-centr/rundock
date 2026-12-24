@@ -394,18 +394,56 @@ header[data-tauri-drag-region] {
     radial-gradient(ellipse 65% 55% at 100% 100%, hsl(var(--status-paused) / 0.09) 0%, transparent 72%);
 }
 
-/* Frosted (light) / dark liquid-glass frame baseline for top & bottom bars. */
-.rundock-glass-bar {
-  background: hsl(var(--surface-1) / 0.56);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
+/* Frame glass style presets for top & bottom bars: frost (default), glass, dark. */
+.rundock-glass-bar,
+.rundock-glass-bar[data-glass-style="frost"] {
+  background: hsl(var(--surface-1) / 0.62);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   border-color: hsl(var(--foreground) / 0.09);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.55) inset;
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.6) inset;
 }
-:root.dark .rundock-glass-bar {
-  background: hsl(var(--surface-0) / 0.52);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-color: hsl(0 0% 100% / 0.09);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.06) inset;
+:root.dark .rundock-glass-bar,
+:root.dark .rundock-glass-bar[data-glass-style="frost"] {
+  background: hsl(var(--surface-2) / 0.52);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border-color: hsl(0 0% 100% / 0.11);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.09) inset;
+}
+
+.rundock-glass-bar[data-glass-style="glass"] {
+  background: hsl(var(--surface-1) / 0.28);
+  backdrop-filter: blur(5px) saturate(165%);
+  -webkit-backdrop-filter: blur(5px) saturate(165%);
+  border-color: hsl(var(--foreground) / 0.12);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.7) inset;
+}
+:root.dark .rundock-glass-bar[data-glass-style="glass"] {
+  background: hsl(var(--surface-0) / 0.26);
+  backdrop-filter: blur(5px) saturate(165%);
+  -webkit-backdrop-filter: blur(5px) saturate(165%);
+  border-color: hsl(0 0% 100% / 0.14);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.14) inset;
+}
+
+.rundock-glass-bar[data-glass-style="dark"] {
+  background: hsl(25 14% 10% / 0.74);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border-color: hsl(0 0% 100% / 0.10);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.07) inset;
+  --foreground: 38 25% 92%;
+  --text-primary: 38 25% 92%;
+  --muted-foreground: 34 12% 72%;
+  --text-muted: 34 12% 72%;
+  --surface-0: 25 12% 10%;
+  --surface-1: 26 11% 14%;
+  --surface-2: 26 10% 19%;
+  --surface-3: 27 9% 24%;
+  --border-subtle: 27 9% 26%;
+  --border-strong: 28 8% 48%;
+  --border: var(--border-subtle);
+  --input: var(--border-strong);
+  color: hsl(var(--foreground));
 }
