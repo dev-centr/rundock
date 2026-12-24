@@ -1,6 +1,13 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.18 (2026-12-24)
+
+=== Frame glass style setting (`Glass`, `Frost`, `Dark`)
+
+* Added a persisted 3-option segmented control (`Frame glass`: `Glass` | `Frost` | `Dark`, defaulting to `Frost`) in both **Settings** (`Desktop widget`) and **Themes** (`GlassStyleControl.tsx`).
+* Tuned distinct CSS backdrop-blur and `@ybouane/liquidglass` WebGL shader presets for each style (`glass`: clear optical refraction with low blur; `frost`: diffused frosted glass; `dark`: smoky dark glass with light ink tokens across both light and dark themes).
+
 == 0.1.17 (2026-12-24)
 
 === Liquid-glass frame, startup flash fix, centered top bar, and instant theme switches
