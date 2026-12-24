@@ -35,6 +35,8 @@ interface ProcHandle
 	int exitCode();
 	/// Stop the whole tree.
 	void stop();
+	/// Force-kill the whole tree immediately without waiting for a graceful exit.
+	void kill();
 	/// Suspend the whole tree and trim its working set. False when unsupported.
 	bool suspend();
 	/// Resume after `suspend`.
@@ -529,6 +531,33 @@ version (Windows)
 			alive();
 		}
 
+		void kill()
+		{
+			if (hJob !is null)
+				TerminateJobObject(hJob, 1);
+			foreach (id; collectProcessTreePids(pid_))
+			{
+				if (id == pid_)
+					continue;
+				auto ch = OpenProcess(PROCESS_TERMINATE_, FALSE, id);
+				if (ch !is null)
+				{
+					TerminateProcess(ch, 1);
+					CloseHandle(ch);
+				}
+			}
+			if (hProc !is null)
+				TerminateProcess(hProc, 1);
+			auto root = OpenProcess(PROCESS_TERMINATE_, FALSE, pid_);
+			if (root !is null)
+			{
+				TerminateProcess(root, 1);
+				CloseHandle(root);
+			}
+			WaitForSingleObject(hProc, 1000);
+			alive();
+		}
+
 		private uint[] jobPids()
 		{
 			enum maxIds = 1024;
@@ -659,6 +688,13 @@ else version (Posix)
 			kill(pid_, SIGKILL_);
 			done = true;
 		}
+		void kill()
+		{
+			if (done) return;
+			.kill(-pid_, SIGKILL_);
+			.kill(pid_, SIGKILL_);
+			done = true;
+		}
 		bool suspend() { return kill(-pid_, SIGSTOP_) == 0 || kill(pid_, SIGSTOP_) == 0; }
 		bool resume() { return kill(-pid_, SIGCONT_) == 0 || kill(pid_, SIGCONT_) == 0; }
 	}
@@ -732,6 +768,16 @@ else version (Posix)
 				Thread.sleep(100.msecs);
 			}
 			kill(-pid(), SIGKILL_);
+			code_ = wait(p);
+			done = true;
+		}
+
+		void kill()
+		{
+			if (done)
+				return;
+			.kill(-pid(), SIGKILL_);
+			.kill(pid(), SIGKILL_);
 			code_ = wait(p);
 			done = true;
 		}

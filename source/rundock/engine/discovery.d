@@ -96,6 +96,7 @@ struct PendingDiscovery
 struct ObservedProcess
 {
 	int pid;
+	int parentPid;
 	ulong processCreateTime;
 	long processStartEpochMs;
 	ushort port;
@@ -104,6 +105,10 @@ struct ObservedProcess
 	string cwd;
 	string commandLine;
 	string[] command;
+	string starterExePath;
+	string starterName;
+	string starterHarness;
+	string starterChatId;
 }
 
 enum PathVerdict : ubyte
@@ -622,6 +627,8 @@ version (Windows)
 	import core.sys.windows.winbase : CloseHandle, FILETIME, GetModuleHandleA, GetProcAddress,
 		GetProcessTimes, LoadLibraryA, OpenProcess, ReadProcessMemory;
 	import core.sys.windows.winnt : PROCESS_QUERY_INFORMATION, PROCESS_VM_READ;
+	import core.sys.windows.tlhelp32 : CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
+		PROCESSENTRY32W, TH32CS_SNAPPROCESS;
 	import std.utf : toUTF8;
 
 	private enum : DWORD
@@ -681,12 +688,21 @@ version (Windows)
 		HANDLE ProcessHandle, int ProcessInformationClass, void* ProcessInformation,
 		ULONG ProcessInformationLength, ULONG* ReturnLength) nothrow @nogc;
 	private alias GetTickCount64Fn = extern (Windows) ulong function() nothrow @nogc;
+	private alias EnumWindowsProcFn = extern (Windows) BOOL function(HWND hwnd, LPARAM lParam) nothrow;
+	private alias EnumWindowsFn = extern (Windows) BOOL function(EnumWindowsProcFn lpEnumFunc, LPARAM lParam) nothrow;
+	private alias IsWindowVisibleFn = extern (Windows) BOOL function(HWND hwnd) nothrow @nogc;
+	private alias GetWindowTextWFn = extern (Windows) int function(HWND hwnd, LPWSTR lpString, int nMaxCount) nothrow @nogc;
+	private alias GetWindowThreadProcessIdFn = extern (Windows) DWORD function(HWND hwnd, DWORD* lpdwProcessId) nothrow @nogc;
 
 	private __gshared bool winApisLoaded;
 	private __gshared GetExtendedTcpTableFn fnGetExtendedTcpTable;
 	private __gshared QueryFullProcessImageNameWFn fnQueryFullProcessImageNameW;
 	private __gshared NtQueryInformationProcessFn fnNtQueryInformationProcess;
 	private __gshared GetTickCount64Fn fnGetTickCount64;
+	private __gshared EnumWindowsFn fnEnumWindows;
+	private __gshared IsWindowVisibleFn fnIsWindowVisible;
+	private __gshared GetWindowTextWFn fnGetWindowTextW;
+	private __gshared GetWindowThreadProcessIdFn fnGetWindowThreadProcessId;
 
 	private void loadWinApis()
 	{
@@ -705,6 +721,261 @@ version (Windows)
 		auto nt = GetModuleHandleA("ntdll.dll");
 		if (nt !is null)
 			fnNtQueryInformationProcess = cast(NtQueryInformationProcessFn) GetProcAddress(nt, "NtQueryInformationProcess");
+		auto u32 = LoadLibraryA("user32.dll");
+		if (u32 !is null)
+		{
+			fnEnumWindows = cast(EnumWindowsFn) GetProcAddress(u32, "EnumWindows");
+			fnIsWindowVisible = cast(IsWindowVisibleFn) GetProcAddress(u32, "IsWindowVisible");
+			fnGetWindowTextW = cast(GetWindowTextWFn) GetProcAddress(u32, "GetWindowTextW");
+			fnGetWindowThreadProcessId = cast(GetWindowThreadProcessIdFn) GetProcAddress(u32, "GetWindowThreadProcessId");
+		}
+	}
+
+	private struct ProcEntry
+	{
+		DWORD ppid;
+		string exeName;
+	}
+
+	private ProcEntry[DWORD] snapshotProcessMap()
+	{
+		ProcEntry[DWORD] map;
+		auto snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+		if (snap is null || snap == cast(HANDLE) -1)
+			return map;
+		scope (exit)
+			CloseHandle(snap);
+		PROCESSENTRY32W pe;
+		pe.dwSize = PROCESSENTRY32W.sizeof;
+		if (Process32FirstW(snap, &pe))
+		{
+			do
+			{
+				size_t len = 0;
+				while (len < pe.szExeFile.length && pe.szExeFile[len] != 0)
+					len++;
+				string name;
+				try
+					name = toUTF8(pe.szExeFile[0 .. len]);
+				catch (Exception)
+					name = "";
+				map[pe.th32ProcessID] = ProcEntry(pe.th32ParentProcessID, name);
+			}
+			while (Process32NextW(snap, &pe));
+		}
+		return map;
+	}
+
+	private __gshared string[DWORD]* tlsWindowTitleTarget;
+
+	private extern (Windows) BOOL enumWindowTitleCallback(HWND hwnd, LPARAM lParam) nothrow
+	{
+		try
+		{
+			auto target = cast(string[DWORD]*) lParam;
+			if (target is null || fnIsWindowVisible is null || fnGetWindowTextW is null || fnGetWindowThreadProcessId is null)
+				return TRUE;
+			if (!fnIsWindowVisible(hwnd))
+				return TRUE;
+			wchar[256] buf;
+			auto len = fnGetWindowTextW(hwnd, buf.ptr, cast(int) buf.length);
+			if (len <= 0)
+				return TRUE;
+			DWORD pid = 0;
+			fnGetWindowThreadProcessId(hwnd, &pid);
+			if (pid == 0 || pid in *target)
+				return TRUE;
+			auto title = toUTF8(buf[0 .. len]).strip;
+			if (!title.length || title == "Program Manager")
+				return TRUE;
+			(*target)[pid] = title;
+		}
+		catch (Exception)
+		{
+		}
+		return TRUE;
+	}
+
+	private string[DWORD] snapshotWindowTitles()
+	{
+		string[DWORD] titles;
+		if (fnEnumWindows is null)
+			return titles;
+		fnEnumWindows(&enumWindowTitleCallback, cast(LPARAM) &titles);
+		return titles;
+	}
+
+	private bool isThinWrapperExe(string exeName)
+	{
+		switch (exeName.toLower)
+		{
+		case "cmd.exe", "conhost.exe", "powershell.exe", "pwsh.exe", "sh.exe", "bash.exe",
+				"node.exe", "pnpm.exe", "npm.exe", "npx.exe", "bun.exe",
+				"python.exe", "python3.exe", "uv.exe", "wsl.exe", "openconsole.exe":
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	private string queryExePathLimited(DWORD pid)
+	{
+		if (pid <= 4 || fnQueryFullProcessImageNameW is null)
+			return "";
+		auto h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION_, FALSE, pid);
+		if (h is null)
+			return "";
+		scope (exit)
+			CloseHandle(h);
+		wchar[1024] buf;
+		DWORD len = cast(DWORD) buf.length;
+		if (!fnQueryFullProcessImageNameW(h, 0, buf.ptr, &len) || len == 0)
+			return "";
+		try
+			return normPath(toUTF8(buf[0 .. len]));
+		catch (Exception)
+			return "";
+	}
+
+	private void resolveStarterInfo(DWORD startParentPid, const ProcEntry[DWORD] procMap,
+		const string[DWORD] winTitles, ref ObservedProcess op)
+	{
+		if (startParentPid <= 4)
+			return;
+		DWORD cur = startParentPid;
+		DWORD fallbackPid = 0;
+		string fallbackExe;
+		DWORD chosenPid = 0;
+		string chosenName;
+		bool[DWORD] visited;
+
+		foreach (_; 0 .. 12)
+		{
+			if (cur <= 4 || cur in visited)
+				break;
+			visited[cur] = true;
+			auto entry = cur in procMap;
+			if (entry is null)
+				break;
+			if (fallbackPid == 0)
+			{
+				fallbackPid = cur;
+				fallbackExe = entry.exeName;
+			}
+			auto titlePtr = cur in winTitles;
+			auto thin = isThinWrapperExe(entry.exeName);
+			if (titlePtr !is null && titlePtr.length && !thin)
+			{
+				chosenPid = cur;
+				chosenName = *titlePtr;
+				break;
+			}
+			if (!thin && chosenPid == 0)
+			{
+				chosenPid = cur;
+				chosenName = stripExtension(entry.exeName);
+			}
+			cur = entry.ppid;
+		}
+
+		if (chosenPid == 0)
+		{
+			chosenPid = fallbackPid;
+			chosenName = fallbackExe.length ? stripExtension(fallbackExe) : "";
+		}
+		if (chosenPid > 4)
+		{
+			op.starterExePath = queryExePathLimited(chosenPid);
+			if (chosenName.length)
+				op.starterName = chosenName;
+			else if (op.starterExePath.length)
+				op.starterName = stripExtension(baseName(op.starterExePath));
+		}
+	}
+
+	private void extractHarnessFromEnvBlock(HANDLE hProc, ulong procParams,
+		ref string starterHarness, ref string starterChatId)
+	{
+		static if (size_t.sizeof == 8)
+		{
+			ulong envPtr = 0;
+			size_t rd = 0;
+			// RTL_USER_PROCESS_PARAMETERS.Environment at +0x80 on x64 Windows.
+			if (!ReadProcessMemory(hProc, cast(const(void)*)(procParams + 0x80), &envPtr, 8, &rd)
+					|| rd != 8 || envPtr == 0)
+				return;
+			// EnvironmentSize at +0x3F0 on Win10/11 x64; cap read strictly to 64 KB.
+			ulong envSize = 0;
+			if (!ReadProcessMemory(hProc, cast(const(void)*)(procParams + 0x3F0), &envSize, 8, &rd)
+					|| rd != 8 || envSize == 0)
+				envSize = 32_768;
+			if (envSize > 65_536)
+				envSize = 65_536;
+			auto wlen = cast(size_t)(envSize / 2);
+			auto buf = new wchar[wlen];
+			if (!ReadProcessMemory(hProc, cast(const(void)*) envPtr, buf.ptr, cast(size_t)(wlen * 2), &rd)
+					|| rd < 4)
+				return;
+			auto actual = rd / 2;
+			size_t start = 0;
+			while (start < actual)
+			{
+				size_t end = start;
+				while (end < actual && buf[end] != 0)
+					end++;
+				if (end == start)
+					break;
+				string entry;
+				try
+					entry = toUTF8(buf[start .. end]);
+				catch (Exception)
+				{
+					start = end + 1;
+					continue;
+				}
+				start = end + 1;
+				auto eq = entry.indexOf('=');
+				if (eq <= 0)
+					continue;
+				auto k = entry[0 .. cast(size_t) eq];
+				auto v = entry[cast(size_t) eq + 1 .. $].strip;
+				if (!v.length)
+					continue;
+				switch (k)
+				{
+				case "ANTIGRAVITY_CONVERSATION_ID":
+				case "AGY_CONVERSATION_ID":
+					if (!starterHarness.length) starterHarness = "antigravity";
+					if (!starterChatId.length) starterChatId = v;
+					break;
+				case "CURSOR_CHAT_ID":
+				case "CURSOR_TRACE_ID":
+					if (!starterHarness.length) starterHarness = "cursor";
+					if (!starterChatId.length) starterChatId = v;
+					break;
+				case "CLAUDE_SESSION_ID":
+					if (!starterHarness.length) starterHarness = "claude";
+					if (!starterChatId.length) starterChatId = v;
+					break;
+				case "HARNESS_CHAT_ID":
+					if (!starterChatId.length) starterChatId = v;
+					break;
+				case "HARNESS_NAME":
+					if (!starterHarness.length) starterHarness = v.toLower;
+					break;
+				case "RUNDOCK_AS":
+					auto colon = v.indexOf(':');
+					if (colon > 0 && colon + 1 < cast(ptrdiff_t) v.length)
+					{
+						if (!starterHarness.length) starterHarness = v[0 .. cast(size_t) colon];
+						if (!starterChatId.length) starterChatId = v[cast(size_t) colon + 1 .. $];
+					}
+					break;
+				default:
+					break;
+				}
+			}
+		}
 	}
 
 	private ushort ntohs16(DWORD rawPort) nothrow @nogc
@@ -800,6 +1071,9 @@ version (Windows)
 		scanFamily(AF_INET_, MIB_TCPROW_OWNER_PID.sizeof);
 		scanFamily(AF_INET6_, MIB_TCP6ROW_OWNER_PID.sizeof);
 
+		auto procMap = snapshotProcessMap();
+		auto winTitles = snapshotWindowTitles();
+
 		ObservedProcess[] out_;
 		foreach (pid, port; portByPid)
 		{
@@ -832,8 +1106,13 @@ version (Windows)
 					startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
 			}
 
+			int parentPid;
+			if (auto pe = pid in procMap)
+				parentPid = cast(int) pe.ppid;
 			string cwd;
 			string cmdLine;
+			string starterHarness;
+			string starterChatId;
 			static if (size_t.sizeof == 8)
 			{
 				if (fnNtQueryInformationProcess !is null)
@@ -843,6 +1122,9 @@ version (Windows)
 					if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
 							&& pbi.PebBaseAddress !is null)
 					{
+						auto inherited = cast(int) cast(size_t) pbi.Reserved3;
+						if (inherited > 0)
+							parentPid = inherited;
 						ulong procParams = 0;
 						size_t rd;
 						auto pebAddr = cast(ulong) pbi.PebBaseAddress;
@@ -855,6 +1137,7 @@ version (Windows)
 							if (cwd.length)
 								cwd = normPath(cwd);
 							cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
+							extractHarnessFromEnvBlock(hProc, procParams, starterHarness, starterChatId);
 						}
 					}
 				}
@@ -862,6 +1145,7 @@ version (Windows)
 
 			ObservedProcess op;
 			op.pid = cast(int) pid;
+			op.parentPid = parentPid;
 			op.processCreateTime = rawCreate;
 			op.processStartEpochMs = startEpochMs;
 			op.port = port;
@@ -870,9 +1154,12 @@ version (Windows)
 			op.cwd = cwd;
 			op.commandLine = cmdLine;
 			op.command = cmdLine.length ? splitCommandLine(cmdLine) : [exePath];
+			op.starterHarness = starterHarness;
+			op.starterChatId = starterChatId;
+			resolveStarterInfo(parentPid > 0 ? cast(DWORD) parentPid : 0, procMap, winTitles, op);
 			out_ ~= op;
 		}
-		return out_;
+		return collapseChildListeners(out_);
 	}
 }
 else
@@ -1075,6 +1362,130 @@ string inferServerLabel(const string[] command, string exeName, string cwd = "")
 	return "web";
 }
 
+/// Collapse child listeners (such as `workerd` spawned by `wrangler`) into their
+/// parent listener so one dev server never spawns duplicate observed cards.
+/// When a child owns a primary port (lower than 10000 while parent is ephemeral, or
+/// explicitly mentioned in the parent's command line like `--port 8787`), adopt that
+/// port onto the parent entry.
+ObservedProcess[] collapseChildListeners(const(ObservedProcess)[] list)
+{
+	ObservedProcess[] merged;
+	merged.length = list.length;
+	foreach (i, ref item; list)
+	{
+		ObservedProcess copy;
+		copy.pid = item.pid;
+		copy.parentPid = item.parentPid;
+		copy.processCreateTime = item.processCreateTime;
+		copy.processStartEpochMs = item.processStartEpochMs;
+		copy.port = item.port;
+		copy.exePath = item.exePath;
+		copy.exeName = item.exeName;
+		copy.cwd = item.cwd;
+		copy.commandLine = item.commandLine;
+		copy.command = item.command.dup;
+		copy.starterExePath = item.starterExePath;
+		copy.starterName = item.starterName;
+		copy.starterHarness = item.starterHarness;
+		copy.starterChatId = item.starterChatId;
+		merged[i] = copy;
+	}
+
+	if (merged.length <= 1)
+		return merged;
+	size_t[int] idxByPid;
+	foreach (i, ref op; merged)
+		if (op.pid > 0)
+			idxByPid[op.pid] = i;
+
+	bool[] dropped = new bool[merged.length];
+
+	bool portMentionedInCmd(const string[] cmd, ushort port)
+	{
+		if (!port)
+			return false;
+		auto ps = port.to!string;
+		foreach (arg; cmd)
+		{
+			if (arg == ps || arg.endsWith("=" ~ ps) || arg.endsWith(":" ~ ps))
+				return true;
+		}
+		return false;
+	}
+
+	// Pass 1: collapse by explicit parentPid chain (max 6 hops).
+	foreach (i, ref child; merged)
+	{
+		if (child.parentPid <= 0)
+			continue;
+		int cur = child.parentPid;
+		foreach (_; 0 .. 6)
+		{
+			if (cur <= 0)
+				break;
+			auto pIdxPtr = cur in idxByPid;
+			if (pIdxPtr is null)
+				break;
+			auto pIdx = *pIdxPtr;
+			if (pIdx == i)
+				break;
+			// Only collapse within the same cwd (or if child has empty cwd).
+			auto childCwd = canonicalForMatch(child.cwd);
+			auto parentCwd = canonicalForMatch(merged[pIdx].cwd);
+			if (childCwd.length && parentCwd.length && childCwd != parentCwd)
+				break;
+
+			auto parentPort = merged[pIdx].port;
+			auto childPort = child.port;
+			if (childPort > 0 && (parentPort == 0
+					|| (childPort < 10_000 && parentPort >= 10_000)
+					|| portMentionedInCmd(merged[pIdx].command, childPort)))
+			{
+				merged[pIdx].port = childPort;
+			}
+			dropped[i] = true;
+			break;
+		}
+	}
+
+	// Pass 2: handle wrangler -> workerd pairs in the same cwd even when parentPid is missing.
+	foreach (i, ref child; merged)
+	{
+		if (dropped[i])
+			continue;
+		auto cLabel = inferServerLabel(child.command, child.exeName, child.cwd);
+		if (cLabel != "workerd")
+			continue;
+		auto childCwd = canonicalForMatch(child.cwd);
+		if (!childCwd.length)
+			continue;
+		foreach (j, ref parent; merged)
+		{
+			if (j == i || dropped[j])
+				continue;
+			if (canonicalForMatch(parent.cwd) != childCwd)
+				continue;
+			auto pLabel = inferServerLabel(parent.command, parent.exeName, parent.cwd);
+			if (pLabel != "wrangler")
+				continue;
+			if (child.port > 0 && (parent.port == 0
+					|| (child.port < 10_000 && parent.port >= 10_000)
+					|| portMentionedInCmd(parent.command, child.port)))
+			{
+				parent.port = child.port;
+			}
+			dropped[i] = true;
+			break;
+		}
+	}
+
+	ObservedProcess[] result;
+	foreach (i, op; merged)
+		if (!dropped[i])
+			result ~= op;
+	return result;
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
@@ -1147,4 +1558,43 @@ unittest // command lines name the framework, not the runtime or the port
 	assert(!frameworksCompatible("http.server", "vite"));
 	assert(frameworksCompatible("pnpm", "http.server", "solidstart", "solidstart"));
 	assert(!frameworksCompatible("pnpm", "http.server", "solidstart", ""));
+}
+
+unittest // child listener collapsing merges workerd into parent wrangler and adopts primary port
+{
+	ObservedProcess wrangler;
+	wrangler.pid = 105624;
+	wrangler.parentPid = 90000;
+	wrangler.port = 51316;
+	wrangler.exeName = "node.exe";
+	wrangler.cwd = `Z:\code\github.com\dev-centr\.worktrees\packagehub-agent`;
+	wrangler.command = ["node.exe", `node_modules\wrangler\wrangler-dist\cli.js`, "dev", "--port", "8787", "--ip", "127.0.0.1"];
+
+	ObservedProcess workerd;
+	workerd.pid = 522492;
+	workerd.parentPid = 105624;
+	workerd.port = 8787;
+	workerd.exeName = "workerd.exe";
+	workerd.cwd = wrangler.cwd;
+	workerd.command = ["workerd.exe", "--socket-addr=entry=127.0.0.1:8787", "--external-addr=loopback=127.0.0.1:51316"];
+
+	ObservedProcess mockNode;
+	mockNode.pid = 264820;
+	mockNode.parentPid = 90000;
+	mockNode.port = 8788;
+	mockNode.exeName = "node.exe";
+	mockNode.cwd = wrangler.cwd;
+	mockNode.command = ["node.exe", "scripts/mock-github.mjs"];
+
+	auto collapsed = collapseChildListeners([wrangler, workerd, mockNode]);
+	assert(collapsed.length == 2, "workerd must collapse into wrangler while sibling mock stays separate");
+	assert(collapsed[0].pid == 105624);
+	assert(collapsed[0].port == 8787, "merged wrangler card should adopt primary port 8787");
+	assert(collapsed[1].pid == 264820);
+
+	// Also works when parentPid is missing for wrangler/workerd pair in the same cwd.
+	workerd.parentPid = 0;
+	auto collapsed2 = collapseChildListeners([wrangler, workerd]);
+	assert(collapsed2.length == 1);
+	assert(collapsed2[0].port == 8787);
 }

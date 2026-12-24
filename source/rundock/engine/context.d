@@ -11,7 +11,7 @@ module rundock.engine.context;
 import std.algorithm.searching : any, canFind, startsWith, endsWith;
 import std.algorithm.sorting : sort;
 import std.array : array, join, replace, split;
-import std.file : dirEntries, exists, getSize, isDir, isFile, readText, SpanMode;
+import std.file : dirEntries, exists, getAttributes, getSize, isDir, isFile, readText, SpanMode;
 import std.json;
 import std.path : absolutePath, baseName, buildNormalizedPath, buildPath, dirName, extension,
 	globMatch, isAbsolute, relativePath, stripExtension;
@@ -1310,6 +1310,232 @@ private void disambiguateLabels(ref ContextItem[] items, string anchorDir)
 // Public entry point
 // ---------------------------------------------------------------------------
 
+private bool isReparsePointPath(string p)
+{
+	version (Windows)
+	{
+		try
+		{
+			enum uint FILE_ATTRIBUTE_REPARSE_POINT_ = 0x0400;
+			return (getAttributes(p) & FILE_ATTRIBUTE_REPARSE_POINT_) != 0;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		import std.file : isSymlink;
+
+		try
+			return isSymlink(p);
+		catch (Exception)
+			return false;
+	}
+}
+
+private bool isRootDirPath(string dir)
+{
+	auto s = dir.strip.replace("\\", "/");
+	if (!s.length)
+		return false;
+	while (s.length > 1 && s[$ - 1] == '/' && !(s.length == 3 && s[1] == ':'))
+		s = s[0 .. $ - 1];
+	if (s == "/")
+		return true;
+	return s.length == 3 && s[1] == ':' && s[2] == '/';
+}
+
+private bool hasRootProjectManifest(string dir)
+{
+	static immutable string[] manifests = [
+		"package.json", "pnpm-workspace.yaml", "Cargo.toml", "dub.sdl", "dub.json",
+		"pyproject.toml", "go.mod", "pubspec.yaml", ".devcentr.sdl", ".devcentr.kdl",
+		"antora-playbook.yml", "docker-compose.yml", "compose.yaml"
+	];
+	foreach (m; manifests)
+	{
+		auto p = buildPath(dir, m);
+		if (exists(p))
+			return true;
+	}
+	return false;
+}
+
+/// True when `dir` looks like a drive root, org folder, or multi-repo workspace container
+/// rather than a single project/worktree checkout. Avoids unbounded recursive scans across
+/// dozens of sibling repositories (e.g. `Z:\code\github.com\dev-centr`).
+bool isMultiRepoContainerDir(string dir)
+{
+	if (!dir.length || !exists(dir) || !isDir(dir))
+		return false;
+	// A checkout with `.git` at its root is a single repository or worktree.
+	if (exists(buildPath(dir, ".git")))
+		return false;
+	if (isRootDirPath(dir))
+		return true;
+
+	size_t gitChildren;
+	size_t totalChildDirs;
+	try
+	{
+		foreach (e; dirEntries(dir, SpanMode.shallow))
+		{
+			if (!e.isDir || isReparsePointPath(e.name))
+				continue;
+			auto bn = baseName(e.name).toLower;
+			if (bn == ".git" || bn == "node_modules" || bn == ".dub" || bn == "target"
+					|| bn == "build" || bn == "dist" || bn == ".venv" || bn == "venv")
+				continue;
+			totalChildDirs++;
+			if (exists(buildPath(e.name, ".git")))
+			{
+				gitChildren++;
+				if (gitChildren >= 2)
+					return true;
+			}
+		}
+	}
+	catch (Exception)
+	{
+		return false;
+	}
+	if (totalChildDirs >= 30 && !hasRootProjectManifest(dir))
+		return true;
+	return false;
+}
+
+private bool isHeavyScanDirName(string name)
+{
+	switch (name.toLower)
+	{
+	case ".git", "node_modules", ".worktrees", ".forks", ".clones", ".dub", "target",
+			"build", "dist", ".venv", "venv", ".tox", "__pycache__", ".next", ".nuxt",
+			".wrangler", ".pnpm", ".cargo", "coverage", "vendor", ".idea", ".vs", "out":
+		return true;
+	default:
+		return false;
+	}
+}
+
+/// Bounded pre-flight check before invoking `ProjectRecognizer.recognize(dir, false)`,
+/// which recursively walks all subdirectories without skipping reparse points or `.worktrees`.
+bool isSafeForDeepStackScan(string dir, size_t maxEntries = 2500, int maxDepth = 2)
+{
+	if (!dir.length || !exists(dir) || !isDir(dir))
+		return false;
+	if (isMultiRepoContainerDir(dir))
+		return false;
+
+	size_t seen;
+	bool exceeded;
+
+	void walk(string cur, int depth)
+	{
+		if (exceeded)
+			return;
+		try
+		{
+			foreach (e; dirEntries(cur, SpanMode.shallow))
+			{
+				if (++seen > maxEntries)
+				{
+					exceeded = true;
+					return;
+				}
+				if (isReparsePointPath(e.name))
+				{
+					// Reparse points/junctions inside a repo can create cycles or jump to huge trees.
+					if (e.isDir)
+					{
+						exceeded = true;
+						return;
+					}
+					continue;
+				}
+				if (e.isDir)
+				{
+					auto bn = baseName(e.name);
+					if (isHeavyScanDirName(bn))
+						continue;
+					if (depth < maxDepth)
+						walk(e.name, depth + 1);
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	walk(dir, 0);
+	return !exceeded;
+}
+
+/// Fast root-only fallback when a single repo is too large or has junctions for deep scanning.
+private string[] detectStacksShallow(const RecognitionRule[] rules, string dir)
+{
+	string[] out_;
+	if (!rules.length || !dir.length || !exists(dir) || !isDir(dir))
+		return out_;
+	string[] shallowNames;
+	try
+	{
+		foreach (e; dirEntries(dir, SpanMode.shallow))
+			shallowNames ~= baseName(e.name).toLower;
+	}
+	catch (Exception)
+	{
+		return out_;
+	}
+
+	bool matchesAny(string pat)
+	{
+		auto pl = pat.replace("\\", "/").toLower;
+		if (pl.canFind("/"))
+			return exists(buildPath(dir, pat));
+		foreach (n; shallowNames)
+			if (globMatch(n, pl))
+				return true;
+		return false;
+	}
+
+	foreach (r; rules)
+	{
+		if (r.manifests.length || r.keywords.length)
+			continue;
+		if (r.allOfFiles.length)
+		{
+			bool allOk = true;
+			foreach (f; r.allOfFiles)
+				if (!matchesAny(f))
+				{
+					allOk = false;
+					break;
+				}
+			if (!allOk)
+				continue;
+		}
+		if (r.anyOfFiles.length)
+		{
+			bool anyOk;
+			foreach (f; r.anyOfFiles)
+				if (matchesAny(f))
+				{
+					anyOk = true;
+					break;
+				}
+			if (!anyOk)
+				continue;
+		}
+		if (!r.allOfFiles.length && !r.anyOfFiles.length)
+			continue;
+		appendUnique(out_, r.name);
+	}
+	return out_;
+}
+
 /// Discover stacks, environment links (Level 2), and schema-matched settings
 /// files (Level 3) for `card`, using `project-map`, `uniconfig-core`, and
 /// declarative SDLang run-context profiles.
@@ -1327,7 +1553,13 @@ CardContext discoverCardContext(const Card c, string stateDir = "")
 	auto searchDirs = buildSearchDirs(routing);
 	auto anchorDir = routing.targetDir.length ? routing.targetDir : routing.launchDir;
 
-	// 1. Detect project stacks via FreeCLI/project-map.
+	// Never deeply scan an org folder, drive root, or multi-repo container (e.g. `dev-centr`).
+	if (anchorDir.length && isMultiRepoContainerDir(anchorDir))
+	{
+		return ctx;
+	}
+
+	// 1. Detect project stacks via FreeCLI/project-map (guarded against huge/reparse trees).
 	auto stackRules = loadStackRules(stateDir);
 	string[string] parentOf;
 	foreach (sr; stackRules)
@@ -1336,15 +1568,23 @@ CardContext discoverCardContext(const Card c, string stateDir = "")
 
 	if (stackRules.length && anchorDir.length && exists(anchorDir) && isDir(anchorDir))
 	{
-		try
+		if (isSafeForDeepStackScan(anchorDir))
 		{
-			auto rec = new ProjectRecognizer(stackRules);
-			auto scan = rec.recognize(anchorDir, false);
-			foreach (m; scan.techStacks)
-				appendUnique(ctx.detectedStacks, m.name);
+			try
+			{
+				auto rec = new ProjectRecognizer(stackRules);
+				auto scan = rec.recognize(anchorDir, false);
+				foreach (m; scan.techStacks)
+					appendUnique(ctx.detectedStacks, m.name);
+			}
+			catch (Exception)
+			{
+			}
 		}
-		catch (Exception)
+		else
 		{
+			foreach (st; detectStacksShallow(stackRules, anchorDir))
+				appendUnique(ctx.detectedStacks, st);
 		}
 	}
 	// Also inspect launchDir / worktreeDir for repo-level stacks (e.g. pnpm workspace, Docker, Tauri)
@@ -1353,20 +1593,32 @@ CardContext discoverCardContext(const Card c, string stateDir = "")
 	{
 		if (sd.path.toLower == anchorDir.toLower || !stackRules.length)
 			continue;
-		try
+		if (isMultiRepoContainerDir(sd.path))
+			continue;
+		if (isSafeForDeepStackScan(sd.path))
 		{
-			auto rec = new ProjectRecognizer(stackRules);
-			auto scan = rec.recognize(sd.path, false);
-			foreach (m; scan.techStacks)
+			try
 			{
-				// Only bring in repo-level context stacks if the command activates them or they are workspace/container stacks.
-				if (canFindCaseInsensitive(routing.activatedStacks, m.name)
-						|| m.name == "pnpm workspace" || m.name == "Docker")
-					appendUnique(ctx.detectedStacks, m.name);
+				auto rec = new ProjectRecognizer(stackRules);
+				auto scan = rec.recognize(sd.path, false);
+				foreach (m; scan.techStacks)
+				{
+					// Only bring in repo-level context stacks if the command activates them or they are workspace/container stacks.
+					if (canFindCaseInsensitive(routing.activatedStacks, m.name)
+							|| m.name == "pnpm workspace" || m.name == "Docker")
+						appendUnique(ctx.detectedStacks, m.name);
+				}
+			}
+			catch (Exception)
+			{
 			}
 		}
-		catch (Exception)
+		else
 		{
+			foreach (st; detectStacksShallow(stackRules, sd.path))
+				if (canFindCaseInsensitive(routing.activatedStacks, st)
+						|| st == "pnpm workspace" || st == "Docker")
+					appendUnique(ctx.detectedStacks, st);
 		}
 	}
 
@@ -1876,4 +2128,39 @@ unittest // Node running node_modules/.bin/../vite/bin/vite.js unwraps Vite with
 	assert(ctx.activeCommands.canFind("vite"), "should unwrap vite from node_modules/vite/bin/vite.js");
 	assert(ctx.activeStacks.canFind("Vite"));
 	assert(ctx.settings.any!(s => s.profileId == "vite-config" && s.activeForRun));
+}
+
+unittest // multi-repo org container skips deep scanning completely
+{
+	import std.file : mkdirRecurse, rmdirRecurse, tempDir, write;
+	import std.process : thisProcessID;
+	import std.conv : to;
+
+	auto orgRoot = buildPath(tempDir(), "rundock-ctx-org-" ~ thisProcessID.to!string);
+	if (exists(orgRoot))
+		rmdirRecurse(orgRoot);
+	scope (exit)
+		if (exists(orgRoot))
+			rmdirRecurse(orgRoot);
+
+	auto repoA = buildPath(orgRoot, "repo-a");
+	auto repoB = buildPath(orgRoot, "repo-b");
+	mkdirRecurse(buildPath(repoA, ".git"));
+	mkdirRecurse(buildPath(repoB, ".git"));
+	write(buildPath(repoA, "package.json"), `{"devDependencies":{"vite":"^6.0.0"}}`);
+	write(buildPath(repoB, "dub.sdl"), "name \"b\"\n");
+
+	assert(isMultiRepoContainerDir(orgRoot));
+	assert(!isMultiRepoContainerDir(repoA));
+	assert(!isSafeForDeepStackScan(orgRoot));
+
+	auto c = new Card;
+	c.kind = Kind.server;
+	c.cwd = orgRoot;
+	c.command = ["browse.exe", "serve"];
+
+	auto ctx = discoverCardContext(c);
+	assert(ctx.detectedStacks.length == 0);
+	assert(ctx.settings.length == 0);
+	assert(ctx.environment.length == 0);
 }

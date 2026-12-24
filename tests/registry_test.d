@@ -65,6 +65,12 @@ final class FakeProc : ProcHandle
 		code = 1;
 	}
 
+	void kill()
+	{
+		running = false;
+		code = 9;
+	}
+
 	bool suspend()
 	{
 		suspended = true;

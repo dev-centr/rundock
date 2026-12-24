@@ -149,7 +149,7 @@ int runEngine()
 		{
 			reg.tick();
 			++ticks;
-			if (ticks % 10 == 0)
+			if (ticks % 60 == 0)
 				reg.refreshStale();
 			// Idle scans are every 3 s. While a detection dialog is open, scan every 1 s
 			// so the prompt closes soon after that process stops listening.

@@ -78,8 +78,13 @@ struct Initiator
 	string harness;
 	string chatId;
 	string terminal;
-	string via; /// cli | http | rpc
+	string via; /// cli | http | rpc | discovery
 	long at;
+	int parentPid;
+	string starterExePath;
+	string starterName;
+	string starterHarness;
+	string starterChatId;
 }
 
 /// Push-waiting hand-off state (D7).
@@ -377,6 +382,16 @@ JSONValue toJson(const Initiator i)
 	o["terminal"] = i.terminal;
 	o["via"] = i.via;
 	o["at"] = iso(i.at);
+	if (i.parentPid > 0)
+		o["parentPid"] = i.parentPid;
+	if (i.starterExePath.length)
+		o["starterExePath"] = i.starterExePath;
+	if (i.starterName.length)
+		o["starterName"] = i.starterName;
+	if (i.starterHarness.length)
+		o["starterHarness"] = i.starterHarness;
+	if (i.starterChatId.length)
+		o["starterChatId"] = i.starterChatId;
 	return o;
 }
 
@@ -388,6 +403,11 @@ Initiator initiatorFromJson(const JSONValue j)
 	i.terminal = getStr(j, "terminal");
 	i.via = getStr(j, "via");
 	i.at = parseIso(getStr(j, "at"));
+	i.parentPid = cast(int) getLong(j, "parentPid");
+	i.starterExePath = getStr(j, "starterExePath");
+	i.starterName = getStr(j, "starterName");
+	i.starterHarness = getStr(j, "starterHarness");
+	i.starterChatId = getStr(j, "starterChatId");
 	return i;
 }
 
@@ -638,4 +658,20 @@ unittest
 	assert(cardKey("p", "", "", "n") == "p/_/_/n");
 	auto t = nowMs();
 	assert(parseIso(iso(t)) == t);
+	Initiator init1;
+	init1.via = "discovery";
+	init1.parentPid = 4242;
+	init1.starterExePath = `C:\Tools\Code\Code.exe`;
+	init1.starterName = "Visual Studio Code";
+	init1.starterHarness = "cursor";
+	init1.starterChatId = "chat-99";
+	auto initJson = toJson(init1);
+	assert(initJson["parentPid"].integer == 4242);
+	assert(initJson["starterName"].str == "Visual Studio Code");
+	auto initBack = initiatorFromJson(initJson);
+	assert(initBack.parentPid == 4242);
+	assert(initBack.starterExePath == init1.starterExePath);
+	assert(initBack.starterName == init1.starterName);
+	assert(initBack.starterHarness == "cursor");
+	assert(initBack.starterChatId == "chat-99");
 }

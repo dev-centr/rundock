@@ -6,7 +6,7 @@ module rundock.engine.registry;
 import core.sync.condition : Condition;
 import core.sync.mutex : Mutex;
 import core.thread : Thread;
-import core.time : msecs, MonoTime, Duration;
+import core.time : msecs, seconds, MonoTime, Duration;
 import std.algorithm.sorting : sort;
 import std.array : array;
 import std.conv : to;
@@ -126,6 +126,15 @@ final class Registry
 {
 	private Mutex mtx;
 	private Condition cond;
+	private Mutex contextMtx;
+	private Condition contextCond;
+	private struct CachedContext
+	{
+		JSONValue value;
+		long cachedAtMs;
+	}
+	private CachedContext[string] contextCache;
+	private bool[string] contextInflight;
 	private string dir_;
 	private Launcher launcher;
 	private string selfExe;
@@ -147,6 +156,8 @@ final class Registry
 	{
 		mtx = new Mutex;
 		cond = new Condition(mtx);
+		contextMtx = new Mutex;
+		contextCond = new Condition(contextMtx);
 		dir_ = dir;
 		this.launcher = launcher;
 		this.selfExe = selfExe;
@@ -1002,6 +1013,45 @@ final class Registry
 		}
 	}
 
+	/// Force-kill a hung or frozen card's process tree immediately.
+	JSONValue killCard(string ref_)
+	{
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			auto h = c.key in procs;
+			if (h !is null)
+			{
+				h.kill();
+				procs.remove(c.key);
+			}
+			else if (c.pid > 0 && launcher !is null)
+			{
+				auto attached = launcher.reattach(c.pid, c.processCreateTime, c.jobName);
+				if (attached !is null)
+					attached.kill();
+			}
+			auto now = nowMs();
+			if (c.steps.length > 0 && c.currentStep >= 0 && c.currentStep < cast(int) c.steps.length)
+			{
+				c.steps[c.currentStep].status = "stopped";
+				c.steps[c.currentStep].endedAt = now;
+				c.steps[c.currentStep].pid = 0;
+				foreach (j; cast(size_t) c.currentStep + 1 .. c.steps.length)
+					if (c.steps[j].status == "pending")
+						c.steps[j].status = "skipped";
+				c.currentStep = -1;
+			}
+			c.endedAt = now;
+			c.pid = 0;
+			setStatus(c, "stopped", "force-killed by request");
+			if (c.observed)
+				releaseUndefinedObservedLocked(c);
+			saveLocked();
+			return toJson(c);
+		}
+	}
+
 	/// Wake a frozen or stopped card.
 	JSONValue wake(string ref_, const Actor a)
 	{
@@ -1686,11 +1736,14 @@ final class Registry
 	}
 
 	/// Discover profile-driven environment links and schema-matched settings for a card.
+	/// Uses singleflight deduplication + a 60s TTL cache so concurrent callers never
+	/// spawn duplicate directory walks for the same card.
 	JSONValue cardContext(string ref_)
 	{
 		auto snap = new Card;
 		string id;
 		string key;
+		string cacheKey;
 		synchronized (mtx)
 		{
 			auto c = resolveLocked(ref_);
@@ -1704,11 +1757,76 @@ final class Registry
 			snap.steps = c.steps.dup;
 			foreach (k, v; c.env)
 				snap.env[k] = v;
+			import std.array : join;
+			cacheKey = key ~ "|" ~ c.cwd ~ "|" ~ c.command.join("\0");
 		}
-		auto ctx = discoverCardContext(snap, dir_);
-		auto j = ctx.toJson();
-		j["id"] = id;
-		j["key"] = key;
+
+		enum long cacheTtlMs = 60_000;
+		bool isOwner;
+		synchronized (contextMtx)
+		{
+			auto now = nowMs();
+			if (auto hit = cacheKey in contextCache)
+			{
+				if (now - hit.cachedAtMs < cacheTtlMs)
+					return hit.value;
+			}
+			if (cacheKey in contextInflight)
+			{
+				auto deadline = MonoTime.currTime + 15.seconds;
+				while (cacheKey in contextInflight)
+				{
+					auto left = deadline - MonoTime.currTime;
+					if (left <= Duration.zero)
+						break;
+					contextCond.wait(left);
+				}
+				if (auto hit = cacheKey in contextCache)
+					return hit.value;
+				JSONValue fallback = JSONValue.emptyObject;
+				fallback["id"] = id;
+				fallback["key"] = key;
+				fallback["launchDir"] = snap.cwd;
+				fallback["targetDir"] = snap.cwd;
+				fallback["worktreeDir"] = snap.worktree.path;
+				fallback["envMode"] = "development";
+				fallback["detectedStacks"] = JSONValue(cast(JSONValue[]) null);
+				fallback["activeStacks"] = JSONValue(cast(JSONValue[]) null);
+				fallback["activeCommands"] = JSONValue(cast(JSONValue[]) null);
+				fallback["environment"] = JSONValue(cast(JSONValue[]) null);
+				fallback["settings"] = JSONValue(cast(JSONValue[]) null);
+				return fallback;
+			}
+			contextInflight[cacheKey] = true;
+			isOwner = true;
+		}
+
+		JSONValue j;
+		try
+		{
+			auto ctx = discoverCardContext(snap, dir_);
+			j = ctx.toJson();
+			j["id"] = id;
+			j["key"] = key;
+		}
+		catch (Exception e)
+		{
+			synchronized (contextMtx)
+			{
+				contextInflight.remove(cacheKey);
+				contextCond.notifyAll();
+			}
+			throw e;
+		}
+		if (isOwner)
+		{
+			synchronized (contextMtx)
+			{
+				contextCache[cacheKey] = CachedContext(j, nowMs());
+				contextInflight.remove(cacheKey);
+				contextCond.notifyAll();
+			}
+		}
 		return j;
 	}
 
@@ -1852,7 +1970,8 @@ final class Registry
 		}
 	}
 
-	/// Re-check one-shot cards against their worktree; mark stale when HEAD or the dirty hash moved.
+	/// Re-check unarchived one-shot cards against their worktree; mark stale when HEAD or the dirty hash moved.
+	/// Deduplicates worktree paths so each unique checkout is probed at most once per refresh.
 	void refreshStale()
 	{
 		struct Item
@@ -1862,20 +1981,61 @@ final class Registry
 		}
 
 		Item[] items;
+		bool[string] seenPaths;
+		string[] uniquePaths;
 		synchronized (mtx)
 			foreach (c; cards)
-				if (c.kind == Kind.cliRun && !c.live && c.worktree.path.length && c.runCount > 0)
+				if (!c.archived && c.kind == Kind.cliRun && !c.live && c.worktree.path.length && c.runCount > 0)
+				{
 					items ~= Item(c.key, c.worktree.path);
-		foreach (it; items)
+					auto lp = normPath(c.worktree.path);
+					version (Windows)
+					{
+						import std.string : toLower;
+						lp = lp.toLower;
+					}
+					if (lp !in seenPaths)
+					{
+						seenPaths[lp] = true;
+						uniquePaths ~= c.worktree.path;
+					}
+				}
+		if (!uniquePaths.length)
+			return;
+		Worktree[string] probed;
+		foreach (p; uniquePaths)
 		{
-			auto w = probe(it.path);
+			if (!exists(p))
+				continue;
+			auto w = probe(p);
 			if (!w.path.length)
 				continue;
-			synchronized (mtx)
+			auto key = normPath(p);
+			version (Windows)
 			{
-				auto c = byKey(it.key);
-				if (c is null || c.live)
+				import std.string : toLower;
+				key = key.toLower;
+			}
+			probed[key] = w;
+		}
+		bool anyChanged;
+		synchronized (mtx)
+		{
+			foreach (it; items)
+			{
+				auto lp = normPath(it.path);
+				version (Windows)
+				{
+					import std.string : toLower;
+					lp = lp.toLower;
+				}
+				auto wp = lp in probed;
+				if (wp is null)
 					continue;
+				auto c = byKey(it.key);
+				if (c is null || c.live || c.archived)
+					continue;
+				auto w = *wp;
 				auto nowStale = w.head != c.runHead || w.dirtyHash != c.runDirtyHash;
 				c.worktree = w;
 				if (nowStale != c.stale)
@@ -1886,9 +2046,11 @@ final class Registry
 					d["head"] = w.head;
 					d["dirtyHash"] = w.dirtyHash;
 					emitLocked("card.stale", c, d);
-					saveLocked();
+					anyChanged = true;
 				}
 			}
+			if (anyChanged)
+				saveLocked();
 		}
 	}
 
@@ -2180,8 +2342,12 @@ final class Registry
 			}
 			else if (c.provenance.get("http", "") != "yes" && !portProbeFresh(c))
 			{
+				auto beforeUrl = c.url;
+				auto beforeReason = c.lastReason;
+				auto beforeHttp = c.provenance.get("http", "");
 				applyPortProbe(c, diagnosePort(c.port));
-				dirty = true;
+				if (c.url != beforeUrl || c.lastReason != beforeReason || c.provenance.get("http", "") != beforeHttp)
+					dirty = true;
 			}
 		}
 		foreach (c; gone)
@@ -2326,7 +2492,18 @@ final class Registry
 		c.endedAt = 0;
 		c.exitCode = 0;
 		c.status = "running";
-		c.initiator = Initiator("", "", "auto-detected (" ~ op.exeName ~ ")", "discovery", nowMs());
+		c.initiator = Initiator(
+			"",
+			"",
+			"auto-detected (" ~ op.exeName ~ ")",
+			"discovery",
+			nowMs(),
+			op.parentPid,
+			op.starterExePath,
+			op.starterName,
+			op.starterHarness,
+			op.starterChatId
+		);
 		c.provenance["project"] = (m.found && m.project.length) ? "devcentr.sdl" : "discovered";
 		if (variant.length)
 			c.provenance["variant"] = "devcentr.sdl";
@@ -2373,8 +2550,9 @@ final class Registry
 	}
 
 	/// Process a snapshot of observed listening processes against declarative discovery profiles.
-	void processDiscoveredProcesses(const(ObservedProcess)[] observed, long bootMs = 0)
+	void processDiscoveredProcesses(const(ObservedProcess)[] rawObserved, long bootMs = 0)
 	{
+		auto observed = collapseChildListeners(rawObserved);
 		auto now = nowMs();
 
 		synchronized (mtx)

@@ -94,6 +94,8 @@ final class Dispatcher
 			return reg.upsert(resolveSpec(params), actorOf(params, via), "start");
 		case "cards.stop":
 			return reg.stop(card);
+		case "cards.kill":
+			return reg.killCard(card);
 		case "cards.wake":
 			return reg.wake(card, actorOf(params, via));
 		case "cards.freeze":

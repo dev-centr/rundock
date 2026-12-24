@@ -5,9 +5,9 @@
 /// the `X-Rundock-Client` header and an `application/json` body.
 module rundock.engine.http;
 
-import core.atomic : atomicOp;
+import core.atomic : atomicLoad, atomicOp;
 import core.thread : Thread;
-import core.time : msecs;
+import core.time : msecs, seconds;
 import std.array : join, split;
 import std.conv : to;
 import std.json;
@@ -135,6 +135,7 @@ string[2] route(string method, string path)
 			switch (action)
 			{
 			case "stop":
+			case "kill":
 			case "wake":
 			case "freeze":
 			case "rerun":
@@ -164,6 +165,9 @@ string[2] route(string method, string path)
 }
 
 /// The HTTP server.
+private shared int activeHttpRequests;
+private enum int maxConcurrentHttpRequests = 64;
+
 final class HttpApi
 {
 	private Dispatcher d;
@@ -246,8 +250,20 @@ final class HttpApi
 		scope (exit)
 		closeQuietly(s);
 		Request r;
+		bool counted;
+		scope (exit)
+			if (counted)
+				atomicOp!"-="(activeHttpRequests, 1);
 		try
 		{
+			try
+			{
+				s.setOption(SocketOptionLevel.SOCKET, SocketOption.RCVTIMEO, 15.seconds);
+				s.setOption(SocketOptionLevel.SOCKET, SocketOption.SNDTIMEO, 15.seconds);
+			}
+			catch (Exception)
+			{
+			}
 			if (!readRequest(s, r))
 				return;
 			auto g = guard(r, port);
@@ -272,9 +288,21 @@ final class HttpApi
 			}
 			if (rt[0] == "events.sse")
 			{
+				try
+					s.setOption(SocketOptionLevel.SOCKET, SocketOption.RCVTIMEO, 0.msecs);
+				catch (Exception)
+				{
+				}
 				sse(s, r);
 				return;
 			}
+			if (atomicLoad(activeHttpRequests) >= maxConcurrentHttpRequests)
+			{
+				sendError(s, r, 503, ErrCode.domain, "engine busy; too many concurrent HTTP requests");
+				return;
+			}
+			atomicOp!"+="(activeHttpRequests, 1);
+			counted = true;
 			if (rt[0] == "theme.css")
 			{
 				auto h = cors(r);
@@ -403,6 +431,7 @@ unittest
 	assert(route("POST", "/v1/cards/run-1/archive") == ["cards.archive", "run-1"]);
 	assert(route("POST", "/v1/cards/run-1/unarchive") == ["cards.unarchive", "run-1"]);
 	assert(route("POST", "/v1/cards/server-1/takeover") == ["cards.takeover", "server-1"]);
+	assert(route("POST", "/v1/cards/server-1/kill") == ["cards.kill", "server-1"]);
 	assert(route("GET", "/v1/discovery") == ["discovery.state", ""]);
 	assert(route("POST", "/v1/discovery/decide") == ["discovery.decide", ""]);
 	assert(route("POST", "/v1/discovery/rules/remove") == ["discovery.removeRule", ""]);
