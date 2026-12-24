@@ -110,6 +110,10 @@ final class Dispatcher
 			return reg.unarchive(card);
 		case "cards.takeover":
 			return reg.takeover(card, actorOf(params, via));
+		case "cards.attachLog":
+			return reg.attachExternalLog(card, true);
+		case "cards.detachLog":
+			return reg.attachExternalLog(card, false);
 		case "discovery.state":
 			return reg.discoveryState();
 		case "discovery.decide":

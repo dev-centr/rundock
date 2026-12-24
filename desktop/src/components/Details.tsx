@@ -477,26 +477,77 @@ export default function Details(props: { card: Card; onBack: () => void; onError
           role="status"
           class="flex flex-col gap-3 rounded-lg border border-border-strong/50 bg-surface-2/60 px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
         >
-          <div class="min-w-0 flex-1">
-            <span class="text-foreground font-medium">Process was started </span>
-            <Show when={c().initiator?.starterName}>
-              <span class="inline-flex items-center gap-1.5 align-middle font-semibold text-foreground">
-                <span>by</span>
-                <Show when={starterIcon()}>
-                  <img src={starterIcon()!} alt="" class="inline-block size-4 shrink-0 object-contain" />
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <div>
+              <span class="text-foreground font-medium">Process was started </span>
+              <Show when={c().initiator?.starterName}>
+                <span class="inline-flex items-center gap-1.5 align-middle font-semibold text-foreground">
+                  <span>by</span>
+                  <Show when={starterIcon()}>
+                    <img src={starterIcon()!} alt="" class="inline-block size-4 shrink-0 object-contain" />
+                  </Show>
+                  <span>{c().initiator.starterName}</span>
+                </span>{" "}
+              </Show>
+              <span>
+                outside of Rundock{c().pid ? ` (PID ${c().pid})` : ""}. To capture logs inside of Rundock, take ownership.
+              </span>
+              <Show when={!c().url && c().lastReason}>
+                {" "}
+                <span>{c().lastReason}</span>
+              </Show>
+            </div>
+            <Show when={c().externalLogAttached || c().externalLogDetail}>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Show when={c().externalLogAttached}>
+                  <Badge round variant="running" class="shrink-0">
+                    <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                    {c().externalLogMode === "file" ? "Attached to log file" : "Attached to console"}
+                  </Badge>
                 </Show>
-                <span>{c().initiator.starterName}</span>
-              </span>{" "}
-            </Show>
-            <span>
-              outside of Rundock{c().pid ? ` (PID ${c().pid})` : ""}. To capture logs inside of Rundock, take ownership.
-            </span>
-            <Show when={!c().url && c().lastReason}>
-              {" "}
-              <span>{c().lastReason}</span>
+                <Show when={c().externalLogDetail}>
+                  <span class="break-all">{c().externalLogDetail}</span>
+                </Show>
+              </div>
             </Show>
           </div>
           <div class="flex shrink-0 flex-col gap-2 sm:w-52">
+            <Show when={c().externalLogAttached}>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                class="w-full"
+                reason={busyReason()}
+                tip="Stop reading external stdout/log output for this card"
+                onClick={() => run("detach-log", () => cardAction(c(), "detach-log"))}
+              >
+                Detach Log
+              </ActionButton>
+            </Show>
+            <Show when={!c().externalLogAttached && c().externalLogMode === "file"}>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                class="w-full"
+                reason={busyReason()}
+                tip="Tail the process's redirected log file live without restarting it"
+                onClick={() => run("attach-log", () => cardAction(c(), "attach-log"))}
+              >
+                Attach Log File
+              </ActionButton>
+            </Show>
+            <Show when={!c().externalLogAttached && c().externalLogMode === "console"}>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                class="w-full"
+                reason={busyReason()}
+                tip="Stream the Windows console buffer live via AttachConsole without restarting or attaching a debugger"
+                onClick={() => run("attach-log", () => cardAction(c(), "attach-log"))}
+              >
+                Attach Console Output
+              </ActionButton>
+            </Show>
             <ActionButton
               variant="outline"
               size="sm"

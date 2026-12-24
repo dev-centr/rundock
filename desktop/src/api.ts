@@ -115,6 +115,10 @@ export interface Card {
   archivedAt?: string;
   observed?: boolean;
   exePath?: string;
+  externalLogMode?: string;
+  externalLogPath?: string;
+  externalLogDetail?: string;
+  externalLogAttached?: boolean;
   initiator: Initiator;
   subscribers: Subscriber[];
   connectedSubscribers: number;
@@ -344,7 +348,7 @@ export const outputLines = (o: CardOutput): OutputLine[] =>
   Array.isArray(o.colorized) ? o.colorized : (o.lines ?? []).map((text) => ({ text, spans: [] }));
 export const cardAction = (
   c: Card,
-  action: "stop" | "kill" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive" | "takeover",
+  action: "stop" | "kill" | "wake" | "freeze" | "rerun" | "push" | "archive" | "unarchive" | "takeover" | "attach-log" | "detach-log",
 ) => api<Card>("POST", `/v1/cards/${ref(c)}/${action}`, {});
 export const destroyCard = (c: Card) => api("POST", `/v1/cards/${ref(c)}/destroy`, { confirm: true });
 export const ensureCard = (params: Record<string, unknown>) =>

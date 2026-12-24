@@ -1,23 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DevCentr">
-  <title>DevCentr</title>
-  <!-- Small-icon mark: concentric hub + satellite ring. Two-tone for tab contrast. -->
-  <!-- Bright = hub / mid satellites; deep teal = alternating satellites. -->
-  <!-- Hub matches satellite radius so the mark reads as a ring, not a triangle. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="DevCentr">
+  <title>DevCentr — Orbital Core (Glyph)</title>
   <defs>
-    <linearGradient id="hub" x1="36" y1="36" x2="92" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#5EEAD4"/>
-      <stop offset="100%" stop-color="#2DD4BF"/>
+    <linearGradient id="dcA-arc" x1="14" y1="108" x2="108" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F766E"/>
+      <stop offset="55%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#14B8A6"/>
+    </linearGradient>
+    <linearGradient id="dcA-hub" x1="47" y1="47" x2="81" y2="81" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="dcA-node" x1="100" y1="55" x2="118" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#14B8A6"/>
     </linearGradient>
   </defs>
-  <!-- Orbit guide: light stroke so it does not muddy 16px -->
-  <circle cx="64" cy="64" r="40" fill="none" stroke="#0F766E" stroke-width="4" opacity="0.4"/>
-  <!-- Six satellites (r=12): alternate bright / deep -->
-  <circle cx="64" cy="20" r="12" fill="#2DD4BF"/>
-  <circle cx="98.78" cy="42" r="12" fill="#0F766E"/>
-  <circle cx="98.78" cy="86" r="12" fill="#2DD4BF"/>
-  <circle cx="64" cy="108" r="12" fill="#0F766E"/>
-  <circle cx="29.22" cy="86" r="12" fill="#2DD4BF"/>
-  <circle cx="29.22" cy="42" r="12" fill="#0F766E"/>
-  <!-- Center hub: same radius as peripherals -->
-  <circle cx="64" cy="64" r="12" fill="url(#hub)"/>
+  <!-- Open orbital C-arc (R_mid=45, thickness=18, gap ±42° centered at 3 o'clock, rounded caps r=9) -->
+  <path fill="url(#dcA-arc)" d="M104.13 27.87 A54 54 0 1 0 104.13 100.13 A9 9 0 0 0 90.75 88.09 A36 36 0 1 1 90.75 39.91 A9 9 0 0 0 104.13 27.87 Z"/>
+  <!-- Anchored satellite node on exact orbit radius R_mid=45 -->
+  <circle cx="109" cy="64" r="9" fill="url(#dcA-node)"/>
+  <!-- Center-of-gravity rotated diamond hub -->
+  <rect x="47" y="47" width="34" height="34" rx="6" transform="rotate(45 64 64)" fill="url(#dcA-hub)"/>
 </svg>

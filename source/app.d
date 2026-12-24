@@ -13,6 +13,14 @@ private immutable string embeddedHelpSdl = import("help.sdl");
 
 int main(string[] args)
 {
+	// Internal hidden helper for Tier 1 Windows console buffer peeking (bypasses prohelp).
+	if (args.length >= 2 && args[1] == "_peek-console")
+	{
+		import rundock.engine.extlog : runPeekConsoleCli;
+
+		return runPeekConsoleCli(args[2 .. $]);
+	}
+
 	auto helpCfg = InterceptConfig.fromContent(embeddedHelpSdl, "help.sdl");
 	if (args.length < 2)
 	{

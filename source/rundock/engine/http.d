@@ -145,6 +145,10 @@ string[2] route(string method, string path)
 			case "takeover":
 			case "destroy":
 				return ["cards." ~ action, rest[1]];
+			case "attach-log":
+				return ["cards.attachLog", rest[1]];
+			case "detach-log":
+				return ["cards.detachLog", rest[1]];
 			case "subscribe":
 			case "unsubscribe":
 				return ["sub." ~ action, rest[1]];
@@ -432,6 +436,8 @@ unittest
 	assert(route("POST", "/v1/cards/run-1/unarchive") == ["cards.unarchive", "run-1"]);
 	assert(route("POST", "/v1/cards/server-1/takeover") == ["cards.takeover", "server-1"]);
 	assert(route("POST", "/v1/cards/server-1/kill") == ["cards.kill", "server-1"]);
+	assert(route("POST", "/v1/cards/server-1/attach-log") == ["cards.attachLog", "server-1"]);
+	assert(route("POST", "/v1/cards/server-1/detach-log") == ["cards.detachLog", "server-1"]);
 	assert(route("GET", "/v1/discovery") == ["discovery.state", ""]);
 	assert(route("POST", "/v1/discovery/decide") == ["discovery.decide", ""]);
 	assert(route("POST", "/v1/discovery/rules/remove") == ["discovery.removeRule", ""]);

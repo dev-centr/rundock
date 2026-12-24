@@ -20,6 +20,7 @@ import rundock.client.protocol;
 import rundock.colorize : colorizedOutput;
 import rundock.engine.context : discoverCardContext;
 import rundock.engine.discovery;
+import rundock.engine.extlog : ExternalStdoutInfo, peekConsoleViaHelper, probeExternalStdout;
 import rundock.engine.identity : normPath, probe, samePath;
 import rundock.engine.manifest : loadManifest, Manifest, ManifestCard;
 import rundock.engine.model;
@@ -135,6 +136,8 @@ final class Registry
 	}
 	private CachedContext[string] contextCache;
 	private bool[string] contextInflight;
+	private string[string] consolePeekCache;
+	private long[string] consolePeekAtMs;
 	private string dir_;
 	private Launcher launcher;
 	private string selfExe;
@@ -1615,11 +1618,67 @@ final class Registry
 		}
 	}
 
+	/// Opt in or out of Tier 1 external stdout/log attachment (file tail or console buffer peek).
+	JSONValue attachExternalLog(string ref_, bool attach)
+	{
+		string key;
+		int pid;
+		bool observed;
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			key = c.key;
+			pid = c.pid;
+			observed = c.observed;
+			if (!attach)
+			{
+				c.externalLogAttached = false;
+				consolePeekCache.remove(key);
+				consolePeekAtMs.remove(key);
+				saveLocked();
+				emitLocked("card.updated", c);
+				return toJson(c);
+			}
+			if (!observed)
+				throw new RpcError(ErrCode.invalidParams, "This card is already managed by Rundock.");
+			if (pid <= 0)
+				throw new RpcError(ErrCode.invalidParams, "No active PID to inspect.");
+		}
+		auto info = probeExternalStdout(pid);
+		synchronized (mtx)
+		{
+			auto c = resolveLocked(ref_);
+			c.externalLogMode = info.mode;
+			c.externalLogPath = info.filePath;
+			c.externalLogDetail = info.detail;
+			if (info.mode == "file" || info.mode == "console")
+			{
+				c.externalLogAttached = true;
+				consolePeekCache.remove(c.key);
+				consolePeekAtMs.remove(c.key);
+				saveLocked();
+				emitLocked("card.updated", c);
+				return toJson(c);
+			}
+			c.externalLogAttached = false;
+			saveLocked();
+			emitLocked("card.updated", c);
+		}
+		throw new RpcError(ErrCode.invalidParams, info.detail.length ? info.detail : "External stdout cannot be attached non-invasively.");
+	}
+
 	/// Last `tail` lines of the card's log (or one step's log slice when `stepIndex >= 0`).
 	JSONValue output(string ref_, long tail, long stepIndex = -1)
 	{
 		string path;
 		string id;
+		string key;
+		bool observed;
+		bool extAttached;
+		string extMode;
+		string extPath;
+		int pid;
+		bool needProbe;
 		long sliceStart = -1;
 		long sliceEnd = -1;
 		synchronized (mtx)
@@ -1627,6 +1686,13 @@ final class Registry
 			auto c = resolveLocked(ref_);
 			path = c.logPath;
 			id = c.shortId;
+			key = c.key;
+			observed = c.observed;
+			extAttached = c.externalLogAttached;
+			extMode = c.externalLogMode;
+			extPath = c.externalLogPath;
+			pid = c.pid;
+			needProbe = observed && pid > 0 && !extMode.length && stepIndex < 0;
 			if (stepIndex >= 0)
 			{
 				if (cast(size_t) stepIndex >= c.steps.length)
@@ -1644,17 +1710,71 @@ final class Registry
 				}
 			}
 		}
+		if (needProbe)
+		{
+			auto probed = probeExternalStdout(pid);
+			synchronized (mtx)
+			{
+				auto c = resolveLocked(ref_);
+				if (c.observed && c.pid == pid && !c.externalLogMode.length)
+				{
+					c.externalLogMode = probed.mode;
+					c.externalLogPath = probed.filePath;
+					c.externalLogDetail = probed.detail;
+					extMode = probed.mode;
+					extPath = probed.filePath;
+					dirty = true;
+					emitLocked("card.updated", c);
+				}
+			}
+		}
+		string effectivePath = path;
+		string text;
+		bool readFromConsole = false;
+		if (observed && extAttached && stepIndex < 0)
+		{
+			if (extMode == "file" && extPath.length)
+			{
+				effectivePath = extPath;
+			}
+			else if (extMode == "console" && pid > 0)
+			{
+				readFromConsole = true;
+				auto tNow = nowMs();
+				bool stalePeek = true;
+				synchronized (mtx)
+				{
+					if (auto prevAt = key in consolePeekAtMs)
+						if (tNow - *prevAt < 1500)
+							stalePeek = false;
+					if (!stalePeek)
+						if (auto cachedText = key in consolePeekCache)
+							text = *cachedText;
+				}
+				if (stalePeek)
+				{
+					auto peeked = peekConsoleViaHelper(selfExe, pid, tail);
+					import std.encoding : sanitize;
+
+					text = sanitize(peeked);
+					synchronized (mtx)
+					{
+						consolePeekCache[key] = text;
+						consolePeekAtMs[key] = tNow;
+					}
+				}
+			}
+		}
 		JSONValue r = JSONValue.emptyObject;
 		r["id"] = id;
-		r["logPath"] = path;
+		r["logPath"] = effectivePath;
 		if (stepIndex >= 0)
 			r["step"] = stepIndex;
-		string text;
-		if (path.length && exists(path) && !(sliceStart == 0 && sliceEnd == 0))
+		if (!readFromConsole && effectivePath.length && exists(effectivePath) && !(sliceStart == 0 && sliceEnd == 0))
 		{
 			import std.stdio : File;
 
-			auto f = File(path, "rb");
+			auto f = File(effectivePath, "rb");
 			auto size = cast(long) f.size;
 			enum long cap = 4 * 1024 * 1024;
 			long start = sliceStart >= 0 ? sliceStart : (size > cap ? size - cap : 0);
@@ -1700,17 +1820,27 @@ final class Registry
 			return "";
 		bool probeNow;
 		ushort probePort;
+		string extDetail;
+		bool extAttached;
 		synchronized (mtx)
 		{
 			auto c = resolveLocked(ref_);
 			if (!c.observed)
 				return "";
+			extDetail = c.externalLogDetail;
+			extAttached = c.externalLogAttached;
 			if (!c.port)
-				return portProbeMessage(PortProbeKind.nothingListening, 0, 0);
+			{
+				auto base = portProbeMessage(PortProbeKind.nothingListening, 0, 0);
+				return (!extAttached && extDetail.length) ? (base ~ " " ~ extDetail) : base;
+			}
 			if (c.provenance.get("http", "") == "yes")
-				return c.lastReason.length ? c.lastReason : portProbeMessage(PortProbeKind.pageUp, c.port, 0);
+			{
+				auto base = c.lastReason.length ? c.lastReason : portProbeMessage(PortProbeKind.pageUp, c.port, 0);
+				return (!extAttached && extDetail.length) ? (base ~ " " ~ extDetail) : base;
+			}
 			if (portProbeFresh(c) && c.lastReason.length)
-				return c.lastReason;
+				return (!extAttached && extDetail.length) ? (c.lastReason ~ " " ~ extDetail) : c.lastReason;
 			probeNow = true;
 			probePort = c.port;
 		}
@@ -1732,7 +1862,7 @@ final class Registry
 				}
 			}
 		}
-		return p.message;
+		return (!extAttached && extDetail.length) ? (p.message ~ " " ~ extDetail) : p.message;
 	}
 
 	/// Discover profile-driven environment links and schema-matched settings for a card.

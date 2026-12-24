@@ -148,6 +148,10 @@ final class Card
 	long archivedAt;
 	bool observed; /// true when adopted from an externally launched process
 	string exePath; /// executable image path (for observed/adopted processes)
+	string externalLogMode; /// probed stdout mode: file | console | pipe | null | none | unknown
+	string externalLogPath; /// disk file path when externalLogMode == "file"
+	string externalLogDetail; /// human-readable explanation of external stdout mode
+	bool externalLogAttached; /// true when user opted in to tailing external file or console buffer
 	ulong processCreateTime; /// Win32 FILETIME creation stamp for safe PID re-attachment
 	string jobName; /// Win32 named Job Object for surviving engine restarts
 	Initiator initiator;
@@ -541,6 +545,14 @@ JSONValue toJson(const Card c, long now = 0)
 	o["observed"] = c.observed;
 	if (c.exePath.length)
 		o["exePath"] = c.exePath;
+	if (c.externalLogMode.length)
+		o["externalLogMode"] = c.externalLogMode;
+	if (c.externalLogPath.length)
+		o["externalLogPath"] = c.externalLogPath;
+	if (c.externalLogDetail.length)
+		o["externalLogDetail"] = c.externalLogDetail;
+	if (c.externalLogAttached)
+		o["externalLogAttached"] = true;
 	if (c.processCreateTime)
 		o["processCreateTime"] = cast(long) c.processCreateTime;
 	if (c.jobName.length)
@@ -609,6 +621,10 @@ Card cardFromJson(const JSONValue j)
 	c.archivedAt = parseIso(getStr(j, "archivedAt"));
 	c.observed = getBool(j, "observed");
 	c.exePath = getStr(j, "exePath");
+	c.externalLogMode = getStr(j, "externalLogMode");
+	c.externalLogPath = getStr(j, "externalLogPath");
+	c.externalLogDetail = getStr(j, "externalLogDetail");
+	c.externalLogAttached = getBool(j, "externalLogAttached");
 	c.processCreateTime = cast(ulong) getLong(j, "processCreateTime");
 	c.jobName = getStr(j, "jobName");
 	if (auto i = "initiator" in j.object)
@@ -674,4 +690,15 @@ unittest
 	assert(initBack.starterName == init1.starterName);
 	assert(initBack.starterHarness == "cursor");
 	assert(initBack.starterChatId == "chat-99");
+	c.externalLogMode = "file";
+	c.externalLogPath = `Z:\logs\dev.log`;
+	c.externalLogDetail = "Process writes stdout to Z:\\logs\\dev.log";
+	c.externalLogAttached = true;
+	auto extJson = toJson(c);
+	assert(extJson["externalLogMode"].str == "file");
+	assert(extJson["externalLogAttached"].boolean == true);
+	auto extBack = cardFromJson(extJson);
+	assert(extBack.externalLogMode == "file");
+	assert(extBack.externalLogPath == `Z:\logs\dev.log`);
+	assert(extBack.externalLogAttached == true);
 }
