@@ -173,9 +173,6 @@ export default function CardTile(props: {
           }
         }}
       >
-        {/* Sharp diagonal glass reflection sheen */}
-        <span class="card-glass-sheen" aria-hidden="true" />
-
         {/* Tightly grouped, vertically centered card contents */}
         <div class="relative z-[1] flex w-full flex-1 flex-col items-center justify-center gap-2.5">
           {/* Icon */}

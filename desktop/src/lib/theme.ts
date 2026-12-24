@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import {
   createThemeStore,
   formatThemeDiscussionBody,
@@ -19,8 +20,54 @@ const store = createThemeStore({
   enableV1Migration: true,
 });
 const [version, setVersion] = createSignal(0);
-store.subscribe(() => setVersion((n) => n + 1));
 
+let freezeTimer: number | undefined;
+let freezeRaf1 = 0;
+let freezeRaf2 = 0;
+
+function freezeThemeTransitions(): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.classList.add("theme-switching");
+  window.clearTimeout(freezeTimer);
+  if (freezeRaf1) window.cancelAnimationFrame(freezeRaf1);
+  if (freezeRaf2) window.cancelAnimationFrame(freezeRaf2);
+  // Hold transitions off across two animation frames so every surface flips simultaneously.
+  freezeRaf1 = window.requestAnimationFrame(() => {
+    freezeRaf2 = window.requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+      freezeRaf1 = 0;
+      freezeRaf2 = 0;
+    });
+  });
+  freezeTimer = window.setTimeout(() => {
+    root.classList.remove("theme-switching");
+  }, 120);
+}
+
+function syncNativeWindowBg(): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.style.backgroundColor = "";
+  if (!("__TAURI_INTERNALS__" in window)) return;
+  const raw = window.getComputedStyle(root).backgroundColor;
+  const m = raw.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (!m) return;
+  const r = Number(m[1]);
+  const g = Number(m[2]);
+  const b = Number(m[3]);
+  void invoke("set_window_bg", { r, g, b }).catch(() => {});
+}
+
+store.subscribe(() => {
+  freezeThemeTransitions();
+  setVersion((n) => n + 1);
+  syncNativeWindowBg();
+});
+
+export function themeVersion(): number {
+  return version();
+}
 export function theme(): ThemeMode {
   version();
   return store.theme();
@@ -58,16 +105,42 @@ export function hasTokenEdits(id: string): boolean {
   return store.hasTokenEdits(id);
 }
 
-export const toggleTheme = () => store.toggleTheme();
-export const selectTheme = (id: string) => store.selectTheme(id);
-export const setThemeColors = (id: string, colors: string[]) => store.setThemeColors(id, colors);
-export const setTokenValue = (id: string, key: keyof ThemeTokens, value: string) =>
+export const toggleTheme = () => {
+  freezeThemeTransitions();
+  store.toggleTheme();
+};
+export const selectTheme = (id: string) => {
+  freezeThemeTransitions();
+  store.selectTheme(id);
+};
+export const setThemeColors = (id: string, colors: string[]) => {
+  freezeThemeTransitions();
+  store.setThemeColors(id, colors);
+};
+export const setTokenValue = (id: string, key: keyof ThemeTokens, value: string) => {
+  freezeThemeTransitions();
   store.setTokenValue(id, key, value);
-export const resetTheme = (id: string) => store.resetTheme(id);
-export const clearThemeColors = (id: string) => store.clearThemeColors(id);
-export const saveCustomTheme = (doc: ThemeDocument) => store.saveCustomTheme(doc);
+};
+export const resetTheme = (id: string) => {
+  freezeThemeTransitions();
+  store.resetTheme(id);
+};
+export const clearThemeColors = (id: string) => {
+  freezeThemeTransitions();
+  store.clearThemeColors(id);
+};
+export const saveCustomTheme = (doc: ThemeDocument) => {
+  freezeThemeTransitions();
+  return store.saveCustomTheme(doc);
+};
 export const deleteCustomTheme = (id: string) => store.deleteCustomTheme(id);
-export const importThemeText = (text: string) => store.importThemeText(text);
+export const importThemeText = (text: string) => {
+  freezeThemeTransitions();
+  return store.importThemeText(text);
+};
 export const documentFor = (id: string) => store.documentFor(id);
 export const discussionBody = (doc: ThemeDocument) => formatThemeDiscussionBody("Rundock desktop app", doc);
-export const initTheme = () => store.init();
+export const initTheme = () => {
+  store.init();
+  syncNativeWindowBg();
+};

@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -33,6 +34,7 @@ import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
+import LiquidGlassBar from "./components/LiquidGlassBar";
 import WindowControls from "./components/WindowControls";
 
 type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" } | { kind: "themes" };
@@ -96,6 +98,14 @@ export default function App() {
     initZoom();
     void startLive();
     void checkForUpdate().then(setUpdateNotice).catch(() => {});
+    // Reveal the native window only after the first themed frame has painted.
+    const revealRaf1 = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if ("__TAURI_INTERNALS__" in window) {
+          void invoke("show_main_ready").catch(() => {});
+        }
+      });
+    });
     const onKey = (e: KeyboardEvent) => {
       const captured = captureShortcutEvent(e);
       if (captured !== "none") {
@@ -180,6 +190,7 @@ export default function App() {
       })
       .catch(() => {});
     onCleanup(() => {
+      window.cancelAnimationFrame(revealRaf1);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("focus", onWinFocus);
       mainRo?.disconnect();
@@ -294,43 +305,28 @@ export default function App() {
   };
 
   return (
-    <div class={cn("flex h-full flex-col", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
+    <div class={cn("rundock-bg-gradient relative h-full overflow-hidden", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
         data-tauri-drag-region
-        class="pointer-events-auto relative z-[60] flex h-12 shrink-0 select-none items-stretch border-b border-border-subtle bg-surface-1 pl-4"
+        class="rundock-glass-bar pointer-events-auto absolute inset-x-0 top-0 z-[60] grid h-12 shrink-0 select-none grid-cols-[1fr_auto_1fr] items-stretch border-b"
       >
-        <div class="flex min-w-0 flex-1 items-center self-stretch" data-tauri-drag-region>
-          <RundockMark size={22} class="mr-2 shrink-0 pointer-events-none" />
+        <LiquidGlassBar edge="top" />
+        <div class="flex min-w-0 items-center self-stretch pl-4" data-tauri-drag-region>
+          <RundockMark size={22} class="pointer-events-none mr-2 shrink-0" />
           <span class="font-display text-base font-semibold tracking-tight text-foreground" data-tauri-drag-region>
             Rundock
           </span>
         </div>
 
-        <div class="flex items-center gap-2 pr-2">
-          <button
-            type="button"
-            class={cn(
-              "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              view().kind === "engine"
-                ? "border-border-strong bg-surface-2 text-foreground"
-                : "border-border-subtle bg-surface-0 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2 hover:text-foreground",
-            )}
-            aria-current={view().kind === "engine" ? "page" : undefined}
-            title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
-            onClick={openEngineStatus}
-          >
-            <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
-            {connLabel()}
-          </button>
-
-          <div class="relative w-56 shrink">
+        <div class="flex items-center justify-center gap-2 px-2" data-testid="topbar-center-group">
+          <div class="relative w-52 shrink sm:w-56">
             <TextField class="w-full select-text" value={query()} onChange={onFilterChange}>
               <TextFieldLabel class="sr-only">Find</TextFieldLabel>
               <TextFieldInput
                 id="rundock-find"
                 type="search"
                 placeholder="Find…"
-                class="h-9 [&::-webkit-search-cancel-button]:hidden"
+                class="h-9 bg-surface-0/75 dark:bg-surface-1/75 [&::-webkit-search-cancel-button]:hidden"
                 style={!query().trim() ? { "padding-right": `${keycapRowWidth(shortcuts().find)}px` } : undefined}
                 aria-keyshortcuts={ariaKeyshortcuts(shortcuts().find)}
               />
@@ -341,22 +337,41 @@ export default function App() {
               </span>
             </Show>
           </div>
+
+          <button
+            type="button"
+            class={cn(
+              "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              view().kind === "engine"
+                ? "border-border-strong bg-surface-2/85 text-foreground"
+                : "border-border-subtle bg-surface-0/75 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2/85 hover:text-foreground dark:bg-surface-1/75",
+            )}
+            aria-current={view().kind === "engine" ? "page" : undefined}
+            title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
+            onClick={openEngineStatus}
+          >
+            <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
+            {connLabel()}
+          </button>
         </div>
-        <WindowControls />
+
+        <div class="flex min-w-0 items-stretch justify-end">
+          <div class="min-w-0 flex-1" data-tauri-drag-region />
+          <WindowControls />
+        </div>
       </header>
 
-      <Show when={updateNotice()?.updateAvailable}>
-        <div role="status" class="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile sm:mx-6">
-          <p class="min-w-0">{updateNotice()!.message}</p>
-          <Show when={updateNotice()!.canApply}>
-            <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
-              {updating() ? "Installing…" : "Install and restart"}
-            </Button>
-          </Show>
-        </div>
-      </Show>
-
-      <main ref={(el) => (mainEl = el)} class="flex-1 overflow-auto px-4 pb-10 pt-5 sm:px-6">
+      <main ref={(el) => (mainEl = el)} class="h-full overflow-auto px-4 pb-20 pt-[68px] sm:px-6">
+        <Show when={updateNotice()?.updateAvailable}>
+          <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile">
+            <p class="min-w-0">{updateNotice()!.message}</p>
+            <Show when={updateNotice()!.canApply}>
+              <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
+                {updating() ? "Installing…" : "Install and restart"}
+              </Button>
+            </Show>
+          </div>
+        </Show>
         <Show when={view().kind !== "home"}>
           <nav aria-label="Breadcrumb" class="mb-4 flex min-w-0 items-center gap-1.5 text-sm">
             <Button variant="quiet" size="icon" class="size-8 p-0" aria-label="Back" onClick={goUp}>
@@ -571,7 +586,8 @@ export default function App() {
         </Switch>
       </main>
 
-      <footer class="flex h-12 shrink-0 items-center gap-2 border-t border-border-subtle bg-surface-1 px-4">
+      <footer class="rundock-glass-bar absolute inset-x-0 bottom-0 z-[30] flex h-12 shrink-0 items-center gap-2 border-t px-4">
+        <LiquidGlassBar edge="bottom" />
         <Button
           variant="outline"
           size="sm"

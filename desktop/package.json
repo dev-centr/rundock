@@ -12,12 +12,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@devcentr/configui-web": "github:dev-centr/configui-binders#262356c5d1caec5b89eda020bc72f90868f709c4&path:/web",
     "@devcentr/app-essentials": "github:dev-centr/app-essentials#b2efb6c4157d5a69f3e7a8de5c2042338f1320aa",
+    "@devcentr/configui-web": "github:dev-centr/configui-binders#262356c5d1caec5b89eda020bc72f90868f709c4&path:/web",
     "@devcentr/theme-engine": "github:dev-centr/theme-engine#affb23f73d73925fdf63c7309b0c3ed556bae09f",
     "@kobalte/core": "^0.13.11",
     "@tauri-apps/api": "~2.12.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@ybouane/liquidglass": "^1.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "solid-js": "^1.9.3",

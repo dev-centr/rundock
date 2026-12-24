@@ -135,6 +135,10 @@
     @apply h-full;
   }
 
+  html {
+    background-color: hsl(var(--surface-0));
+  }
+
   body {
     @apply overflow-hidden bg-background font-sans text-foreground antialiased;
     font-size: 14px;
@@ -248,10 +252,12 @@
   }
 
   /* Keep theme switches (light/dark, preset changes) uniform and instant. */
+  :root.theme-switching,
   :root.theme-switching *,
   :root.theme-switching *::before,
   :root.theme-switching *::after {
     transition: none !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -374,42 +380,32 @@ header[data-tauri-drag-region] {
   pointer-events: auto !important;
 }
 
-/* Sharp diagonal glass reflection line inside home cards. */
-.card-glass-sheen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: inherit;
+/* Subtle top-left radial gradient behind home cards and workspace views. */
+.rundock-bg-gradient {
+  background-color: hsl(var(--surface-0));
+  background-image:
+    radial-gradient(ellipse 72% 62% at 0% 0%, hsl(var(--copper) / 0.085) 0%, hsl(var(--surface-1) / 0.6) 38%, transparent 70%),
+    radial-gradient(ellipse 70% 60% at 100% 100%, hsl(var(--surface-2) / 0.65) 0%, transparent 72%);
 }
-.card-glass-sheen::before {
-  content: "";
-  position: absolute;
-  top: -55%;
-  left: -25%;
-  width: 150%;
-  height: 210%;
-  transform: rotate(-32deg);
-  background: linear-gradient(
-    90deg,
-    transparent 44%,
-    rgba(255, 255, 255, 0.04) 47.2%,
-    rgba(255, 255, 255, 0.22) 48.3%,
-    rgba(255, 255, 255, 0.52) 48.6%,
-    rgba(255, 255, 255, 0.14) 48.95%,
-    rgba(255, 255, 255, 0.03) 51.5%,
-    transparent 55%
-  );
+:root.dark .rundock-bg-gradient {
+  background-color: hsl(var(--surface-0));
+  background-image:
+    radial-gradient(ellipse 70% 60% at 0% 0%, hsl(var(--copper) / 0.14) 0%, hsl(var(--surface-2) / 0.45) 38%, transparent 68%),
+    radial-gradient(ellipse 65% 55% at 100% 100%, hsl(var(--status-paused) / 0.09) 0%, transparent 72%);
 }
-:root.dark .card-glass-sheen::before {
-  background: linear-gradient(
-    90deg,
-    transparent 44%,
-    rgba(255, 255, 255, 0.025) 47.2%,
-    rgba(255, 255, 255, 0.11) 48.3%,
-    rgba(255, 255, 255, 0.26) 48.6%,
-    rgba(255, 255, 255, 0.08) 48.95%,
-    rgba(255, 255, 255, 0.015) 51.5%,
-    transparent 55%
-  );
+
+/* Frosted (light) / dark liquid-glass frame baseline for top & bottom bars. */
+.rundock-glass-bar {
+  background: hsl(var(--surface-1) / 0.56);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-color: hsl(var(--foreground) / 0.09);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.55) inset;
+}
+:root.dark .rundock-glass-bar {
+  background: hsl(var(--surface-0) / 0.52);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-color: hsl(0 0% 100% / 0.09);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.06) inset;
 }

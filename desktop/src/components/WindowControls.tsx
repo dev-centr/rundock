@@ -18,7 +18,7 @@ export default function WindowControls() {
   });
 
   const btn =
-    "inline-flex h-full w-11 items-center justify-center text-muted-foreground transition-colors duration-100 hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+    "inline-flex h-full w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
   return (
     <div class="flex h-full shrink-0">

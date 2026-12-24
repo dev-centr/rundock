@@ -121,6 +121,44 @@ fn set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
     window.set_zoom(scale.clamp(0.5, 2.0)).map_err(|e| e.to_string())
 }
 
+fn initial_window_bg() -> tauri::window::Color {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(key) = hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize") {
+            if let Ok(val) = key.get_value::<u32, _>("AppsUseLightTheme") {
+                if val == 1 {
+                    return tauri::window::Color(246, 243, 237, 255);
+                }
+            }
+        }
+    }
+    tauri::window::Color(23, 20, 18, 255)
+}
+
+/// Sync the native WebView2 background color with the active theme to avoid white flashes.
+#[tauri::command]
+fn set_window_bg(window: tauri::WebviewWindow, r: u8, g: u8, b: u8) -> Result<(), String> {
+    window
+        .set_background_color(Some(tauri::window::Color(r, g, b, 255)))
+        .map_err(|e| e.to_string())
+}
+
+/// Reveal the main window once the frontend has committed its first themed paint.
+#[tauri::command]
+fn show_main_ready(app: tauri::AppHandle) {
+    if widget::started_in_background() {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        if !w.is_visible().unwrap_or(false) {
+            let _ = w.show();
+        }
+    }
+}
+
 fn mime_for(p: &Path) -> Option<&'static str> {
     match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "png" => Some("image/png"),
@@ -447,9 +485,22 @@ pub fn run() {
             widget::ensure_autostart_default();
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Rundock");
+                let _ = w.set_background_color(Some(initial_window_bg()));
                 if effective_bg {
                     let _ = w.set_skip_taskbar(true);
                     let _ = w.hide();
+                } else if !notice {
+                    let app_handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        if !widget::started_in_background() {
+                            if let Some(win) = app_handle.get_webview_window("main") {
+                                if !win.is_visible().unwrap_or(false) {
+                                    let _ = win.show();
+                                }
+                            }
+                        }
+                    });
                 }
             }
             if notice && !effective_bg {
@@ -510,6 +561,8 @@ pub fn run() {
             open_path,
             reveal_path,
             set_zoom,
+            set_window_bg,
+            show_main_ready,
             load_icon,
             engine::ensure_engine,
             mcp::mcp_setup_info,
