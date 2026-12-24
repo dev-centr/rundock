@@ -1,7 +1,17 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  StableOptionPanel,
+  StableOptionPanels,
+} from "~/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import {
   Card,
@@ -160,8 +170,40 @@ export default function ContextToolbars(props: {
     return matching.length > 0 ? matching : all;
   });
 
-  const matchingContainerCount = createMemo(
-    () => (dockerData()?.containers ?? []).filter((c) => c.matchesCard).length,
+  const matchingContainers = createMemo(
+    () => (dockerData()?.containers ?? []).filter((c) => c.matchesCard),
+  );
+
+  const matchingContainerCount = createMemo(() => matchingContainers().length);
+
+  const renderContainerList = (containers: DockerBrowseResult["containers"]) => (
+    <div class="max-h-[320px] space-y-2 overflow-auto pr-1">
+      <For each={containers}>
+        {(ct) => (
+          <div class="rounded-md border border-border-subtle bg-surface-0 px-3 py-2 text-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="truncate font-mono text-xs font-semibold">{ct.names || ct.id}</span>
+                <Show when={ct.matchesCard}>
+                  <Badge round variant="outline" class="text-[10px]">
+                    project
+                  </Badge>
+                </Show>
+              </div>
+              <Badge round variant={ct.state === "running" ? "running" : "stopped"}>
+                {ct.state || "unknown"}
+              </Badge>
+            </div>
+            <div class="mt-1 truncate font-mono text-xs text-muted-foreground">
+              {ct.image} · {ct.status}
+            </div>
+            <Show when={ct.ports}>
+              <div class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{ct.ports}</div>
+            </Show>
+          </div>
+        )}
+      </For>
+    </div>
   );
 
   const envEntries = createMemo(() =>
@@ -351,80 +393,64 @@ export default function ContextToolbars(props: {
 
       <Dialog open={dockerOpen()} onOpenChange={setDockerOpen}>
         <DialogContent class="max-w-2xl">
-          <DialogHeader>
+          <DialogHeader class="shrink-0">
             <DialogTitle>Docker containers</DialogTitle>
             <DialogDescription>
               Local containers detected for <strong class="text-foreground">{props.card.project}</strong>.
             </DialogDescription>
           </DialogHeader>
-          <Show
-            when={!dockerLoading()}
-            fallback={<p class="py-4 text-sm text-muted-foreground">Checking local Docker containers…</p>}
-          >
-            <Show when={dockerData()}>
-              {(data) => (
-                <Show
-                  when={data().running}
-                  fallback={
-                    <div class="rounded-md border border-border-subtle bg-surface-2/60 p-4 text-sm">
-                      <p class="font-medium text-foreground">
-                        {data().installed ? "Docker daemon is not running" : "Docker CLI not found"}
-                      </p>
-                      <Show when={data().error}>
-                        <p class="mt-1 font-mono text-xs text-muted-foreground">{data().error}</p>
+          <DialogBody>
+            <Show
+              when={!dockerLoading()}
+              fallback={<p class="py-4 text-sm text-muted-foreground">Checking local Docker containers…</p>}
+            >
+              <Show when={dockerData()}>
+                {(data) => (
+                  <Show
+                    when={data().running}
+                    fallback={
+                      <div class="rounded-md border border-border-subtle bg-surface-2/60 p-4 text-sm">
+                        <p class="font-medium text-foreground">
+                          {data().installed ? "Docker daemon is not running" : "Docker CLI not found"}
+                        </p>
+                        <Show when={data().error}>
+                          <p class="mt-1 font-mono text-xs text-muted-foreground">{data().error}</p>
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span>
+                        {matchingContainerCount() > 0
+                          ? `${matchingContainerCount()} container${matchingContainerCount() === 1 ? "" : "s"} matched this project (${data().containers.length} total)`
+                          : `${data().containers.length} local container${data().containers.length === 1 ? "" : "s"}`}
+                      </span>
+                      <Show when={matchingContainerCount() > 0 && data().containers.length > matchingContainerCount()}>
+                        <Button variant="link" size="xs" onClick={() => setDockerShowAll((v) => !v)}>
+                          {dockerShowAll() ? "Show project only" : "Show all containers"}
+                        </Button>
                       </Show>
                     </div>
-                  }
-                >
-                  <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span>
-                      {matchingContainerCount() > 0
-                        ? `${matchingContainerCount()} container${matchingContainerCount() === 1 ? "" : "s"} matched this project (${data().containers.length} total)`
-                        : `${data().containers.length} local container${data().containers.length === 1 ? "" : "s"}`}
-                    </span>
-                    <Show when={matchingContainerCount() > 0 && data().containers.length > matchingContainerCount()}>
-                      <Button variant="link" size="xs" onClick={() => setDockerShowAll((v) => !v)}>
-                        {dockerShowAll() ? "Show project only" : "Show all containers"}
-                      </Button>
+                    <Show
+                      when={visibleContainers().length > 0}
+                      fallback={<p class="py-3 text-sm text-muted-foreground">No Docker containers found.</p>}
+                    >
+                      <Show
+                        when={matchingContainerCount() > 0 && data().containers.length > matchingContainerCount()}
+                        fallback={renderContainerList(visibleContainers())}
+                      >
+                        <StableOptionPanels scope="docker-filter" active={dockerShowAll() ? "all" : "project"}>
+                          <StableOptionPanel value="project">{renderContainerList(matchingContainers())}</StableOptionPanel>
+                          <StableOptionPanel value="all">{renderContainerList(data().containers)}</StableOptionPanel>
+                        </StableOptionPanels>
+                      </Show>
                     </Show>
-                  </div>
-                  <Show
-                    when={visibleContainers().length > 0}
-                    fallback={<p class="py-3 text-sm text-muted-foreground">No Docker containers found.</p>}
-                  >
-                    <div class="max-h-[320px] space-y-2 overflow-auto pr-1">
-                      <For each={visibleContainers()}>
-                        {(ct) => (
-                          <div class="rounded-md border border-border-subtle bg-surface-0 px-3 py-2 text-sm">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                              <div class="flex min-w-0 items-center gap-2">
-                                <span class="truncate font-mono text-xs font-semibold">{ct.names || ct.id}</span>
-                                <Show when={ct.matchesCard}>
-                                  <Badge round variant="outline" class="text-[10px]">
-                                    project
-                                  </Badge>
-                                </Show>
-                              </div>
-                              <Badge round variant={ct.state === "running" ? "running" : "stopped"}>
-                                {ct.state || "unknown"}
-                              </Badge>
-                            </div>
-                            <div class="mt-1 truncate font-mono text-xs text-muted-foreground">
-                              {ct.image} · {ct.status}
-                            </div>
-                            <Show when={ct.ports}>
-                              <div class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{ct.ports}</div>
-                            </Show>
-                          </div>
-                        )}
-                      </For>
-                    </div>
                   </Show>
-                </Show>
-              )}
+                )}
+              </Show>
             </Show>
-          </Show>
-          <DialogFooter>
+          </DialogBody>
+          <DialogFooter class="shrink-0">
             <Button variant="outline" disabled={dockerLoading()} onClick={() => void loadDocker()}>
               Refresh
             </Button>

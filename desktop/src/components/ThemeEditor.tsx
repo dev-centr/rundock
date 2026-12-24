@@ -1,6 +1,15 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  StableOptionPanel,
+  StableOptionPanels,
+} from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { openUrl, publishThemeDiscussion, saveThemeFile } from "../api";
 import {
@@ -73,19 +82,10 @@ export default function ThemeEditor(props: {
   const baseParsed = () => parseHex(base());
   const groundParsed = () => parseHex(ground());
   const accentParsed = () => parseHex(accent());
-  const graySeed = () => {
-    if (duo()) return (groundParsed()?.s ?? 0) < 8 && (accentParsed()?.s ?? 0) < 8;
-    return (baseParsed()?.s ?? 0) < 8;
-  };
+  const soloGraySeed = () => (baseParsed()?.s ?? 0) < 8;
+  const duoGraySeed = () => (groundParsed()?.s ?? 0) < 8 && (accentParsed()?.s ?? 0) < 8;
 
-  const suggestions = createMemo(() => {
-    if (duo()) {
-      if (!groundParsed() || !accentParsed()) return [];
-      return DUO_PATTERNS.map((pattern) => {
-        const modes = generateDuo(pattern.id, ground(), accent());
-        return modes ? { ...pattern, modes } : null;
-      }).filter((item): item is NonNullable<typeof item> => item !== null);
-    }
+  const soloSuggestions = createMemo(() => {
     if (!baseParsed()) return [];
     return SOLO_PATTERNS.map((pattern) => {
       const modes = generateSolo(pattern.id, base());
@@ -93,9 +93,19 @@ export default function ThemeEditor(props: {
     }).filter((item): item is NonNullable<typeof item> => item !== null);
   });
 
+  const duoSuggestions = createMemo(() => {
+    if (!groundParsed() || !accentParsed()) return [];
+    return DUO_PATTERNS.map((pattern) => {
+      const modes = generateDuo(pattern.id, ground(), accent());
+      return modes ? { ...pattern, modes } : null;
+    }).filter((item): item is NonNullable<typeof item> => item !== null);
+  });
+
   const selected = () => {
-    const id = duo() ? duoPattern() : soloPattern();
-    return suggestions().find((item) => item.id === id) ?? suggestions()[0] ?? null;
+    if (duo()) {
+      return duoSuggestions().find((item) => item.id === duoPattern()) ?? duoSuggestions()[0] ?? null;
+    }
+    return soloSuggestions().find((item) => item.id === soloPattern()) ?? soloSuggestions()[0] ?? null;
   };
 
   const docs = (): { light: ThemeDocument; dark: ThemeDocument } | null => {
@@ -192,150 +202,190 @@ export default function ThemeEditor(props: {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="max-w-3xl">
-        <DialogHeader>
+        <DialogHeader class="shrink-0">
           <DialogTitle>New theme</DialogTitle>
           <DialogDescription>
             Pick one color, or two. Each pattern builds a light theme and a dark theme. Save both, or save just one. They stay separate.
           </DialogDescription>
         </DialogHeader>
 
-        <TextField value={name()} onChange={setName}>
-          <TextFieldLabel>Theme name</TextFieldLabel>
-          <TextFieldInput autocomplete="off" />
-        </TextField>
+        <DialogBody>
+          <TextField value={name()} onChange={setName}>
+            <TextFieldLabel>Theme name</TextFieldLabel>
+            <TextFieldInput autocomplete="off" />
+          </TextField>
 
-        <div role="group" aria-label="How many colors" class="inline-flex w-fit rounded-md border border-border-subtle p-0.5">
-          <button
-            type="button"
-            class={cn("h-9 rounded px-3 text-sm", !duo() ? "bg-surface-3 text-foreground" : "text-muted-foreground")}
-            aria-pressed={!duo()}
-            onClick={() => {
-              setDuo(false);
-              setConfirmPublish(false);
-            }}
-          >
-            One color
-          </button>
-          <button
-            type="button"
-            class={cn("h-9 rounded px-3 text-sm", duo() ? "bg-surface-3 text-foreground" : "text-muted-foreground")}
-            aria-pressed={duo()}
-            onClick={() => {
-              setDuo(true);
-              setConfirmPublish(false);
-            }}
-          >
-            Two colors
-          </button>
-        </div>
+          <div role="group" aria-label="How many colors" class="inline-flex w-fit rounded-md border border-border-subtle p-0.5">
+            <button
+              type="button"
+              class={cn("h-9 rounded px-3 text-sm", !duo() ? "bg-surface-3 text-foreground" : "text-muted-foreground")}
+              aria-pressed={!duo()}
+              onClick={() => {
+                setDuo(false);
+                setConfirmPublish(false);
+              }}
+            >
+              One color
+            </button>
+            <button
+              type="button"
+              class={cn("h-9 rounded px-3 text-sm", duo() ? "bg-surface-3 text-foreground" : "text-muted-foreground")}
+              aria-pressed={duo()}
+              onClick={() => {
+                setDuo(true);
+                setConfirmPublish(false);
+              }}
+            >
+              Two colors
+            </button>
+          </div>
 
-        <div class="flex flex-wrap gap-4">
+          <StableOptionPanels scope="mode" active={duo() ? "duo" : "solo"}>
+            <StableOptionPanel value="solo" class="flex flex-col gap-4">
+              <div class="flex flex-wrap gap-4">
+                {colorField("Base color", base, (v) => {
+                  setBase(v);
+                  setConfirmPublish(false);
+                })}
+              </div>
+
+              <Show when={soloGraySeed()}>
+                <p class="text-xs text-muted-foreground">
+                  This color has almost no hue, so the patterns stay gray. Pick a stronger color to see them differ.
+                </p>
+              </Show>
+
+              <div class="grid gap-2 sm:grid-cols-2" role="listbox" aria-label="Palette patterns">
+                <For each={soloSuggestions()}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={soloPattern() === item.id}
+                      class={cn(
+                        "flex min-h-10 items-start gap-3 rounded-lg border p-3 text-left",
+                        soloPattern() === item.id
+                          ? "border-border-strong bg-surface-2"
+                          : "border-border-subtle bg-surface-1 hover:bg-surface-2",
+                      )}
+                      onClick={() => {
+                        setSoloPattern(item.id);
+                        setConfirmPublish(false);
+                      }}
+                    >
+                      <Swatch tokens={item.modes.light} />
+                      <span class="min-w-0">
+                        <span class="block text-sm font-medium">{item.name}</span>
+                        <span class="block text-xs text-muted-foreground">{item.blurb}</span>
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </StableOptionPanel>
+
+            <StableOptionPanel value="duo" class="flex flex-col gap-4">
+              <div class="flex flex-wrap gap-4">
+                {colorField("Ground", ground, setGround)}
+                {colorField("Accent", accent, setAccent)}
+              </div>
+
+              <Show when={duoGraySeed()}>
+                <p class="text-xs text-muted-foreground">
+                  This color has almost no hue, so the patterns stay gray. Pick a stronger color to see them differ.
+                </p>
+              </Show>
+
+              <div class="grid gap-2 sm:grid-cols-2" role="listbox" aria-label="Palette patterns">
+                <For each={duoSuggestions()}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={duoPattern() === item.id}
+                      class={cn(
+                        "flex min-h-10 items-start gap-3 rounded-lg border p-3 text-left",
+                        duoPattern() === item.id
+                          ? "border-border-strong bg-surface-2"
+                          : "border-border-subtle bg-surface-1 hover:bg-surface-2",
+                      )}
+                      onClick={() => {
+                        setDuoPattern(item.id);
+                        setConfirmPublish(false);
+                      }}
+                    >
+                      <Swatch tokens={item.modes.light} />
+                      <span class="min-w-0">
+                        <span class="block text-sm font-medium">{item.name}</span>
+                        <span class="block text-xs text-muted-foreground">{item.blurb}</span>
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </StableOptionPanel>
+          </StableOptionPanels>
+
+          <Show when={selected()}>
+            {(pick) => (
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <ModePreview label="Light" tokens={pick().modes.light} scheme="light" />
+                <ModePreview label="Dark" tokens={pick().modes.dark} scheme="dark" />
+              </div>
+            )}
+          </Show>
+
+          <Show when={notice()}>
+            <p role="status" class="text-sm text-muted-foreground">
+              {notice()}
+            </p>
+          </Show>
+        </DialogBody>
+
+        <div class="shrink-0">
           <Show
-            when={duo()}
-            fallback={colorField("Base color", base, (v) => {
-              setBase(v);
-              setConfirmPublish(false);
-            })}
+            when={confirmPublish()}
+            fallback={
+              <div class="flex flex-wrap gap-2">
+                <Button onClick={() => onSave("both")} disabled={busy()}>
+                  Save both
+                </Button>
+                <Button variant="outline" onClick={() => onSave("light")} disabled={busy()}>
+                  Save light
+                </Button>
+                <Button variant="outline" onClick={() => onSave("dark")} disabled={busy()}>
+                  Save dark
+                </Button>
+                <Button variant="outline" onClick={() => void onExport("light")} disabled={busy()}>
+                  Export light
+                </Button>
+                <Button variant="outline" onClick={() => void onExport("dark")} disabled={busy()}>
+                  Export dark
+                </Button>
+                <Button variant="outline" onClick={() => setConfirmPublish(true)} disabled={busy()}>
+                  Publish
+                </Button>
+              </div>
+            }
           >
-            <div class="flex flex-wrap gap-4">
-              {colorField("Ground", ground, setGround)}
-              {colorField("Accent", accent, setAccent)}
+            <div class="rounded-lg border border-border-subtle bg-surface-2 p-3">
+              <p class="text-sm">
+                Publish <span class="font-medium">{name().trim() || "this theme"}</span> to the Rundock discussions on GitHub? Each post is one scheme, and the file is public.
+              </p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <Button onClick={() => void onPublish("light")} disabled={busy()}>
+                  {busy() ? "Publishing…" : "Publish light"}
+                </Button>
+                <Button onClick={() => void onPublish("dark")} disabled={busy()}>
+                  {busy() ? "Publishing…" : "Publish dark"}
+                </Button>
+                <Button variant="outline" onClick={() => setConfirmPublish(false)} disabled={busy()}>
+                  Cancel
+                </Button>
+              </div>
             </div>
           </Show>
         </div>
-
-        <Show when={graySeed()}>
-          <p class="text-xs text-muted-foreground">
-            This color has almost no hue, so the patterns stay gray. Pick a stronger color to see them differ.
-          </p>
-        </Show>
-
-        <div class="grid gap-2 sm:grid-cols-2" role="listbox" aria-label="Palette patterns">
-          <For each={suggestions()}>
-            {(item) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected={(duo() ? duoPattern() : soloPattern()) === item.id}
-                class={cn(
-                  "flex min-h-10 items-start gap-3 rounded-lg border p-3 text-left",
-                  (duo() ? duoPattern() : soloPattern()) === item.id
-                    ? "border-border-strong bg-surface-2"
-                    : "border-border-subtle bg-surface-1 hover:bg-surface-2",
-                )}
-                onClick={() => {
-                  if (duo()) setDuoPattern(item.id as DuoPattern);
-                  else setSoloPattern(item.id as SoloPattern);
-                  setConfirmPublish(false);
-                }}
-              >
-                <Swatch tokens={item.modes.light} />
-                <span class="min-w-0">
-                  <span class="block text-sm font-medium">{item.name}</span>
-                  <span class="block text-xs text-muted-foreground">{item.blurb}</span>
-                </span>
-              </button>
-            )}
-          </For>
-        </div>
-
-        <Show when={selected()}>
-          {(pick) => (
-            <div class="flex flex-col gap-2 sm:flex-row">
-              <ModePreview label="Light" tokens={pick().modes.light} scheme="light" />
-              <ModePreview label="Dark" tokens={pick().modes.dark} scheme="dark" />
-            </div>
-          )}
-        </Show>
-
-        <Show when={notice()}>
-          <p role="status" class="text-sm text-muted-foreground">
-            {notice()}
-          </p>
-        </Show>
-
-        <Show
-          when={confirmPublish()}
-          fallback={
-            <div class="flex flex-wrap gap-2">
-              <Button onClick={() => onSave("both")} disabled={busy()}>
-                Save both
-              </Button>
-              <Button variant="outline" onClick={() => onSave("light")} disabled={busy()}>
-                Save light
-              </Button>
-              <Button variant="outline" onClick={() => onSave("dark")} disabled={busy()}>
-                Save dark
-              </Button>
-              <Button variant="outline" onClick={() => void onExport("light")} disabled={busy()}>
-                Export light
-              </Button>
-              <Button variant="outline" onClick={() => void onExport("dark")} disabled={busy()}>
-                Export dark
-              </Button>
-              <Button variant="outline" onClick={() => setConfirmPublish(true)} disabled={busy()}>
-                Publish
-              </Button>
-            </div>
-          }
-        >
-          <div class="rounded-lg border border-border-subtle bg-surface-2 p-3">
-            <p class="text-sm">
-              Publish <span class="font-medium">{name().trim() || "this theme"}</span> to the Rundock discussions on GitHub? Each post is one scheme, and the file is public.
-            </p>
-            <div class="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => void onPublish("light")} disabled={busy()}>
-                {busy() ? "Publishing…" : "Publish light"}
-              </Button>
-              <Button onClick={() => void onPublish("dark")} disabled={busy()}>
-                {busy() ? "Publishing…" : "Publish dark"}
-              </Button>
-              <Button variant="outline" onClick={() => setConfirmPublish(false)} disabled={busy()}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </Show>
       </DialogContent>
     </Dialog>
   );
