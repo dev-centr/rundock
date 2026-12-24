@@ -1,6 +1,15 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.15 (2026-12-23)
+
+=== Tier 1 external-process log attachment and Orbital Core identity pin
+
+* Added Tier 1 non-invasive stdout/log inspection (`extlog.d`, zero debugger/injection/anti-cheat footprint): probes PEB `StandardOutput`/`StandardError` handles for observed processes to distinguish disk files (`file`), Windows console buffers (`console`), anonymous pipes (`pipe`), and `NUL` (`null`), and surfaces the result on the card.
+* Added `POST /v1/cards/:ref/attach-log` and `/detach-log` plus the hidden `rundock _peek-console --pid <pid> --tail <N>` helper (`AttachConsole` + `ReadConsoleOutputCharacterW`, throttled 1.5 s per card) so users can tail redirected log files or stream console buffers directly inside `Details` without restarting the process.
+* Updated `Details` observed banner with `Attach Log File` / `Attach Console Output` / `Detach Log` buttons, an attached status badge, and clear explanations when stdout is bound to an anonymous pipe.
+* Updated the pinned DevCentr brand mark (`identity.pin.json` tag `2`, `identity.pin/mark.svg`) to the new Orbital Core icon.
+
 == 0.1.14 (2026-12-23)
 
 === Engine memory/CPU fixes, card & Details overhaul, and fullscreen-safe toast notices
