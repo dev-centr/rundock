@@ -1,6 +1,15 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.19 (2026-12-25)
+
+=== Top bar controls, Details & Engine headers, and action bar polish
+
+* Fixed unresponsive frameless title bar controls (Minimize, Maximize/Restore, Hide) and drag-to-move by routing them through explicit Rust Tauri commands (`window_minimize`, `window_toggle_maximize`, `window_is_maximized`, `window_hide`, `window_start_dragging`), layering header content explicitly above `LiquidGlassBar`, marking interactive controls `data-no-drag="true"`, handling drag/double-click directly on `header[data-rundock-titlebar]` (without double-firing `drag.js`), focusing the main window on reveal, and adding explicit maximize/unmaximize/internal-toggle-maximize permissions to `capabilities/default.json`.
+* Aligned the Details page header icon (`38px`) vertically with the project title, branch/worktree pill, `Detected` badge, and `Open in DevCentr`, moving status/command tags, command summary, and URL directly beneath flush with the icon's left edge.
+* Updated the Rundock engine status page with a visually distinct centered hero card (icon top and center, badges and description below) and centered action toolbar.
+* Refined Details action bar mutually exclusive state buttons (`Start`/`Resume`, `Stop`, `Pause`): active state keeps its vivid hue, non-current enabled buttons use a neutral face with a colored bottom edge, disabled non-current buttons stay plain neutral without a colored edge, and `Send to Agent…` keeps its blue styling.
+
 == 0.1.18 (2026-12-24)
 
 === Frame glass style setting (`Glass`, `Frost`, `Dark`)
