@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.20 (2026-12-25)
+
+=== IPC deadlock fix, notice visibility sync, and dedicated Settings page
+
+* Fixed a Windows WebView2 IPC deadlock caused by creating the clickable toast window inside a synchronous `show_toast_notice` Tauri command, which froze window controls (Minimize, Maximize/Restore, Hide, drag) and IPC calls after the first toast notification. Converted `show_toast_notice` and the window/widget lifecycle commands to `async` Tauri commands so window creation and control dispatch never block WebView2's IPC thread.
+* Fixed `--notice` startup and non-activating toast window visibility desync with `tao`'s internal `WindowFlags::VISIBLE` state by tracking `--notice` launches, syncing `window.show()` before minimizing/maximizing already-visible windows, and falling back to Win32 `ShowWindow(SW_HIDE)` when hiding windows or dismissing toasts.
+* Separated the footer **Settings** button onto its own **Settings** page (`Desktop widget`, `Process discovery rules`, `Keyboard`, and `Updates & diagnostics`), keeping the top-bar status pill dedicated to **Rundock engine** status and daemon diagnostics.
+
 == 0.1.19 (2026-12-25)
 
 === Top bar controls, Details & Engine headers, and action bar polish
