@@ -305,23 +305,41 @@ export default function App() {
     }
   };
 
+  const onTitlebarMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (target && typeof target.closest === "function") {
+      if (target.closest('button, input, a, select, textarea, [role="button"], [data-no-drag="true"]')) {
+        return;
+      }
+    }
+    if (e.detail === 2) {
+      e.preventDefault();
+      void invoke("window_toggle_maximize").catch((err) => console.error("window_toggle_maximize failed:", err));
+    } else if (e.detail === 1) {
+      e.preventDefault();
+      void invoke("window_start_dragging").catch((err) => console.error("window_start_dragging failed:", err));
+    }
+  };
+
   return (
     <div class={cn("rundock-bg-gradient relative h-full overflow-hidden", noticeGlow() && "notice-glow")} data-view-check-page="workspace">
       <header
-        data-tauri-drag-region
+        data-rundock-titlebar
         data-glass-style={glassStyle()}
         class="rundock-glass-bar pointer-events-auto absolute inset-x-0 top-0 z-[60] grid h-12 shrink-0 select-none grid-cols-[1fr_auto_1fr] items-stretch border-b"
+        onMouseDown={onTitlebarMouseDown}
       >
         <LiquidGlassBar edge="top" />
-        <div class="flex min-w-0 items-center self-stretch pl-4" data-tauri-drag-region>
+        <div class="relative z-10 flex min-w-0 items-center self-stretch pl-4">
           <RundockMark size={22} class="pointer-events-none mr-2 shrink-0" />
-          <span class="font-display text-base font-semibold tracking-tight text-foreground" data-tauri-drag-region>
+          <span class="font-display text-base font-semibold tracking-tight text-foreground">
             Rundock
           </span>
         </div>
 
-        <div class="flex items-center justify-center gap-2 px-2" data-testid="topbar-center-group">
-          <div class="relative w-52 shrink sm:w-56">
+        <div class="relative z-10 flex items-center justify-center gap-2 px-2" data-testid="topbar-center-group">
+          <div class="relative w-52 shrink sm:w-56" data-no-drag="true">
             <TextField class="w-full select-text" value={query()} onChange={onFilterChange}>
               <TextFieldLabel class="sr-only">Find</TextFieldLabel>
               <TextFieldInput
@@ -342,6 +360,7 @@ export default function App() {
 
           <button
             type="button"
+            data-no-drag="true"
             class={cn(
               "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               view().kind === "engine"
@@ -357,8 +376,8 @@ export default function App() {
           </button>
         </div>
 
-        <div class="flex min-w-0 items-stretch justify-end">
-          <div class="min-w-0 flex-1" data-tauri-drag-region />
+        <div class="relative z-10 flex min-w-0 items-stretch justify-end">
+          <div class="min-w-0 flex-1" />
           <WindowControls />
         </div>
       </header>

@@ -376,6 +376,7 @@
 
 /* Keep the draggable titlebar and its window controls clickable even while a
  * modal dialog sets pointer-events: none on body. */
+header[data-rundock-titlebar],
 header[data-tauri-drag-region] {
   pointer-events: auto !important;
 }

@@ -322,18 +322,31 @@ export default function Details(props: { card: Card; onBack: () => void; onError
     }
   };
 
+  const startDisabled = () => !!busyReason() || running();
+  const stopDisabled = () => !!busyReason() || stoppedState();
+  const pauseDisabled = () => !!busyReason() || paused() || c().status !== "running";
+
+  const passiveEdgeBase =
+    "relative gap-1.5 overflow-hidden after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:transition-colors";
+
   const startBtnCls = () =>
     running()
       ? "gap-1.5 border-emerald-500/75 bg-emerald-500/20 font-semibold text-emerald-700 aria-disabled:opacity-100 aria-disabled:hover:bg-emerald-500/20 dark:text-emerald-300"
-      : "gap-1.5 border-emerald-500/25 bg-emerald-500/5 text-emerald-700/65 hover:border-emerald-500/60 hover:bg-emerald-500/15 hover:text-emerald-700 dark:text-emerald-300/65 dark:hover:text-emerald-200";
+      : startDisabled()
+        ? "gap-1.5"
+        : cn(passiveEdgeBase, "after:bg-emerald-500/85 hover:after:bg-emerald-500 dark:after:bg-emerald-400/85");
   const stopBtnCls = () =>
     stoppedState()
       ? "gap-1.5 border-red-500/75 bg-red-500/20 font-semibold text-red-700 aria-disabled:opacity-100 aria-disabled:hover:bg-red-500/20 dark:text-red-300"
-      : "gap-1.5 border-red-500/25 bg-red-500/5 text-red-700/65 hover:border-red-500/60 hover:bg-red-500/15 hover:text-red-700 dark:text-red-300/65 dark:hover:text-red-200";
+      : stopDisabled()
+        ? "gap-1.5"
+        : cn(passiveEdgeBase, "after:bg-red-500/85 hover:after:bg-red-500 dark:after:bg-red-400/85");
   const pauseBtnCls = () =>
     paused()
       ? "gap-1.5 border-amber-500/75 bg-amber-500/20 font-semibold text-amber-800 aria-disabled:opacity-100 aria-disabled:hover:bg-amber-500/20 dark:text-amber-300"
-      : "gap-1.5 border-amber-500/25 bg-amber-500/5 text-amber-800/65 hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-800 dark:text-amber-300/65 dark:hover:text-amber-200";
+      : pauseDisabled()
+        ? "gap-1.5"
+        : cn(passiveEdgeBase, "after:bg-amber-500/85 hover:after:bg-amber-500 dark:after:bg-amber-400/85");
   const excludeBtnCls =
     "gap-1.5 border-border-strong bg-white text-zinc-900 hover:bg-zinc-100 dark:border-white/75 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200";
   const sendAgentBtnCls =
@@ -341,38 +354,44 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
   return (
     <section class="mx-auto flex max-w-6xl flex-col gap-4">
-      <header class="flex flex-wrap items-start gap-4">
-        <CardIcon card={c()} size={56} />
-        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 class="truncate font-display text-2xl font-semibold tracking-tight">{c().project}</h1>
-            <Show when={wtBadgeLabel()}>
-              <Badge
-                round
-                variant="outline"
-                class="shrink-0 gap-1 border-border-strong/60 bg-surface-2 font-mono text-xs text-foreground"
-                title={wt()?.path ? `Worktree: ${wt()!.path}` : `Worktree: ${wtBadgeLabel()}`}
-              >
-                <svg viewBox="0 0 24 24" class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="6" y1="3" x2="6" y2="15" />
-                  <circle cx="18" cy="6" r="3" />
-                  <circle cx="6" cy="18" r="3" />
-                  <path d="M18 9a9 9 0 0 1-9 9" />
-                </svg>
-                {wtBadgeLabel()}
-              </Badge>
-            </Show>
-            <Show when={c().observed}>
-              <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running outside of Rundock.">
-                Detected
-              </Badge>
-            </Show>
+      <header class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div class="flex min-w-0 flex-1 items-center gap-3">
+            <CardIcon card={c()} size={38} />
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 class="truncate font-display text-2xl font-semibold leading-tight tracking-tight">{c().project}</h1>
+              <Show when={wtBadgeLabel()}>
+                <Badge
+                  round
+                  variant="outline"
+                  class="shrink-0 gap-1 border-border-strong/60 bg-surface-2 font-mono text-xs text-foreground"
+                  title={wt()?.path ? `Worktree: ${wt()!.path}` : `Worktree: ${wtBadgeLabel()}`}
+                >
+                  <svg viewBox="0 0 24 24" class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="6" y1="3" x2="6" y2="15" />
+                    <circle cx="18" cy="6" r="3" />
+                    <circle cx="6" cy="18" r="3" />
+                    <path d="M18 9a9 9 0 0 1-9 9" />
+                  </svg>
+                  {wtBadgeLabel()}
+                </Badge>
+              </Show>
+              <Show when={c().observed}>
+                <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running outside of Rundock.">
+                  Detected
+                </Badge>
+              </Show>
+            </div>
           </div>
-          <Show when={commandSummary()}>
-            <p class="break-all font-mono text-xs text-muted-foreground" title={commandSummary()}>
-              {commandSummary()}
-            </p>
-          </Show>
+          <div class="ml-auto flex shrink-0 items-center gap-2">
+            <span class="text-xs font-medium text-muted-foreground">Open in</span>
+            <Button variant="outline" class="gap-2" onClick={openDevCentr} title="Open this repository in DevCentr">
+              <DevCentrMark class="size-4" />
+              <span>DevCentr</span>
+            </Button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-1.5">
           <div class="flex flex-wrap items-center gap-1.5">
             <Badge round variant="subtle" title={`Command id. Example: rundock stop "${c().id}"`}>
               {c().id}
@@ -392,6 +411,11 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               </Badge>
             </Show>
           </div>
+          <Show when={commandSummary()}>
+            <p class="break-all font-mono text-xs text-muted-foreground" title={commandSummary()}>
+              {commandSummary()}
+            </p>
+          </Show>
           <Show when={c().url}>
             <a
               class="w-fit font-mono text-sm"
@@ -404,13 +428,6 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               {c().url}
             </a>
           </Show>
-        </div>
-        <div class="ml-auto flex items-center gap-2">
-          <span class="text-xs font-medium text-muted-foreground">Open in</span>
-          <Button variant="outline" class="gap-2" onClick={openDevCentr} title="Open this repository in DevCentr">
-            <DevCentrMark class="size-4" />
-            <span>DevCentr</span>
-          </Button>
         </div>
       </header>
 

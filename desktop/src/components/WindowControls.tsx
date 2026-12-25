@@ -1,4 +1,5 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { cn } from "~/lib/utils";
 
@@ -7,22 +8,57 @@ export default function WindowControls() {
   const win = getCurrentWindow();
   const [maximized, setMaximized] = createSignal(false);
 
+  const syncMaximized = () => {
+    void invoke<boolean>("window_is_maximized")
+      .then(setMaximized)
+      .catch(() => win.isMaximized().then(setMaximized).catch(() => {}));
+  };
+
   onMount(() => {
-    void win.isMaximized().then(setMaximized);
+    syncMaximized();
     const listen = win.onResized(() => {
-      void win.isMaximized().then(setMaximized);
+      syncMaximized();
     });
     onCleanup(() => {
-      void listen.then((unlisten) => unlisten());
+      void listen.then((unlisten) => unlisten()).catch(() => {});
     });
   });
+
+  const handleMinimize = () => {
+    void invoke("window_minimize").catch(() => win.minimize().catch((e) => console.error("minimize failed:", e)));
+  };
+
+  const handleToggleMaximize = () => {
+    void invoke<boolean>("window_toggle_maximize")
+      .then(setMaximized)
+      .catch(() =>
+        win
+          .toggleMaximize()
+          .then(syncMaximized)
+          .catch((e) => console.error("toggleMaximize failed:", e)),
+      );
+  };
+
+  const handleHide = () => {
+    void invoke("window_hide").catch(() => win.close().catch((e) => console.error("hide failed:", e)));
+  };
+
+  const stopDrag = (e: MouseEvent) => {
+    e.stopPropagation();
+  };
 
   const btn =
     "inline-flex h-full w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
   return (
-    <div class="flex h-full shrink-0">
-      <button type="button" class={btn} aria-label="Minimize" onClick={() => void win.minimize()}>
+    <div class="relative z-10 flex h-full shrink-0" data-tauri-drag-region="false" data-no-drag="true">
+      <button
+        type="button"
+        class={btn}
+        aria-label="Minimize"
+        onMouseDown={stopDrag}
+        onClick={handleMinimize}
+      >
         <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
           <path d="M1 6h10" fill="none" stroke="currentColor" stroke-width="1.2" />
         </svg>
@@ -31,7 +67,8 @@ export default function WindowControls() {
         type="button"
         class={btn}
         aria-label={maximized() ? "Restore" : "Maximize"}
-        onClick={() => void win.toggleMaximize()}
+        onMouseDown={stopDrag}
+        onClick={handleToggleMaximize}
       >
         <Show
           when={maximized()}
@@ -52,7 +89,8 @@ export default function WindowControls() {
         class={cn(btn, "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f] active:text-white")}
         aria-label="Hide"
         title="Hide to the background. Rundock keeps running."
-        onClick={() => void win.close()}
+        onMouseDown={stopDrag}
+        onClick={handleHide}
       >
         <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
           <path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" stroke-width="1.2" />

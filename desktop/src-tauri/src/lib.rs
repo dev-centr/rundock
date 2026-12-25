@@ -155,8 +155,41 @@ fn show_main_ready(app: tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         if !w.is_visible().unwrap_or(false) {
             let _ = w.show();
+            let _ = w.set_focus();
         }
     }
+}
+
+#[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window.is_maximized().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let was_max = window.is_maximized().map_err(|e| e.to_string())?;
+    if was_max {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn window_hide(app: tauri::AppHandle) {
+    widget::hide_to_background(&app);
+}
+
+#[tauri::command]
+fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
 }
 
 fn mime_for(p: &Path) -> Option<&'static str> {
@@ -563,6 +596,11 @@ pub fn run() {
             set_zoom,
             set_window_bg,
             show_main_ready,
+            window_minimize,
+            window_is_maximized,
+            window_toggle_maximize,
+            window_hide,
+            window_start_dragging,
             load_icon,
             engine::ensure_engine,
             mcp::mcp_setup_info,

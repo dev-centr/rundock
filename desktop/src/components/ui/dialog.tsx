@@ -306,7 +306,7 @@ const DialogContent = <T extends ValidComponent = "div">(props: PolymorphicProps
       return true;
     }
     const target = orig.target as HTMLElement | null;
-    return !!(target && typeof target.closest === "function" && target.closest("header[data-tauri-drag-region]"));
+    return !!(target && typeof target.closest === "function" && target.closest("header[data-rundock-titlebar], header[data-tauri-drag-region]"));
   };
 
   return (

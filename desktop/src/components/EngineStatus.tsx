@@ -235,13 +235,13 @@ export default function EngineStatusPage(props: {
 
   return (
     <section class="mx-auto flex max-w-6xl flex-col gap-4">
-      <header class="flex flex-wrap items-start gap-4">
-        <div class="grid size-14 flex-none place-items-center rounded-[12px] border border-border-subtle bg-surface-2">
-          <RundockMark size={38} />
+      <header class="flex flex-col items-center gap-3 rounded-xl border border-border-subtle/80 bg-surface-1/75 px-6 py-6 text-center shadow-tile">
+        <div class="grid size-16 flex-none place-items-center rounded-2xl border border-border-subtle bg-surface-2 shadow-[0_0_28px_-8px_hsl(var(--copper)/0.4)] ring-1 ring-primary/20">
+          <RundockMark size={44} />
         </div>
-        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 class="truncate font-display text-2xl font-semibold tracking-tight">Rundock engine</h1>
-          <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-col items-center gap-2">
+          <h1 class="font-display text-2xl font-semibold tracking-tight">Rundock engine</h1>
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
             <Badge round variant={statusMeta().variant}>
               <span class={cn("size-1.5 rounded-full bg-current", statusMeta().pulse && "animate-pulse-dot")} aria-hidden="true" />
               {statusMeta().label}
@@ -262,13 +262,13 @@ export default function EngineStatusPage(props: {
               </Badge>
             </Show>
           </div>
-          <p class="text-sm text-muted-foreground">
+          <p class="max-w-xl text-sm text-muted-foreground">
             Headless session daemon. Closing the desktop window stops nothing; cards and logs stay owned by the engine.
           </p>
         </div>
       </header>
 
-      <div class="flex flex-wrap items-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile">
+      <div class="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-toolbar-1-border bg-toolbar-1 p-2.5 shadow-tile">
         <Button size="sm" variant="outline" disabled={busy()} onClick={() => void doRefresh()}>
           Refresh
         </Button>
