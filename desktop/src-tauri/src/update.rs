@@ -415,7 +415,7 @@ pub async fn update_apply(app: tauri::AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(prepare_apply)
         .await
         .map_err(|e| e.to_string())??;
-    crate::widget::quit_app(app);
+    crate::widget::quit_app(app).await;
     Ok(())
 }
 

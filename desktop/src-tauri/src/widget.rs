@@ -33,6 +33,7 @@ pub struct ToastPayload {
 
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+static STARTED_AS_NOTICE: AtomicBool = AtomicBool::new(false);
 
 pub fn allow_exit() -> bool {
     ALLOW_EXIT.load(Ordering::SeqCst)
@@ -40,6 +41,14 @@ pub fn allow_exit() -> bool {
 
 pub fn set_started_in_background(v: bool) {
     STARTED_IN_BACKGROUND.store(v, Ordering::SeqCst);
+}
+
+pub fn set_started_as_notice(v: bool) {
+    STARTED_AS_NOTICE.store(v, Ordering::SeqCst);
+}
+
+pub fn is_started_as_notice() -> bool {
+    STARTED_AS_NOTICE.load(Ordering::SeqCst)
 }
 
 /// Missing preference means on. Only an explicit 0 turns sign-in start off.
@@ -73,6 +82,7 @@ mod win {
     const QUNS_BUSY: i32 = 2;
     const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
     const QUNS_PRESENTATION_MODE: i32 = 4;
+    const SW_HIDE: i32 = 0;
     const SW_SHOWNOACTIVATE: i32 = 4;
     const HWND_TOPMOST: isize = -1;
     const HWND_NOTOPMOST: isize = -2;
@@ -191,6 +201,14 @@ mod win {
     pub fn show_no_activate(hwnd: isize) {
         unsafe {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    pub fn hide_window(hwnd: isize) {
+        if hwnd != 0 {
+            unsafe {
+                ShowWindow(hwnd, SW_HIDE);
+            }
         }
     }
 
@@ -405,6 +423,7 @@ mod win {
     pub fn ensure_autostart_default() {}
     pub fn flash_slow(_hwnd: isize) {}
     pub fn raise_no_activate(_hwnd: isize, _topmost: bool) {}
+    pub fn hide_window(_hwnd: isize) {}
     pub fn make_toast_non_activating(_hwnd: isize) {}
     pub fn primary_work_area() -> Option<(i32, i32, i32, i32)> {
         None
@@ -440,9 +459,17 @@ pub fn reveal_and_focus(app: &AppHandle) {
     }
 }
 
+fn force_hide_window(w: &tauri::WebviewWindow) {
+    let _ = w.hide();
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        win::hide_window(hwnd.0 as isize);
+    }
+}
+
 /// Bring the window above other windows WITHOUT stealing keyboard focus.
 /// Fullscreen apps wait.
-fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
+pub(crate) fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
     if win::is_fullscreen_active() {
         return Ok(PresenceResult {
             visible: false,
@@ -486,7 +513,7 @@ fn raise_main(app: &AppHandle) -> Result<PresenceResult, String> {
 
 /// Show the window above others without stealing focus. Used when a server is noticed.
 #[tauri::command]
-pub fn surface_notice(app: AppHandle) -> Result<PresenceResult, String> {
+pub async fn surface_notice(app: AppHandle) -> Result<PresenceResult, String> {
     raise_main(&app)
 }
 
@@ -508,8 +535,9 @@ fn position_toast_window(w: &tauri::WebviewWindow) {
 }
 
 /// Show or update the non-activating clickable toast notification window (hidden during fullscreen).
+/// Runs as an `async` Tauri command so `WebviewWindowBuilder::build()` does not deadlock WebView2 IPC on Windows.
 #[tauri::command]
-pub fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<bool, String> {
+pub async fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<bool, String> {
     if win::is_fullscreen_active() {
         return Ok(false);
     }
@@ -552,16 +580,16 @@ pub fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<bool, 
 }
 
 #[tauri::command]
-pub fn dismiss_toast_notice(app: AppHandle) {
+pub async fn dismiss_toast_notice(app: AppHandle) {
     if let Some(w) = app.get_webview_window("toast") {
-        let _ = w.hide();
+        force_hide_window(&w);
     }
 }
 
 #[tauri::command]
-pub fn activate_toast_target(app: AppHandle, card_key: String) {
+pub async fn activate_toast_target(app: AppHandle, card_key: String) {
     if let Some(w) = app.get_webview_window("toast") {
-        let _ = w.hide();
+        force_hide_window(&w);
     }
     reveal_and_focus(&app);
     let _ = app.emit("rundock://focus-card", serde_json::json!({ "cardKey": card_key }));
@@ -574,7 +602,7 @@ pub fn ensure_autostart_default() {
 pub fn hide_to_background(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_skip_taskbar(true);
-        let _ = w.hide();
+        force_hide_window(&w);
         let _ = app.emit("rundock://hidden", serde_json::json!({}));
     }
 }
@@ -587,7 +615,7 @@ pub fn is_fullscreen_active() -> bool {
 /// Show/hide the persistent window and modulate taskbar presence without stealing
 /// focus or interrupting fullscreen apps when `activate == false`.
 #[tauri::command]
-pub fn set_widget_presence(
+pub async fn set_widget_presence(
     app: AppHandle,
     visible: bool,
     skip_taskbar: bool,
@@ -630,7 +658,7 @@ pub fn set_widget_presence(
         })
     } else {
         let _ = w.set_skip_taskbar(skip_taskbar);
-        let _ = w.hide();
+        force_hide_window(&w);
         Ok(PresenceResult {
             visible: false,
             skip_taskbar,
@@ -669,9 +697,9 @@ mod tests {
     }
 }
 
-/// Explicit quit from the Engine Status page (normal window close hides instead).
+/// Explicit quit from the Settings page (normal window close hides instead).
 #[tauri::command]
-pub fn quit_app(app: AppHandle) {
+pub async fn quit_app(app: AppHandle) {
     ALLOW_EXIT.store(true, Ordering::SeqCst);
     app.exit(0);
 }

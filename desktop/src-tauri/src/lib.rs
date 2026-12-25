@@ -114,7 +114,7 @@ fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
 
 /// Set the webview zoom factor (clamped to 0.5..=2.0).
 #[tauri::command]
-fn set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
+async fn set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
     if !scale.is_finite() {
         return Err("invalid zoom scale".into());
     }
@@ -140,7 +140,7 @@ fn initial_window_bg() -> tauri::window::Color {
 
 /// Sync the native WebView2 background color with the active theme to avoid white flashes.
 #[tauri::command]
-fn set_window_bg(window: tauri::WebviewWindow, r: u8, g: u8, b: u8) -> Result<(), String> {
+async fn set_window_bg(window: tauri::WebviewWindow, r: u8, g: u8, b: u8) -> Result<(), String> {
     window
         .set_background_color(Some(tauri::window::Color(r, g, b, 255)))
         .map_err(|e| e.to_string())
@@ -148,8 +148,12 @@ fn set_window_bg(window: tauri::WebviewWindow, r: u8, g: u8, b: u8) -> Result<()
 
 /// Reveal the main window once the frontend has committed its first themed paint.
 #[tauri::command]
-fn show_main_ready(app: tauri::AppHandle) {
+async fn show_main_ready(app: tauri::AppHandle) {
     if widget::started_in_background() {
+        return;
+    }
+    if widget::is_started_as_notice() {
+        let _ = widget::raise_main(&app);
         return;
     }
     if let Some(w) = app.get_webview_window("main") {
@@ -161,17 +165,25 @@ fn show_main_ready(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+async fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.show();
+    }
     window.minimize().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String> {
+async fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String> {
     window.is_maximized().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+async fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if window.is_visible().unwrap_or(false) {
+        // Sync tao's internal WindowFlags::VISIBLE when the window was revealed via SW_SHOWNOACTIVATE (--notice);
+        // otherwise tao's maximize() sees !VISIBLE and calls ShowWindow(SW_HIDE) instead of maximizing.
+        let _ = window.show();
+    }
     let was_max = window.is_maximized().map_err(|e| e.to_string())?;
     if was_max {
         window.unmaximize().map_err(|e| e.to_string())?;
@@ -183,12 +195,12 @@ fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> 
 }
 
 #[tauri::command]
-fn window_hide(app: tauri::AppHandle) {
+async fn window_hide(app: tauri::AppHandle) {
     widget::hide_to_background(&app);
 }
 
 #[tauri::command]
-fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
+async fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())
 }
 
@@ -504,6 +516,7 @@ pub fn run() {
     let notice = std::env::args().any(|a| a == "--notice");
     let effective_bg = background || (notice && widget::is_fullscreen_active());
     widget::set_started_in_background(effective_bg);
+    widget::set_started_as_notice(notice && !effective_bg);
     let Some(wake_handle) = widget::acquire_single_instance(effective_bg) else {
         return;
     };
@@ -540,7 +553,7 @@ pub fn run() {
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(250));
-                    let _ = widget::surface_notice(app_handle);
+                    let _ = widget::raise_main(&app_handle);
                 });
             }
             app_essentials::tauri_commands::setup_app_essentials(

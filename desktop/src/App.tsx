@@ -28,6 +28,7 @@ import DiscoveryDialog from "./components/DiscoveryDialog";
 import DockModal from "./components/DockModal";
 import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
+import SettingsPage from "./components/SettingsPage";
 import ThemePage from "./components/ThemePage";
 import ThemeToggle from "./components/ThemeToggle";
 import { RundockMark } from "./components/Icons";
@@ -38,7 +39,12 @@ import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 import LiquidGlassBar from "./components/LiquidGlassBar";
 import WindowControls from "./components/WindowControls";
 
-type PageView = { kind: "home" } | { kind: "card"; key: string } | { kind: "engine" } | { kind: "themes" };
+type PageView =
+  | { kind: "home" }
+  | { kind: "card"; key: string }
+  | { kind: "engine" }
+  | { kind: "settings" }
+  | { kind: "themes" };
 
 /** Fixed columns. A growing `1fr` track shrinks every card when the next column fits. */
 const cardGrid = "grid grid-cols-[repeat(auto-fill,340px)] justify-start gap-3.5";
@@ -275,6 +281,7 @@ export default function App() {
   };
   const selectCard = (c: Card) => openChild({ kind: "card", key: c.key });
   const openEngineStatus = () => openChild({ kind: "engine" });
+  const openSettings = () => openChild({ kind: "settings" });
   const openThemes = () => openChild({ kind: "themes" });
 
   const connLabel = () =>
@@ -405,6 +412,9 @@ export default function App() {
               <Match when={view().kind === "engine"}>
                 <span class="truncate font-medium text-foreground">Engine</span>
               </Match>
+              <Match when={view().kind === "settings"}>
+                <span class="truncate font-medium text-foreground">Settings</span>
+              </Match>
               <Match when={view().kind === "themes"}>
                 <span class="truncate font-medium text-foreground">Themes</span>
               </Match>
@@ -425,9 +435,12 @@ export default function App() {
             <EngineStatusPage
               onSelectCard={selectCard}
               onOpenAgentSetup={() => setAgentSetupOpen(true)}
-              onOpenThemes={openThemes}
+              onOpenSettings={openSettings}
               onError={showError}
             />
+          </Match>
+          <Match when={view().kind === "settings"}>
+            <SettingsPage onOpenThemes={openThemes} onOpenEngineStatus={openEngineStatus} onError={showError} />
           </Match>
           <Match when={view().kind === "themes"}>
             <ThemePage onError={showError} />
@@ -695,9 +708,9 @@ export default function App() {
           size="icon"
           class="size-9 shrink-0 p-0"
           aria-label="Settings"
-          aria-current={view().kind === "engine" ? "page" : undefined}
+          aria-current={view().kind === "settings" ? "page" : undefined}
           title="Settings"
-          onClick={openEngineStatus}
+          onClick={openSettings}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
