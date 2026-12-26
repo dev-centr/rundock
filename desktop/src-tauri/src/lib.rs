@@ -521,6 +521,7 @@ pub fn run() {
         return;
     };
     widget::ensure_toast_aumid();
+    widget::start_toast_expiry_watch();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

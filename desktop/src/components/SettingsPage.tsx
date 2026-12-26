@@ -103,7 +103,7 @@ export default function SettingsPage(props: {
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
             <p class="text-sm text-muted-foreground">
-              Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. By default, new or detected services show a clickable toast and pulse-glow the card without stealing focus. All notices pause while another app is fullscreen.
+              Rundock starts when you sign in to Windows and stays up without a system tray icon. Closing the window hides it. By default, new or detected services show a clickable toast and pulse-glow the card without stealing focus. Notices expire after 2 days. All notices pause while another app is fullscreen.
             </p>
             <div class="flex flex-col gap-2.5">
               <GlassStyleControl />
@@ -128,7 +128,7 @@ export default function SettingsPage(props: {
               <Checkbox
                 checked={notifyCardGlow()}
                 onChange={setNotifyCardGlow}
-                label="Pulse-glow the launched/detected card until hovered while focused (5s fade-out)"
+                label="Pulse-glow the launched/detected card until hovered while focused, or for 2 days at most"
               />
               <Checkbox
                 checked={notifyRaiseWindow()}

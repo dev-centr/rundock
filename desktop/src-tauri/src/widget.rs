@@ -1,18 +1,35 @@
 //! Persistent desktop widget lifecycle (no system tray):
 //! - Modulates window visibility and taskbar presence (`set_skip_taskbar`).
 //! - Never interrupts fullscreen / presentation apps (`SHQueryUserNotificationState`).
-//! - Delivers native Windows toast notifications (registering AUMID in HKCU).
+//! - Delivers native Windows toast notifications (registering AUMID in HKCU)
+//!   and expires every notice after two days.
 //! - Single-instance wake-up via a named Win32 event so re-launching Rundock
 //!   brings back the hidden persistent window instead of spawning a duplicate.
 //! - Windows sign-in autostart (`HKCU\...\Run` with `--background`), on until turned off.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 static PENDING_TOAST: Mutex<Option<ToastPayload>> = Mutex::new(None);
+static TOAST_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Notices must not linger past two days, including Action Center history.
+pub const NOTICE_MAX_AGE_SECS: u64 = 2 * 24 * 60 * 60;
+
+pub fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn notice_is_expired(issued_unix: u64, now_unix: u64) -> bool {
+    now_unix.saturating_sub(issued_unix) >= NOTICE_MAX_AGE_SECS
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +46,8 @@ pub struct ToastPayload {
     pub port: u16,
     #[serde(default)]
     pub badge: String,
+    #[serde(default)]
+    pub issued_at_unix: u64,
 }
 
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
@@ -315,11 +334,65 @@ mod win {
         s.replace('\'', "''")
     }
 
+    fn run_toast_ps(script: &str, wait: bool) -> bool {
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if wait {
+            cmd.status().map(|s| s.success()).unwrap_or(false)
+        } else {
+            cmd.spawn().is_ok()
+        }
+    }
+
+    /// Drop Action Center items that are older than two days, or that never
+    /// received an ExpirationTime (legacy toasts stayed until the user dismissed them).
+    pub fn purge_expired_toasts() {
+        ensure_toast_aumid();
+        let script = format!(
+            "$ErrorActionPreference='SilentlyContinue';\
+             [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;\
+             $aumid = '{}';\
+             $history = [Windows.UI.Notifications.ToastNotificationManager]::History;\
+             $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds();\
+             $maxAge = {};\
+             $kept = 0;\
+             foreach ($n in @($history.GetHistory($aumid))) {{\
+               $remove = $false;\
+               if ($null -ne $n.ExpirationTime -and $n.ExpirationTime -lt [DateTimeOffset]::Now) {{ $remove = $true }}\
+               $issued = 0L;\
+               if ([int64]::TryParse([string]$n.Tag, [ref]$issued) -and $issued -gt 0) {{\
+                 if (($now - $issued) -ge $maxAge) {{ $remove = $true }}\
+               }} elseif ($null -eq $n.ExpirationTime) {{\
+                 $remove = $true;\
+               }}\
+               if ($remove) {{\
+                 $group = [string]$n.Group;\
+                 if ([string]::IsNullOrEmpty($group)) {{ $group = 'rundock' }}\
+                 try {{ $history.Remove([string]$n.Tag, $group, $aumid) }} catch {{ }}\
+               }} else {{\
+                 $kept++;\
+               }}\
+             }}\
+             if ($kept -eq 0 -and @($history.GetHistory($aumid)).Count -gt 0) {{\
+               $history.Clear($aumid);\
+             }}",
+            ps_single_quote(AUMID),
+            super::NOTICE_MAX_AGE_SECS,
+        );
+        let _ = run_toast_ps(&script, true);
+    }
+
     pub fn show_toast(title: &str, body: &str) -> bool {
         if is_fullscreen_active() {
             return false;
         }
         ensure_toast_aumid();
+        purge_expired_toasts();
+        let issued = super::unix_now_secs();
         let xml = format!(
             "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
             xml_escape(title),
@@ -332,18 +405,17 @@ mod win {
              $doc = New-Object Windows.Data.Xml.Dom.XmlDocument;\
              $doc.LoadXml('{}');\
              $toast = New-Object Windows.UI.Notifications.ToastNotification $doc;\
+             $toast.Tag = '{}';\
+             $toast.Group = 'rundock';\
+             $toast.ExpirationTime = [DateTimeOffset]::FromUnixTimeSeconds({}).AddSeconds({});\
              [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{}').Show($toast);",
             ps_single_quote(&xml),
+            issued,
+            issued,
+            super::NOTICE_MAX_AGE_SECS,
             ps_single_quote(AUMID),
         );
-        Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .is_ok()
+        run_toast_ps(&script, false)
     }
 
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -411,6 +483,7 @@ mod win {
         false
     }
     pub fn ensure_toast_aumid() {}
+    pub fn purge_expired_toasts() {}
     pub fn show_toast(_title: &str, _body: &str) -> bool {
         false
     }
@@ -436,6 +509,30 @@ pub fn acquire_single_instance(background: bool) -> Option<isize> {
 
 pub fn ensure_toast_aumid() {
     win::ensure_toast_aumid();
+}
+
+pub fn purge_expired_toasts() {
+    win::purge_expired_toasts();
+}
+
+/// Purge leftover Action Center items now, then hourly while Rundock stays up.
+pub fn start_toast_expiry_watch() {
+    std::thread::spawn(|| {
+        loop {
+            purge_expired_toasts();
+            std::thread::sleep(Duration::from_secs(60 * 60));
+        }
+    });
+}
+
+fn hide_toast_window(app: &AppHandle) {
+    if let Ok(mut g) = PENDING_TOAST.lock() {
+        *g = None;
+    }
+    TOAST_GEN.fetch_add(1, Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window("toast") {
+        force_hide_window(&w);
+    }
 }
 
 pub fn start_wake_listener(app: AppHandle, handle: isize) {
@@ -519,7 +616,14 @@ pub async fn surface_notice(app: AppHandle) -> Result<PresenceResult, String> {
 
 #[tauri::command]
 pub fn get_pending_toast() -> Option<ToastPayload> {
-    PENDING_TOAST.lock().ok().and_then(|g| g.clone())
+    let pending = PENDING_TOAST.lock().ok().and_then(|g| g.clone())?;
+    if pending.issued_at_unix > 0 && notice_is_expired(pending.issued_at_unix, unix_now_secs()) {
+        if let Ok(mut g) = PENDING_TOAST.lock() {
+            *g = None;
+        }
+        return None;
+    }
+    Some(pending)
 }
 
 fn position_toast_window(w: &tauri::WebviewWindow) {
@@ -537,13 +641,33 @@ fn position_toast_window(w: &tauri::WebviewWindow) {
 /// Show or update the non-activating clickable toast notification window (hidden during fullscreen).
 /// Runs as an `async` Tauri command so `WebviewWindowBuilder::build()` does not deadlock WebView2 IPC on Windows.
 #[tauri::command]
-pub async fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<bool, String> {
+pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Result<bool, String> {
     if win::is_fullscreen_active() {
+        return Ok(false);
+    }
+    if payload.issued_at_unix == 0 {
+        payload.issued_at_unix = unix_now_secs();
+    }
+    if notice_is_expired(payload.issued_at_unix, unix_now_secs()) {
+        hide_toast_window(&app);
         return Ok(false);
     }
     if let Ok(mut g) = PENDING_TOAST.lock() {
         *g = Some(payload.clone());
     }
+    let gen = TOAST_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let issued = payload.issued_at_unix;
+    let app_timer = app.clone();
+    std::thread::spawn(move || {
+        let now = unix_now_secs();
+        let wait = NOTICE_MAX_AGE_SECS.saturating_sub(now.saturating_sub(issued));
+        if wait > 0 {
+            std::thread::sleep(Duration::from_secs(wait));
+        }
+        if TOAST_GEN.load(Ordering::SeqCst) == gen {
+            hide_toast_window(&app_timer);
+        }
+    });
     let w = if let Some(existing) = app.get_webview_window("toast") {
         existing
     } else {
@@ -581,16 +705,12 @@ pub async fn show_toast_notice(app: AppHandle, payload: ToastPayload) -> Result<
 
 #[tauri::command]
 pub async fn dismiss_toast_notice(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("toast") {
-        force_hide_window(&w);
-    }
+    hide_toast_window(&app);
 }
 
 #[tauri::command]
 pub async fn activate_toast_target(app: AppHandle, card_key: String) {
-    if let Some(w) = app.get_webview_window("toast") {
-        force_hide_window(&w);
-    }
+    hide_toast_window(&app);
     reveal_and_focus(&app);
     let _ = app.emit("rundock://focus-card", serde_json::json!({ "cardKey": card_key }));
 }
@@ -694,6 +814,14 @@ mod tests {
         assert!(start_with_windows_from_pref(None));
         assert!(start_with_windows_from_pref(Some(1)));
         assert!(!start_with_windows_from_pref(Some(0)));
+    }
+
+    #[test]
+    fn notices_expire_after_two_days() {
+        let issued = 1_700_000_000;
+        assert!(!super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS - 1));
+        assert!(super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS));
+        assert_eq!(super::NOTICE_MAX_AGE_SECS, 172_800);
     }
 }
 

@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
-import { ToastPayload, activateToastTarget, dismissToastNotice, getPendingToast } from "../api";
+import { NOTICE_MAX_AGE_MS, ToastPayload, activateToastTarget, dismissToastNotice, getPendingToast } from "../api";
 import { RundockMark } from "./Icons";
 
 /** Compact non-activating toast window (`?view=toast`). Click to open Rundock and scroll to the card. */
@@ -8,6 +8,16 @@ export default function ToastView() {
   const [payload, setPayload] = createSignal<ToastPayload | null>(null);
   const [hovered, setHovered] = createSignal(false);
   let hideTimer: number | undefined;
+  let maxTimer: number | undefined;
+
+  const scheduleMaxExpiry = (p: ToastPayload) => {
+    window.clearTimeout(maxTimer);
+    const issuedMs = (p.issuedAtUnix && p.issuedAtUnix > 0 ? p.issuedAtUnix * 1000 : Date.now());
+    const remaining = Math.max(0, issuedMs + NOTICE_MAX_AGE_MS - Date.now());
+    maxTimer = window.setTimeout(() => {
+      void dismissToastNotice();
+    }, remaining);
+  };
 
   const scheduleAutoDismiss = () => {
     window.clearTimeout(hideTimer);
@@ -16,12 +26,17 @@ export default function ToastView() {
     }, 8000);
   };
 
+  const showPayload = (p: ToastPayload) => {
+    setPayload(p);
+    scheduleAutoDismiss();
+    scheduleMaxExpiry(p);
+  };
+
   onMount(() => {
     void getPendingToast()
       .then((p) => {
         if (p) {
-          setPayload(p);
-          scheduleAutoDismiss();
+          showPayload(p);
         }
       })
       .catch(() => {});
@@ -29,8 +44,7 @@ export default function ToastView() {
     let unlisten: (() => void) | undefined;
     void listen<ToastPayload>("rundock://toast-update", (ev) => {
       if (ev.payload) {
-        setPayload(ev.payload);
-        scheduleAutoDismiss();
+        showPayload(ev.payload);
       }
     }).then((fn) => {
       unlisten = fn;
@@ -38,6 +52,7 @@ export default function ToastView() {
 
     onCleanup(() => {
       window.clearTimeout(hideTimer);
+      window.clearTimeout(maxTimer);
       unlisten?.();
     });
   });

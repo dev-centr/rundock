@@ -15,6 +15,7 @@ import {
   isFullscreenActive,
   isLive,
   setWidgetPresence,
+  NOTICE_MAX_AGE_MS,
   showToastNotice,
   startedInBackground,
   surfaceNotice,
@@ -128,9 +129,29 @@ export function setGlassStyle(v: GlassStyle) {
 }
 
 const glowFadeTimers = new Map<string, number>();
+const glowExpireTimers = new Map<string, number>();
 
 export function cardGlowState(cardKey: string): "active" | "fading" | null {
   return glowingCards()[cardKey] ?? null;
+}
+
+function clearCardGlow(cardKey: string) {
+  const fade = glowFadeTimers.get(cardKey);
+  if (fade !== undefined) {
+    window.clearTimeout(fade);
+    glowFadeTimers.delete(cardKey);
+  }
+  const expire = glowExpireTimers.get(cardKey);
+  if (expire !== undefined) {
+    window.clearTimeout(expire);
+    glowExpireTimers.delete(cardKey);
+  }
+  setGlowingCards((map) => {
+    if (!(cardKey in map)) return map;
+    const next = { ...map };
+    delete next[cardKey];
+    return next;
+  });
 }
 
 export function markCardGlow(cardKey: string) {
@@ -140,7 +161,12 @@ export function markCardGlow(cardKey: string) {
     window.clearTimeout(prev);
     glowFadeTimers.delete(cardKey);
   }
+  const prevExpire = glowExpireTimers.get(cardKey);
+  if (prevExpire !== undefined) window.clearTimeout(prevExpire);
   setGlowingCards((map) => ({ ...map, [cardKey]: "active" }));
+  // Card glow is a notice: drop it after two days even if nobody hovered the card.
+  const tid = window.setTimeout(() => clearCardGlow(cardKey), NOTICE_MAX_AGE_MS);
+  glowExpireTimers.set(cardKey, tid);
 }
 
 export function acknowledgeCardGlow(cardKey: string) {
@@ -151,12 +177,7 @@ export function acknowledgeCardGlow(cardKey: string) {
   if (prev !== undefined) window.clearTimeout(prev);
   const tid = window.setTimeout(() => {
     glowFadeTimers.delete(cardKey);
-    setGlowingCards((map) => {
-      if (!(cardKey in map)) return map;
-      const next = { ...map };
-      delete next[cardKey];
-      return next;
-    });
+    clearCardGlow(cardKey);
   }, 5000);
   glowFadeTimers.set(cardKey, tid);
 }
@@ -189,6 +210,7 @@ let inflight = false;
 let again = false;
 let deferredReveal = false;
 let deferredToast: ToastPayload | null = null;
+let deferredToastAt = 0;
 let bgMode = false;
 let initialPresenceSynced = false;
 let lastPresenceKey = "";
@@ -264,7 +286,10 @@ async function surfaceForNotice(toast?: ToastPayload) {
     const fs = await isFullscreenActive().catch(() => false);
     if (fs) {
       if (shouldRaise) deferredReveal = true;
-      if (toast && notifyToast()) deferredToast = toast;
+      if (toast && notifyToast()) {
+        deferredToast = toast;
+        deferredToastAt = Date.now();
+      }
       return;
     }
     if (shouldRaise) {
@@ -272,7 +297,10 @@ async function surfaceForNotice(toast?: ToastPayload) {
       const res = await surfaceNotice();
       if (res.deferredFullscreen) {
         deferredReveal = true;
-        if (toast && notifyToast()) deferredToast = toast;
+        if (toast && notifyToast()) {
+          deferredToast = toast;
+          deferredToastAt = Date.now();
+        }
         return;
       }
       setWindowVisible(true);
@@ -284,6 +312,7 @@ async function surfaceForNotice(toast?: ToastPayload) {
     }
     if (toast && notifyToast()) {
       deferredToast = null;
+      deferredToastAt = 0;
       await showToastNotice(toast).catch(() => {});
     }
   } catch {
@@ -417,11 +446,17 @@ export async function startLive(): Promise<void> {
   // If a reveal/toast was deferred during a fullscreen app, deliver it politely once fullscreen ends.
   window.setInterval(async () => {
     if (!deferredReveal && !deferredToast) return;
+    if (deferredToast && deferredToastAt > 0 && Date.now() - deferredToastAt >= NOTICE_MAX_AGE_MS) {
+      deferredToast = null;
+      deferredToastAt = 0;
+      if (!deferredReveal) return;
+    }
     const fs = await isFullscreenActive().catch(() => false);
     if (!fs) {
       const t = deferredToast ?? undefined;
       deferredReveal = false;
       deferredToast = null;
+      deferredToastAt = 0;
       await revealPolite(t);
     }
   }, 3000);
