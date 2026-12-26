@@ -667,7 +667,7 @@ else version (Posix)
 		bool alive()
 		{
 			if (done) return false;
-			if (kill(pid_, 0) != 0) { done = true; return false; }
+			if (.kill(pid_, 0) != 0) { done = true; return false; }
 			return true;
 		}
 		int exitCode() { return 0; }
@@ -676,16 +676,16 @@ else version (Posix)
 			import core.thread : Thread;
 			import core.time : msecs;
 			if (done) return;
-			kill(-pid_, SIGCONT_);
-			kill(-pid_, SIGTERM_);
-			kill(pid_, SIGTERM_);
+			.kill(-pid_, SIGCONT_);
+			.kill(-pid_, SIGTERM_);
+			.kill(pid_, SIGTERM_);
 			foreach (i; 0 .. 20)
 			{
 				if (!alive()) return;
 				Thread.sleep(100.msecs);
 			}
-			kill(-pid_, SIGKILL_);
-			kill(pid_, SIGKILL_);
+			.kill(-pid_, SIGKILL_);
+			.kill(pid_, SIGKILL_);
 			done = true;
 		}
 		void kill()
@@ -695,8 +695,8 @@ else version (Posix)
 			.kill(pid_, SIGKILL_);
 			done = true;
 		}
-		bool suspend() { return kill(-pid_, SIGSTOP_) == 0 || kill(pid_, SIGSTOP_) == 0; }
-		bool resume() { return kill(-pid_, SIGCONT_) == 0 || kill(pid_, SIGCONT_) == 0; }
+		bool suspend() { return .kill(-pid_, SIGSTOP_) == 0 || .kill(pid_, SIGSTOP_) == 0; }
+		bool resume() { return .kill(-pid_, SIGCONT_) == 0 || .kill(pid_, SIGCONT_) == 0; }
 	}
 
 	/// A process group led by the launched process.
@@ -741,7 +741,7 @@ else version (Posix)
 			{
 				code_ = r.status;
 				done = true;
-				kill(-pid(), SIGKILL_);
+				.kill(-pid(), SIGKILL_);
 				return false;
 			}
 			return true;
@@ -759,15 +759,15 @@ else version (Posix)
 
 			if (done)
 				return;
-			kill(-pid(), SIGCONT_);
-			kill(-pid(), SIGTERM_);
+			.kill(-pid(), SIGCONT_);
+			.kill(-pid(), SIGTERM_);
 			foreach (i; 0 .. 30)
 			{
 				if (!alive())
 					return;
 				Thread.sleep(100.msecs);
 			}
-			kill(-pid(), SIGKILL_);
+			.kill(-pid(), SIGKILL_);
 			code_ = wait(p);
 			done = true;
 		}
@@ -784,12 +784,12 @@ else version (Posix)
 
 		bool suspend()
 		{
-			return kill(-pid(), SIGSTOP_) == 0;
+			return .kill(-pid(), SIGSTOP_) == 0;
 		}
 
 		bool resume()
 		{
-			return kill(-pid(), SIGCONT_) == 0;
+			return .kill(-pid(), SIGCONT_) == 0;
 		}
 	}
 }
