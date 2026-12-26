@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.25 (2026-12-26)
+
+=== Caption button hover overlay
+
+* Minimize and maximize now hover and press with a translucent wash of the theme text color, so the feedback stays visible on the glass title bar. Hide (`×`) still uses the red hover and pressed fill.
+
 == 0.1.24 (2026-12-26)
 
 === Stopped card selection and bulk delete

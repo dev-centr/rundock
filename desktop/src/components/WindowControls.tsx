@@ -47,8 +47,9 @@ export default function WindowControls() {
     e.stopPropagation();
   };
 
+  // Foreground wash stays visible on the glass title bar.
   const btn =
-    "inline-flex h-full w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+    "inline-flex h-full w-11 items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground active:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
   return (
     <div class="relative z-10 flex h-full shrink-0" data-tauri-drag-region="false" data-no-drag="true">
