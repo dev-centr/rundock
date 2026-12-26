@@ -1,6 +1,13 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.22 (2026-12-25)
+
+=== CI builds on POSIX and Windows runners
+
+* POSIX process control now calls the OS `kill` signal function instead of the process-handle `kill()` method, so Linux and macOS CI can compile again.
+* The external-log unittest expands Windows 8.3 temp paths before comparing them with the long path returned by `GetFinalPathNameByHandleW`, so GitHub's `RUNNER~1` temp folder no longer fails the suite.
+
 == 0.1.21 (2026-12-25)
 
 === Notices expire after 2 days
