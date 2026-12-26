@@ -50,6 +50,9 @@ export default function CardTile(props: {
   onSelect: (c: Card) => void;
   onRequestDelete?: (c: Card) => void;
   onError: (m: string) => void;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (c: Card) => void;
 }) {
   const c = () => props.card;
   const [menuPos, setMenuPos] = createSignal<{ x: number; y: number } | null>(null);
@@ -91,6 +94,13 @@ export default function CardTile(props: {
   });
 
   const muted = () => !!c().archived;
+  const selecting = () => !!props.selectionMode;
+  const selected = () => !!props.selected;
+  const activate = () => {
+    acknowledgeCardGlow(c().key);
+    if (selecting()) props.onToggleSelect?.(c());
+    else props.onSelect(c());
+  };
   const folderPath = () => c().cwd || c().worktree?.path || "";
   const worktreeLine = () => {
     const wt = c().worktree?.label || c().worktree?.branch || "";
@@ -132,6 +142,7 @@ export default function CardTile(props: {
   const openContextMenu = (e: MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (selecting()) return;
     const menuW = 200;
     const menuH = 260;
     const x = Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8));
@@ -151,30 +162,43 @@ export default function CardTile(props: {
           muted() && "border-dashed bg-surface-1/70",
           glow() === "active" && "card-notice-glow",
           glow() === "fading" && "card-notice-glow-fading",
+          selecting() && selected() && "border-primary bg-primary/8 ring-2 ring-primary/50",
         )}
         tabindex="0"
         role="button"
-        aria-label={`${c().project} ${c().name}: open details`}
+        aria-pressed={selecting() ? selected() : undefined}
+        aria-label={selecting() ? `${c().project} ${c().name}: ${selected() ? "deselect" : "select"}` : `${c().project} ${c().name}: open details`}
         onMouseEnter={() => {
           if (typeof document !== "undefined" && document.hasFocus()) {
             acknowledgeCardGlow(c().key);
           }
         }}
-        onClick={() => {
-          acknowledgeCardGlow(c().key);
-          props.onSelect(c());
-        }}
+        onClick={() => activate()}
         onContextMenu={openContextMenu}
         onKeyDown={(e: KeyboardEvent) => {
           if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
             e.preventDefault();
-            acknowledgeCardGlow(c().key);
-            props.onSelect(c());
+            activate();
           }
         }}
       >
+        <Show when={selecting()}>
+          <span
+            class={cn(
+              "absolute left-3 top-3 z-[2] inline-flex size-6 items-center justify-center rounded-[5px] border border-input bg-surface-1 text-primary-foreground shadow-tile",
+              selected() && "border-primary bg-primary",
+            )}
+            aria-hidden="true"
+          >
+            <Show when={selected()}>
+              <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12l5 5l10 -10" />
+              </svg>
+            </Show>
+          </span>
+        </Show>
         {/* Tightly grouped, vertically centered card contents */}
-        <div class="relative z-[1] flex w-full flex-1 flex-col items-center justify-center gap-2.5">
+        <div class={cn("relative z-[1] flex w-full flex-1 flex-col items-center justify-center gap-2.5", selecting() && "pointer-events-none")}>
           {/* Icon */}
           <div class="flex items-center justify-center">
             <CardIcon card={c()} size={56} />
@@ -285,7 +309,7 @@ export default function CardTile(props: {
         </div>
 
         {/* Reserved footer slot keeps icons & Open|Folder buttons aligned across Detected & managed cards */}
-        <div class="relative z-[1] flex h-6 shrink-0 items-center justify-center">
+        <div class={cn("relative z-[1] flex h-6 shrink-0 items-center justify-center", selecting() && "pointer-events-none")}>
           <Show when={c().observed}>
             <Badge
               round

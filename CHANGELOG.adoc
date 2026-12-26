@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.23 (2026-12-26)
+
+=== Archive selection and bulk delete
+
+* The *Archived* section now has a *Select* mode with *Select all*, so you can pick many archived runs and delete them together instead of opening each card. Clicking a card toggles its checkbox, *Delete* asks once for the whole selection, and *Done* or Escape leaves selection mode. Log files and worktree files stay on disk.
+
 == 0.1.22 (2026-12-25)
 
 === CI builds on POSIX and Windows runners

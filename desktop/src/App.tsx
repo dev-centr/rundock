@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "~/components/ui/button";
@@ -35,6 +35,7 @@ import { RundockMark } from "./components/Icons";
 import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
+import { allKeysSelected, pruneSelected, selectAllKeys, selectedLiveCount, toggleKey } from "./lib/archive-selection";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 import LiquidGlassBar from "./components/LiquidGlassBar";
 import WindowControls from "./components/WindowControls";
@@ -84,6 +85,9 @@ export default function App() {
   const [forwardPage, setForwardPage] = createSignal<PageView | null>(null);
   const [query, setQuery] = createSignal("");
   const [showArchived, setShowArchived] = createSignal(false);
+  const [archiveSelectMode, setArchiveSelectMode] = createSignal(false);
+  const [archiveSelected, setArchiveSelected] = createSignal<ReadonlySet<string>>(new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
   const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
   const [deleteTarget, setDeleteTarget] = createSignal<Card | null>(null);
@@ -145,6 +149,11 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         focusFind();
+        return;
+      }
+      if (e.key === "Escape" && archiveSelectMode() && !bulkDeleteOpen() && deleteTarget() === null) {
+        e.preventDefault();
+        exitArchiveSelect();
         return;
       }
       if (eventMatches(e, map.back)) {
@@ -224,6 +233,32 @@ export default function App() {
     }
   };
 
+  const confirmBulkDeleteArchived = async () => {
+    const targets = cards().filter((c) => c.archived && archiveSelected().has(c.key));
+    if (!targets.length) {
+      setBulkDeleteOpen(false);
+      return;
+    }
+    setDeleting(true);
+    const failed: string[] = [];
+    try {
+      for (const target of targets) {
+        try {
+          await destroyCard(target);
+        } catch (e) {
+          failed.push(`${target.key}: ${e}`);
+        }
+      }
+      setBulkDeleteOpen(false);
+      setArchiveSelected(new Set<string>());
+      queueRefresh(30);
+      if (failed.length) showError(`Could not delete ${failed.length} archived card${failed.length === 1 ? "" : "s"}.\n${failed.join("\n")}`);
+      else exitArchiveSelect();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const installUpdate = async () => {
     setUpdating(true);
     try {
@@ -246,6 +281,38 @@ export default function App() {
   const stopped = () => filtered().filter((c) => !c.archived && !isDockLive(c));
   const archived = () => filtered().filter((c) => !!c.archived);
   const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
+  const archivedKeys = () => archived().map((c) => c.key);
+  const liveArchivedKeys = () => cards().filter((c) => !!c.archived).map((c) => c.key);
+  const selectedArchivedCount = () => selectedLiveCount(archiveSelected(), liveArchivedKeys());
+  const allVisibleArchivedSelected = () => allKeysSelected(archivedKeys(), archiveSelected());
+
+  const exitArchiveSelect = () => {
+    setArchiveSelectMode(false);
+    setArchiveSelected(new Set<string>());
+    setBulkDeleteOpen(false);
+  };
+  const enterArchiveSelect = () => {
+    setShowArchived(true);
+    setArchiveSelectMode(true);
+  };
+  const toggleArchiveCard = (c: Card) => {
+    setArchiveSelected((prev) => toggleKey(prev, c.key));
+  };
+  const toggleSelectAllArchived = () => {
+    if (allVisibleArchivedSelected()) setArchiveSelected(new Set<string>());
+    else setArchiveSelected(selectAllKeys(archivedKeys()));
+  };
+
+  createEffect(() => {
+    const live = liveArchivedKeys();
+    setArchiveSelected((prev) => {
+      const next = pruneSelected(prev, live);
+      return next.size === prev.size ? prev : next;
+    });
+    if (archiveSelectMode() && (view().kind !== "home" || !archivedVisible() || live.length === 0)) {
+      exitArchiveSelect();
+    }
+  });
   const homeGroupWidth = createMemo(() => {
     const colW = 340;
     const gap = 14;
@@ -600,6 +667,47 @@ export default function App() {
                   <span class="text-xs text-muted-foreground">
                     Completed one-off and archived runs kept out of your active dock. Logs stay available.
                   </span>
+                  <Show when={archived().length}>
+                    <div class="ml-auto flex flex-wrap items-center gap-1.5">
+                      <Show
+                        when={archiveSelectMode()}
+                        fallback={
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            data-testid="archive-select"
+                            onClick={enterArchiveSelect}
+                          >
+                            Select
+                          </Button>
+                        }
+                      >
+                        <span class="px-1 text-xs tabular-nums text-muted-foreground" data-testid="archive-selected-count">
+                          {selectedArchivedCount()} selected
+                        </span>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          data-testid="archive-select-all"
+                          onClick={toggleSelectAllArchived}
+                        >
+                          {allVisibleArchivedSelected() ? "Deselect all" : "Select all"}
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="delete"
+                          data-testid="archive-delete-selected"
+                          disabled={!selectedArchivedCount() || deleting()}
+                          onClick={() => setBulkDeleteOpen(true)}
+                        >
+                          Delete
+                        </Button>
+                        <Button size="xs" variant="quiet" data-testid="archive-select-done" onClick={exitArchiveSelect}>
+                          Done
+                        </Button>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
                 <Show when={archivedVisible()}>
                   <Show
@@ -608,7 +716,17 @@ export default function App() {
                   >
                     <div class={cardGrid}>
                       <For each={archived()}>
-                        {(c) => <CardTile card={c} onSelect={selectCard} onRequestDelete={setDeleteTarget} onError={showError} />}
+                        {(c) => (
+                          <CardTile
+                            card={c}
+                            onSelect={selectCard}
+                            onRequestDelete={setDeleteTarget}
+                            onError={showError}
+                            selectionMode={archiveSelectMode()}
+                            selected={archiveSelected().has(c.key)}
+                            onToggleSelect={toggleArchiveCard}
+                          />
+                        )}
                       </For>
                     </div>
                   </Show>
@@ -733,6 +851,26 @@ export default function App() {
       <DiscoveryDialog onError={showError} />
 
       <AgentSetupModal open={agentSetupOpen()} onOpenChange={setAgentSetupOpen} onError={showError} />
+
+      <Dialog open={bulkDeleteOpen()} onOpenChange={(o) => !o && !deleting() && setBulkDeleteOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {selectedArchivedCount()} archived card{selectedArchivedCount() === 1 ? "" : "s"}?</DialogTitle>
+            <DialogDescription>
+              This removes the selected archived cards and their subscriber lists from Rundock.
+            </DialogDescription>
+          </DialogHeader>
+          <p class="text-sm text-muted-foreground">Log files and worktree files stay on disk. You can dock those runs again any time.</p>
+          <DialogFooter>
+            <Button variant="outline" disabled={deleting()} onClick={() => setBulkDeleteOpen(false)}>
+              Keep them
+            </Button>
+            <Button variant="delete-confirm" disabled={deleting() || !selectedArchivedCount()} onClick={() => void confirmBulkDeleteArchived()}>
+              {deleting() ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={deleteTarget() !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent>
