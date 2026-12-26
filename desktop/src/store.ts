@@ -164,7 +164,7 @@ export function markCardGlow(cardKey: string) {
   const prevExpire = glowExpireTimers.get(cardKey);
   if (prevExpire !== undefined) window.clearTimeout(prevExpire);
   setGlowingCards((map) => ({ ...map, [cardKey]: "active" }));
-  // Card glow is a notice: drop it after two days even if nobody hovered the card.
+  // Card glow is a notice: drop it after five hours even if nobody hovered the card.
   const tid = window.setTimeout(() => clearCardGlow(cardKey), NOTICE_MAX_AGE_MS);
   glowExpireTimers.set(cardKey, tid);
 }

@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.26 (2026-12-26)
+
+=== Notices expire after 5 hours
+
+* Rundock notices now expire after 5 hours. Clickable toast windows, deferred fullscreen toasts, card notice glow, native Windows `ExpirationTime`, and leftover Action Center cleanup all use that shorter window, because these notices are only useful while the launch or detection is still current.
+
 == 0.1.25 (2026-12-26)
 
 === Caption button hover overlay

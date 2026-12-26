@@ -2,7 +2,7 @@
 //! - Modulates window visibility and taskbar presence (`set_skip_taskbar`).
 //! - Never interrupts fullscreen / presentation apps (`SHQueryUserNotificationState`).
 //! - Delivers native Windows toast notifications (registering AUMID in HKCU)
-//!   and expires every notice after two days.
+//!   and expires every notice after five hours.
 //! - Single-instance wake-up via a named Win32 event so re-launching Rundock
 //!   brings back the hidden persistent window instead of spawning a duplicate.
 //! - Windows sign-in autostart (`HKCU\...\Run` with `--background`), on until turned off.
@@ -17,8 +17,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 static PENDING_TOAST: Mutex<Option<ToastPayload>> = Mutex::new(None);
 static TOAST_GEN: AtomicU64 = AtomicU64::new(0);
 
-/// Notices must not linger past two days, including Action Center history.
-pub const NOTICE_MAX_AGE_SECS: u64 = 2 * 24 * 60 * 60;
+/// Notices must not linger past five hours, including Action Center history.
+pub const NOTICE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
 
 pub fn unix_now_secs() -> u64 {
     SystemTime::now()
@@ -348,7 +348,7 @@ mod win {
         }
     }
 
-    /// Drop Action Center items that are older than two days, or that never
+    /// Drop Action Center items that are older than five hours, or that never
     /// received an ExpirationTime (legacy toasts stayed until the user dismissed them).
     pub fn purge_expired_toasts() {
         ensure_toast_aumid();
@@ -817,11 +817,11 @@ mod tests {
     }
 
     #[test]
-    fn notices_expire_after_two_days() {
+    fn notices_expire_after_five_hours() {
         let issued = 1_700_000_000;
         assert!(!super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS - 1));
         assert!(super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS));
-        assert_eq!(super::NOTICE_MAX_AGE_SECS, 172_800);
+        assert_eq!(super::NOTICE_MAX_AGE_SECS, 18_000);
     }
 }
 

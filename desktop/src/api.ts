@@ -37,8 +37,8 @@ export interface Initiator {
   starterChatId?: string;
 }
 
-/** Notices expire after two days even if Action Center or a hovered toast would keep them. */
-export const NOTICE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+/** Notices expire after five hours even if Action Center or a hovered toast would keep them. */
+export const NOTICE_MAX_AGE_MS = 5 * 60 * 60 * 1000;
 
 export interface ToastPayload {
   id: string;
