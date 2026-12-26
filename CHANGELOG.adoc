@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.24 (2026-12-26)
+
+=== Stopped card selection and bulk delete
+
+* The *Stopped* section now has the same *Select* mode as *Archived*, with *Select all* and a confirmed *Delete* for the chosen closed cards. *Done* or Escape leaves selection mode. Log files and worktree files stay on disk.
+
 == 0.1.23 (2026-12-26)
 
 === Archive selection and bulk delete

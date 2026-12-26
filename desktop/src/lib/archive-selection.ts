@@ -1,4 +1,4 @@
-/** Immutable helpers for archived-card multi-select. */
+/** Immutable helpers for multi-select on Stopped and Archived cards. */
 
 export function toggleKey(selected: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(selected);

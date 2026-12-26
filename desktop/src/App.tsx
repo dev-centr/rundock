@@ -79,14 +79,58 @@ function SectionHead(props: { title: string; count: number; note?: string }) {
   );
 }
 
+function SectionSelectBar(props: {
+  active: boolean;
+  selectedCount: number;
+  allSelected: boolean;
+  deleting: boolean;
+  testid: string;
+  onEnter: () => void;
+  onToggleAll: () => void;
+  onDelete: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div class="ml-auto flex flex-wrap items-center gap-1.5">
+      <Show
+        when={props.active}
+        fallback={
+          <Button size="xs" variant="outline" data-testid={`${props.testid}-select`} onClick={props.onEnter}>
+            Select
+          </Button>
+        }
+      >
+        <span class="px-1 text-xs tabular-nums text-muted-foreground" data-testid={`${props.testid}-selected-count`}>
+          {props.selectedCount} selected
+        </span>
+        <Button size="xs" variant="outline" data-testid={`${props.testid}-select-all`} onClick={props.onToggleAll}>
+          {props.allSelected ? "Deselect all" : "Select all"}
+        </Button>
+        <Button
+          size="xs"
+          variant="delete"
+          data-testid={`${props.testid}-delete-selected`}
+          disabled={!props.selectedCount || props.deleting}
+          onClick={props.onDelete}
+        >
+          Delete
+        </Button>
+        <Button size="xs" variant="quiet" data-testid={`${props.testid}-select-done`} onClick={props.onDone}>
+          Done
+        </Button>
+      </Show>
+    </div>
+  );
+}
+
 export default function App() {
   const [view, setView] = createSignal<PageView>({ kind: "home" });
   /** Child page to return to with Forward. Back goes up; this is not a visit history. */
   const [forwardPage, setForwardPage] = createSignal<PageView | null>(null);
   const [query, setQuery] = createSignal("");
   const [showArchived, setShowArchived] = createSignal(false);
-  const [archiveSelectMode, setArchiveSelectMode] = createSignal(false);
-  const [archiveSelected, setArchiveSelected] = createSignal<ReadonlySet<string>>(new Set());
+  const [selectScope, setSelectScope] = createSignal<"stopped" | "archived" | null>(null);
+  const [selectedKeys, setSelectedKeys] = createSignal<ReadonlySet<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = createSignal(false);
   const [dockOpen, setDockOpen] = createSignal(false);
   const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
@@ -151,9 +195,9 @@ export default function App() {
         focusFind();
         return;
       }
-      if (e.key === "Escape" && archiveSelectMode() && !bulkDeleteOpen() && deleteTarget() === null) {
+      if (e.key === "Escape" && selectScope() && !bulkDeleteOpen() && deleteTarget() === null) {
         e.preventDefault();
-        exitArchiveSelect();
+        exitSelect();
         return;
       }
       if (eventMatches(e, map.back)) {
@@ -233,14 +277,21 @@ export default function App() {
     }
   };
 
-  const confirmBulkDeleteArchived = async () => {
-    const targets = cards().filter((c) => c.archived && archiveSelected().has(c.key));
+  const confirmBulkDelete = async () => {
+    const scope = selectScope();
+    const targets = cards().filter((c) => {
+      if (!selectedKeys().has(c.key)) return false;
+      if (scope === "archived") return !!c.archived;
+      if (scope === "stopped") return !c.archived && !isDockLive(c);
+      return false;
+    });
     if (!targets.length) {
       setBulkDeleteOpen(false);
       return;
     }
     setDeleting(true);
     const failed: string[] = [];
+    const noun = scope === "stopped" ? "stopped" : "archived";
     try {
       for (const target of targets) {
         try {
@@ -250,10 +301,10 @@ export default function App() {
         }
       }
       setBulkDeleteOpen(false);
-      setArchiveSelected(new Set<string>());
+      setSelectedKeys(new Set<string>());
       queueRefresh(30);
-      if (failed.length) showError(`Could not delete ${failed.length} archived card${failed.length === 1 ? "" : "s"}.\n${failed.join("\n")}`);
-      else exitArchiveSelect();
+      if (failed.length) showError(`Could not delete ${failed.length} ${noun} card${failed.length === 1 ? "" : "s"}.\n${failed.join("\n")}`);
+      else exitSelect();
     } finally {
       setDeleting(false);
     }
@@ -282,35 +333,44 @@ export default function App() {
   const archived = () => filtered().filter((c) => !!c.archived);
   const archivedVisible = () => showArchived() || (query().trim().length > 0 && archived().length > 0);
   const archivedKeys = () => archived().map((c) => c.key);
+  const stoppedKeys = () => stopped().map((c) => c.key);
   const liveArchivedKeys = () => cards().filter((c) => !!c.archived).map((c) => c.key);
-  const selectedArchivedCount = () => selectedLiveCount(archiveSelected(), liveArchivedKeys());
-  const allVisibleArchivedSelected = () => allKeysSelected(archivedKeys(), archiveSelected());
+  const liveStoppedKeys = () => cards().filter((c) => !c.archived && !isDockLive(c)).map((c) => c.key);
+  const scopedLiveKeys = () => (selectScope() === "stopped" ? liveStoppedKeys() : liveArchivedKeys());
+  const scopedVisibleKeys = () => (selectScope() === "stopped" ? stoppedKeys() : archivedKeys());
+  const selectedCount = () => selectedLiveCount(selectedKeys(), scopedLiveKeys());
+  const allVisibleSelected = () => allKeysSelected(scopedVisibleKeys(), selectedKeys());
+  const selectingStopped = () => selectScope() === "stopped";
+  const selectingArchived = () => selectScope() === "archived";
 
-  const exitArchiveSelect = () => {
-    setArchiveSelectMode(false);
-    setArchiveSelected(new Set<string>());
+  const exitSelect = () => {
+    setSelectScope(null);
+    setSelectedKeys(new Set<string>());
     setBulkDeleteOpen(false);
   };
-  const enterArchiveSelect = () => {
-    setShowArchived(true);
-    setArchiveSelectMode(true);
+  const enterSelect = (scope: "stopped" | "archived") => {
+    if (scope === "archived") setShowArchived(true);
+    setSelectedKeys(new Set<string>());
+    setSelectScope(scope);
   };
-  const toggleArchiveCard = (c: Card) => {
-    setArchiveSelected((prev) => toggleKey(prev, c.key));
+  const toggleSelectedCard = (c: Card) => {
+    setSelectedKeys((prev) => toggleKey(prev, c.key));
   };
-  const toggleSelectAllArchived = () => {
-    if (allVisibleArchivedSelected()) setArchiveSelected(new Set<string>());
-    else setArchiveSelected(selectAllKeys(archivedKeys()));
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected()) setSelectedKeys(new Set<string>());
+    else setSelectedKeys(selectAllKeys(scopedVisibleKeys()));
   };
 
   createEffect(() => {
-    const live = liveArchivedKeys();
-    setArchiveSelected((prev) => {
+    const scope = selectScope();
+    if (!scope) return;
+    const live = scope === "stopped" ? liveStoppedKeys() : liveArchivedKeys();
+    setSelectedKeys((prev) => {
       const next = pruneSelected(prev, live);
       return next.size === prev.size ? prev : next;
     });
-    if (archiveSelectMode() && (view().kind !== "home" || !archivedVisible() || live.length === 0)) {
-      exitArchiveSelect();
+    if (view().kind !== "home" || live.length === 0 || (scope === "archived" && !archivedVisible())) {
+      exitSelect();
     }
   });
   const homeGroupWidth = createMemo(() => {
@@ -625,14 +685,37 @@ export default function App() {
 
             <Show when={stopped().length}>
               <section class="mt-8">
-                <SectionHead
-                  title="Stopped"
-                  count={stopped().length}
-                  note="Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them."
-                />
+                <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Stopped</h2>
+                  <span class="rounded-full border border-border-subtle bg-surface-2 px-2 text-xs text-muted-foreground">{stopped().length}</span>
+                  <span class="text-xs text-muted-foreground">
+                    Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them.
+                  </span>
+                  <SectionSelectBar
+                    active={selectingStopped()}
+                    selectedCount={selectedCount()}
+                    allSelected={allVisibleSelected()}
+                    deleting={deleting()}
+                    testid="stopped"
+                    onEnter={() => enterSelect("stopped")}
+                    onToggleAll={toggleSelectAllVisible}
+                    onDelete={() => setBulkDeleteOpen(true)}
+                    onDone={exitSelect}
+                  />
+                </div>
                 <div class={cardGrid}>
                   <For each={stopped()}>
-                    {(c) => <CardTile card={c} onSelect={selectCard} onRequestDelete={setDeleteTarget} onError={showError} />}
+                    {(c) => (
+                      <CardTile
+                        card={c}
+                        onSelect={selectCard}
+                        onRequestDelete={setDeleteTarget}
+                        onError={showError}
+                        selectionMode={selectingStopped()}
+                        selected={selectedKeys().has(c.key)}
+                        onToggleSelect={toggleSelectedCard}
+                      />
+                    )}
                   </For>
                 </div>
               </section>
@@ -668,45 +751,17 @@ export default function App() {
                     Completed one-off and archived runs kept out of your active dock. Logs stay available.
                   </span>
                   <Show when={archived().length}>
-                    <div class="ml-auto flex flex-wrap items-center gap-1.5">
-                      <Show
-                        when={archiveSelectMode()}
-                        fallback={
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            data-testid="archive-select"
-                            onClick={enterArchiveSelect}
-                          >
-                            Select
-                          </Button>
-                        }
-                      >
-                        <span class="px-1 text-xs tabular-nums text-muted-foreground" data-testid="archive-selected-count">
-                          {selectedArchivedCount()} selected
-                        </span>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          data-testid="archive-select-all"
-                          onClick={toggleSelectAllArchived}
-                        >
-                          {allVisibleArchivedSelected() ? "Deselect all" : "Select all"}
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="delete"
-                          data-testid="archive-delete-selected"
-                          disabled={!selectedArchivedCount() || deleting()}
-                          onClick={() => setBulkDeleteOpen(true)}
-                        >
-                          Delete
-                        </Button>
-                        <Button size="xs" variant="quiet" data-testid="archive-select-done" onClick={exitArchiveSelect}>
-                          Done
-                        </Button>
-                      </Show>
-                    </div>
+                    <SectionSelectBar
+                      active={selectingArchived()}
+                      selectedCount={selectedCount()}
+                      allSelected={allVisibleSelected()}
+                      deleting={deleting()}
+                      testid="archive"
+                      onEnter={() => enterSelect("archived")}
+                      onToggleAll={toggleSelectAllVisible}
+                      onDelete={() => setBulkDeleteOpen(true)}
+                      onDone={exitSelect}
+                    />
                   </Show>
                 </div>
                 <Show when={archivedVisible()}>
@@ -722,9 +777,9 @@ export default function App() {
                             onSelect={selectCard}
                             onRequestDelete={setDeleteTarget}
                             onError={showError}
-                            selectionMode={archiveSelectMode()}
-                            selected={archiveSelected().has(c.key)}
-                            onToggleSelect={toggleArchiveCard}
+                            selectionMode={selectingArchived()}
+                            selected={selectedKeys().has(c.key)}
+                            onToggleSelect={toggleSelectedCard}
                           />
                         )}
                       </For>
@@ -855,9 +910,11 @@ export default function App() {
       <Dialog open={bulkDeleteOpen()} onOpenChange={(o) => !o && !deleting() && setBulkDeleteOpen(false)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {selectedArchivedCount()} archived card{selectedArchivedCount() === 1 ? "" : "s"}?</DialogTitle>
+            <DialogTitle>
+              Delete {selectedCount()} {selectScope() === "stopped" ? "stopped" : "archived"} card{selectedCount() === 1 ? "" : "s"}?
+            </DialogTitle>
             <DialogDescription>
-              This removes the selected archived cards and their subscriber lists from Rundock.
+              This removes the selected {selectScope() === "stopped" ? "stopped" : "archived"} cards and their subscriber lists from Rundock.
             </DialogDescription>
           </DialogHeader>
           <p class="text-sm text-muted-foreground">Log files and worktree files stay on disk. You can dock those runs again any time.</p>
@@ -865,7 +922,7 @@ export default function App() {
             <Button variant="outline" disabled={deleting()} onClick={() => setBulkDeleteOpen(false)}>
               Keep them
             </Button>
-            <Button variant="delete-confirm" disabled={deleting() || !selectedArchivedCount()} onClick={() => void confirmBulkDeleteArchived()}>
+            <Button variant="delete-confirm" disabled={deleting() || !selectedCount()} onClick={() => void confirmBulkDelete()}>
               {deleting() ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
