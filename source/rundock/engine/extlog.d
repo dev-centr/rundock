@@ -449,10 +449,25 @@ unittest
 		import std.path : buildPath;
 		import std.process : Config, kill, pipeProcess, Redirect, spawnProcess, wait;
 		import std.stdio : File;
+		import std.utf : toUTF16z, toUTF8;
 		import core.thread : Thread;
 		import core.time : msecs;
+		import core.sys.windows.winbase : GetLongPathNameW;
+		import rundock.engine.identity : samePath;
 
 		import std.exception : collectException;
+
+		// GitHub Windows runners expose TEMP as an 8.3 path (RUNNER~1) while
+		// GetFinalPathNameByHandleW returns the long name, so compare expanded paths.
+		string expandLongPath(string p)
+		{
+			auto w = toUTF16z(p);
+			wchar[1024] buf;
+			auto n = GetLongPathNameW(w, buf.ptr, cast(uint) buf.length);
+			if (n == 0 || n >= buf.length)
+				return p;
+			return toUTF8(buf[0 .. n]);
+		}
 
 		// 1. Real child process with stdout redirected to a disk file (no internal >nul override!).
 		auto logFile = buildPath(tempDir(), "rundock-extlog-test-" ~ to!string(nowMsTest()) ~ ".log");
@@ -469,8 +484,8 @@ unittest
 			Thread.sleep(200.msecs);
 			auto fileInfo = probeExternalStdout(pidFile.processID);
 			assert(fileInfo.mode == "file", "Expected mode=file, got: " ~ fileInfo.mode ~ " (" ~ fileInfo.detail ~ ")");
-			assert(fileInfo.filePath.toLower.endsWith(logFile.toLower[2 .. $]),
-				"Expected filePath ending in " ~ logFile ~ ", got: " ~ fileInfo.filePath);
+			assert(samePath(expandLongPath(fileInfo.filePath), expandLongPath(logFile)),
+				"Expected filePath " ~ logFile ~ ", got: " ~ fileInfo.filePath);
 		}
 		finally
 		{
