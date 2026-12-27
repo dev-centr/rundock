@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.28 (2026-12-27)
+
+=== Listen-mode filter mini-bar and binary run discovery
+
+* Added persisted `listenServers` (default `true`) and `listenBinaries` (default `false`) settings in `discovery-rules.sdl`, exposed on `GET /v1/discovery` and updated via `POST /v1/discovery/settings` (`discovery.settings`). Enabling a listen mode triggers an immediate discovery poll.
+* Added opt-in binary-run discovery for executables launched from explicitly included folders (excluding shells, compilers, runtimes, package managers, dev caches, and `excludeExes`/`excludeBinaryExes`), adopting windowed apps as `gui` and headless binaries as `cli-run` without queueing pending prompts for unknown folders.
+* Moved the *Listening* status button off the top bar into a centered floating fixed mini-bar docked above the *Active* section (reserving space at the top of contents and staying pinned below the header while scrolling), paired with side-by-side *Servers* and *Binary runs* checkboxes. Added the same *Listen for* checkboxes in **Settings -> Process discovery rules**.
+
 == 0.1.27 (2026-12-26)
 
 === Session auto-whitelist respects excludes and expires on stop
