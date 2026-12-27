@@ -151,6 +151,7 @@ final class Registry
 	private bool[string] dismissedDiscoveryIds;
 	private bool initialDiscoveryDone;
 	private long lastDiscoveryAt;
+	private bool discoveryPollRequested;
 	private bool dirty;
 	Timing timing;
 
@@ -204,12 +205,18 @@ final class Registry
 					foreach (e; cs.array)
 					{
 						auto c = cardFromJson(e);
-						if (c.observed && evaluateDiscoveryPath(discCfg, c.exePath, c.cwd, c.port) == PathVerdict.excluded)
+						if (c.observed)
 						{
-							JSONValue d = JSONValue.emptyObject;
-							d["reason"] = "excluded by discovery rules";
-							emitLocked("card.destroyed", c, d);
-							continue;
+							auto v = (c.kind == Kind.server || c.port > 0)
+								? evaluateDiscoveryPath(discCfg, c.exePath, c.cwd, c.port)
+								: evaluateBinaryDiscoveryPath(discCfg, c.exePath, c.cwd);
+							if (v == PathVerdict.excluded)
+							{
+								JSONValue d = JSONValue.emptyObject;
+								d["reason"] = "excluded by discovery rules";
+								emitLocked("card.destroyed", c, d);
+								continue;
+							}
 						}
 						if (c.live)
 						{
@@ -2047,7 +2054,9 @@ final class Registry
 							{
 								emitLocked("run.finished", c, d);
 								setStatus(c, c.exitCode == 0 ? "succeeded" : "failed");
-								if (c.archiveOnExit && c.transient)
+								if (c.observed)
+									endedObserved ~= c;
+								else if (c.archiveOnExit && c.transient)
 									archiveLocked(c, now);
 							}
 							else
@@ -2244,9 +2253,41 @@ final class Registry
 		r["userRulesPath"] = userDiscoveryRulesPath(dir_);
 		r["pollIntervalSec"] = cfg.pollIntervalSec;
 		r["bootGraceSec"] = cfg.bootGraceSec;
+		r["listenServers"] = cfg.listenServers;
+		r["listenBinaries"] = cfg.listenBinaries;
 		r["initialScanDone"] = initialDiscoveryDone;
 		r["lastScannedAt"] = lastDiscoveryAt > 0 ? iso(lastDiscoveryAt) : "";
 		return r;
+	}
+
+	/// Update persisted discovery listen settings (`listenServers` / `listenBinaries`).
+	JSONValue setDiscoverySettings(bool hasServers, bool listenServers, bool hasBinaries, bool listenBinaries)
+	{
+		if (!hasServers && !hasBinaries)
+			throw new RpcError(ErrCode.invalidParams, "specify listenServers and/or listenBinaries");
+		synchronized (mtx)
+		{
+			updateUserDiscoveryListen(dir_, hasServers, listenServers, hasBinaries, listenBinaries);
+			auto cfg = effectiveDiscoveryConfigLocked();
+			if (!cfg.listenServers && pendingDiscoveries.length)
+				pendingDiscoveries = null;
+			if ((hasServers && listenServers) || (hasBinaries && listenBinaries))
+				discoveryPollRequested = true;
+			emitLocked("discovery.updated", null);
+			return discoveryStateLocked();
+		}
+	}
+
+	/// Returns true once when a settings change requested an immediate discovery poll.
+	bool consumeDiscoveryPollRequested()
+	{
+		synchronized (mtx)
+		{
+			if (!discoveryPollRequested)
+				return false;
+			discoveryPollRequested = false;
+			return true;
+		}
 	}
 
 	/// Mark discovery scan complete when automatic discovery is disabled (e.g. RUNDOCK_DISCOVERY=0).
@@ -2454,7 +2495,10 @@ final class Registry
 		{
 			if (!c.observed)
 				continue;
-			if (evaluateDiscoveryPath(cfg, c.exePath, c.cwd, c.port) == PathVerdict.excluded)
+			auto v = (c.kind == Kind.server || c.port > 0)
+				? evaluateDiscoveryPath(cfg, c.exePath, c.cwd, c.port)
+				: evaluateBinaryDiscoveryPath(cfg, c.exePath, c.cwd);
+			if (v == PathVerdict.excluded)
 				doomed ~= c;
 		}
 		foreach (c; doomed)
@@ -2462,22 +2506,34 @@ final class Registry
 
 		foreach (c; cards)
 		{
-			if (!c.observed || !c.live || c.status == "frozen" || !c.port)
+			if (!c.observed || !c.live || c.status == "frozen")
 				continue;
-			auto stillThere = (c.port in seenPorts) !is null || (c.pid > 0 && (c.pid in seenPids) !is null);
-			if (!stillThere && !portOpen(c.port))
+			if (c.port > 0)
 			{
-				noteObservedDownLocked(c, "process is no longer listening");
-				gone ~= c;
+				auto stillThere = (c.port in seenPorts) !is null || (c.pid > 0 && (c.pid in seenPids) !is null);
+				if (cfg.listenServers && !stillThere && !portOpen(c.port))
+				{
+					noteObservedDownLocked(c, "process is no longer listening");
+					gone ~= c;
+				}
+				else if (c.provenance.get("http", "") != "yes" && !portProbeFresh(c))
+				{
+					auto beforeUrl = c.url;
+					auto beforeReason = c.lastReason;
+					auto beforeHttp = c.provenance.get("http", "");
+					applyPortProbe(c, diagnosePort(c.port));
+					if (c.url != beforeUrl || c.lastReason != beforeReason || c.provenance.get("http", "") != beforeHttp)
+						dirty = true;
+				}
 			}
-			else if (c.provenance.get("http", "") != "yes" && !portProbeFresh(c))
+			else if (cfg.listenBinaries && c.pid > 0 && (c.pid in seenPids) is null)
 			{
-				auto beforeUrl = c.url;
-				auto beforeReason = c.lastReason;
-				auto beforeHttp = c.provenance.get("http", "");
-				applyPortProbe(c, diagnosePort(c.port));
-				if (c.url != beforeUrl || c.lastReason != beforeReason || c.provenance.get("http", "") != beforeHttp)
-					dirty = true;
+				auto hp = c.key in procs;
+				if (hp is null || !hp.alive())
+				{
+					noteObservedDownLocked(c, "process exited");
+					gone ~= c;
+				}
 			}
 		}
 		foreach (c; gone)
@@ -2664,6 +2720,139 @@ final class Registry
 		return c;
 	}
 
+	private Card adoptObservedBinaryLocked(const ObservedProcess op, const DiscoveryConfig cfg)
+	{
+		import std.path : baseName, dirName, stripExtension;
+
+		auto exeDir = op.exePath.length ? dirName(op.exePath) : "";
+		auto wt = probe(op.cwd.length ? op.cwd : exeDir);
+		if (!wt.repoCommonDir.length && exeDir.length && (!op.cwd.length || !samePath(op.cwd, exeDir)))
+		{
+			auto exeWt = probe(exeDir);
+			if (exeWt.repoCommonDir.length)
+				wt = exeWt;
+		}
+		auto m = loadManifestQuiet(wt.path, op.cwd.length ? op.cwd : exeDir);
+
+		string proj;
+		if (m.found && m.project.length)
+			proj = m.project;
+		else if (wt.repoCommonDir.length)
+		{
+			auto main = baseName(wt.repoCommonDir) == ".git" ? dirName(wt.repoCommonDir) : wt.repoCommonDir;
+			proj = baseName(main);
+		}
+		else if (wt.path.length)
+			proj = baseName(wt.path);
+		else if (op.cwd.length)
+			proj = baseName(op.cwd);
+		else if (exeDir.length)
+			proj = baseName(exeDir);
+		if (!proj.length)
+			proj = "local";
+
+		string variant = m.found ? m.variant : "";
+		string groupId = m.found ? m.groupId : "";
+		string mIcon = m.found ? m.icon : "";
+		string kind = op.hasWindow ? Kind.gui : Kind.cliRun;
+
+		auto label = stripExtension(op.exeName);
+		if (!label.length)
+			label = "app";
+		auto cardName = sanitize(label);
+		auto key = cardKey(proj, variant, wt.label, cardName);
+		auto existing = byKey(key);
+		if (existing !is null && existing.live && existing.pid != op.pid)
+		{
+			cardName = sanitize(label ~ "-" ~ op.pid.to!string);
+			key = cardKey(proj, variant, wt.label, cardName);
+			existing = byKey(key);
+		}
+		bool isNew = existing is null;
+		Card c = existing;
+		if (c is null)
+		{
+			c = new Card;
+			c.kind = kind;
+			c.idSpace = idSpaceFor(kind);
+			auto n = c.idSpace in nextIds;
+			c.id = n ? *n : 1;
+			nextIds[c.idSpace] = c.id + 1;
+			c.key = key;
+			c.createdAt = nowMs();
+			cards ~= c;
+		}
+
+		c.project = proj;
+		c.variant = variant;
+		c.name = cardName;
+		c.kind = kind;
+		c.idSpace = idSpaceFor(kind);
+		if (groupId.length)
+			c.groupId = groupId;
+		if (mIcon.length)
+			c.icon = mIcon;
+		c.worktree = wt;
+		c.cwd = op.cwd.length ? op.cwd : exeDir;
+		c.command = op.command.length ? op.command.dup : cast(string[]) [op.exePath];
+		c.exePath = op.exePath;
+		c.port = 0;
+		c.portAuto = false;
+		c.url = "";
+		c.lastReason = "";
+		c.pid = op.pid;
+		c.processCreateTime = op.processCreateTime;
+		c.jobName = "";
+		c.observed = true;
+		c.archived = false;
+		c.archivedAt = 0;
+		c.startedAt = op.processStartEpochMs > 0 ? op.processStartEpochMs : nowMs();
+		c.endedAt = 0;
+		c.exitCode = 0;
+		c.status = "running";
+		c.initiator = Initiator(
+			"",
+			"",
+			"auto-detected (" ~ op.exeName ~ ")",
+			"discovery",
+			nowMs(),
+			op.parentPid,
+			op.starterExePath,
+			op.starterName,
+			op.starterHarness,
+			op.starterChatId
+		);
+		c.provenance["project"] = (m.found && m.project.length) ? "devcentr.sdl" : "discovered";
+		if (variant.length)
+			c.provenance["variant"] = "devcentr.sdl";
+		if (groupId.length)
+			c.provenance["groupId"] = "devcentr.sdl";
+		if (mIcon.length)
+			c.provenance["icon"] = "devcentr.sdl";
+		c.provenance["command"] = "discovered";
+		auto defined = manifestDefinesObserved(c);
+		c.transient = !defined;
+		c.provenance["profile"] = defined ? "devcentr.sdl" : "none";
+
+		if (launcher !is null)
+		{
+			auto h = launcher.reattach(op.pid, op.processCreateTime, "");
+			if (h !is null)
+				procs[c.key] = h;
+		}
+
+		if (isNew)
+			emitLocked("card.added", c, toJson(c));
+		JSONValue dd = JSONValue.emptyObject;
+		dd["pid"] = op.pid;
+		dd["port"] = 0;
+		dd["exe"] = op.exeName;
+		dd["kind"] = c.kind;
+		dd["observed"] = true;
+		emitLocked("card.discovered", c, dd);
+		return c;
+	}
+
 	/// How many folder-prefix prompts are waiting. The engine polls faster while this is non-zero
 	/// so a process that exits closes its dialog without waiting out the idle scan interval.
 	int pendingDiscoveryCount()
@@ -2672,23 +2861,60 @@ final class Registry
 			return cast(int) pendingDiscoveries.length;
 	}
 
-	/// Poll OS listening sockets against declarative discovery profiles, auto-adopting
-	/// processes inside included paths and queueing unknown locations for disambiguation.
+	/// Poll OS listening sockets and (when enabled) included-path binaries against
+	/// declarative discovery profiles.
 	void pollDiscovery()
 	{
-		processDiscoveredProcesses(probeListeningProcesses(), osBootTimeMs());
+		DiscoveryConfig cfg;
+		synchronized (mtx)
+			cfg = effectiveDiscoveryConfigLocked();
+
+		if (!cfg.listenServers && !cfg.listenBinaries)
+		{
+			processDiscoveredProcesses([], osBootTimeMs());
+			return;
+		}
+
+		ObservedProcess[] combined;
+		bool[int] serverPids;
+		auto servers = probeListeningProcesses();
+		foreach (op; servers)
+		{
+			if (op.pid > 0)
+				serverPids[op.pid] = true;
+		}
+		if (cfg.listenServers)
+			combined ~= servers;
+		if (cfg.listenBinaries)
+			combined ~= probeBinaryProcesses(cfg, serverPids);
+
+		processDiscoveredProcesses(combined, osBootTimeMs());
 	}
 
-	/// Process a snapshot of observed listening processes against declarative discovery profiles.
+	/// Process a snapshot of observed listening servers and binary runs against declarative discovery profiles.
 	void processDiscoveredProcesses(const(ObservedProcess)[] rawObserved, long bootMs = 0)
 	{
-		auto observed = collapseChildListeners(rawObserved);
+		const(ObservedProcess)[] rawServers;
+		const(ObservedProcess)[] rawBinaries;
+		foreach (op; rawObserved)
+		{
+			if (op.isBinary)
+				rawBinaries ~= op;
+			else
+				rawServers ~= op;
+		}
+		auto servers = collapseChildListeners(rawServers);
+		auto binaries = collapseChildBinaries(rawBinaries);
 		auto now = nowMs();
 
 		synchronized (mtx)
 		{
 			auto cfg = effectiveDiscoveryConfigLocked();
-			reconcileObservedLocked(cfg, observed);
+			auto activeServers = cfg.listenServers ? servers : [];
+			auto activeBinaries = cfg.listenBinaries ? binaries : [];
+			ObservedProcess[] combined = activeServers ~ activeBinaries;
+			reconcileObservedLocked(cfg, combined);
+
 			bool[int] activePids;
 			bool[ushort] activePorts;
 			foreach (c; cards)
@@ -2705,109 +2931,135 @@ final class Registry
 					activePorts[c.port] = true;
 			}
 
-			// Prune pending discoveries only when their runtime actually disappears or was adopted.
-			// Match by PID or stable `cwd|exeName` id so worker PID rotations under the same
-			// folder/executable update in place without churning or reordering the dialog queue.
-			import std.string : toLower;
-
-			bool[int] liveObsPids;
-			bool[string] liveObsIds;
-			foreach (op; observed)
-			{
-				liveObsPids[op.pid] = true;
-				if (op.cwd.length && op.pid !in activePids && op.port !in activePorts)
-					liveObsIds[op.cwd.toLower ~ "|" ~ op.exeName.toLower] = true;
-			}
-
-			PendingDiscovery[] keptPending;
 			bool pendingChanged;
-			foreach (pd; pendingDiscoveries)
+			if (!cfg.listenServers)
 			{
-				// Same pid is not enough: Windows reuses PIDs. A different process that
-				// inherited the number must not keep this prompt. The cwd|exe id still
-				// keeps it across a worker restart in the same folder.
-				bool sameProcess = false;
-				if (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
+				if (pendingDiscoveries.length)
 				{
-					sameProcess = pd.processCreateTime == 0;
-					if (!sameProcess)
+					pendingDiscoveries = null;
+					pendingChanged = true;
+				}
+			}
+			else
+			{
+				// Prune pending discoveries only when their runtime actually disappears or was adopted.
+				// Match by PID or stable `cwd|exeName` id so worker PID rotations under the same
+				// folder/executable update in place without churning or reordering the dialog queue.
+				import std.string : toLower;
+
+				bool[int] liveObsPids;
+				bool[string] liveObsIds;
+				foreach (op; activeServers)
+				{
+					liveObsPids[op.pid] = true;
+					if (op.cwd.length && op.pid !in activePids && op.port !in activePorts)
+						liveObsIds[op.cwd.toLower ~ "|" ~ op.exeName.toLower] = true;
+				}
+
+				PendingDiscovery[] keptPending;
+				foreach (pd; pendingDiscoveries)
+				{
+					// Same pid is not enough: Windows reuses PIDs. A different process that
+					// inherited the number must not keep this prompt. The cwd|exe id still
+					// keeps it across a worker restart in the same folder.
+					bool sameProcess = false;
+					if (pd.pid in liveObsPids && pd.pid !in activePids && pd.port !in activePorts)
 					{
-						foreach (op; observed)
+						sameProcess = pd.processCreateTime == 0;
+						if (!sameProcess)
 						{
-							if (op.pid != pd.pid)
-								continue;
-							sameProcess = op.processCreateTime == 0
-								|| op.processCreateTime == pd.processCreateTime;
-							break;
+							foreach (op; activeServers)
+							{
+								if (op.pid != pd.pid)
+									continue;
+								sameProcess = op.processCreateTime == 0
+									|| op.processCreateTime == pd.processCreateTime;
+								break;
+							}
 						}
 					}
+					auto stillPresent = sameProcess || (pd.id in liveObsIds);
+					if (stillPresent)
+						keptPending ~= pd;
+					else
+						pendingChanged = true;
 				}
-				auto stillPresent = sameProcess || (pd.id in liveObsIds);
-				if (stillPresent)
-					keptPending ~= pd;
-				else
-					pendingChanged = true;
-			}
-			pendingDiscoveries = keptPending;
+				pendingDiscoveries = keptPending;
 
-			foreach (op; observed)
-			{
-				if (op.pid in activePids || op.port in activePorts)
-					continue;
-				if (!op.cwd.length)
-					continue;
-				auto verdict = evaluateDiscoveryPath(cfg, op.exePath, op.cwd, op.port);
-				if (verdict == PathVerdict.excluded)
-					continue;
-				if (verdict == PathVerdict.included)
+				foreach (op; activeServers)
 				{
-					adoptObservedLocked(op, cfg);
-					activePids[op.pid] = true;
-					activePorts[op.port] = true;
-					continue;
-				}
-
-				// Unknown folder outside known no-fly zones and outside included paths.
-				if (bootMs > 0 && cfg.bootGraceSec > 0 && op.processStartEpochMs > 0
-						&& op.processStartEpochMs <= bootMs + cast(long) cfg.bootGraceSec * 1000)
-					continue;
-
-				auto id = op.cwd.toLower ~ "|" ~ op.exeName.toLower;
-				if (id in dismissedDiscoveryIds)
-					continue;
-				bool already;
-				foreach (ref pd; pendingDiscoveries)
-					if (pd.id == id)
+					if (op.pid in activePids || op.port in activePorts)
+						continue;
+					if (!op.cwd.length)
+						continue;
+					auto verdict = evaluateDiscoveryPath(cfg, op.exePath, op.cwd, op.port);
+					if (verdict == PathVerdict.excluded)
+						continue;
+					if (verdict == PathVerdict.included)
 					{
-						pd.pid = op.pid;
-						pd.processCreateTime = op.processCreateTime;
-						pd.port = op.port;
-						pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
-						pd.exePath = op.exePath;
-						pd.cwd = op.cwd;
-						pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
-						already = true;
-						break;
+						adoptObservedLocked(op, cfg);
+						activePids[op.pid] = true;
+						activePorts[op.port] = true;
+						continue;
 					}
-				if (already)
-					continue;
 
-				PendingDiscovery pd;
-				pd.id = id;
-				pd.pid = op.pid;
-				pd.processCreateTime = op.processCreateTime;
-				pd.port = op.port;
-				pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
-				pd.exePath = op.exePath;
-				pd.exeName = op.exeName;
-				pd.cwd = op.cwd;
-				pd.command = op.command.dup;
-				pd.commandLine = op.commandLine;
-				pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
-				pd.detectedAt = now;
-				pendingDiscoveries ~= pd;
-				pendingChanged = true;
-				emitLocked("discovery.pending", null, pd.toJson());
+					// Unknown folder outside known no-fly zones and outside included paths.
+					if (bootMs > 0 && cfg.bootGraceSec > 0 && op.processStartEpochMs > 0
+							&& op.processStartEpochMs <= bootMs + cast(long) cfg.bootGraceSec * 1000)
+						continue;
+
+					auto id = op.cwd.toLower ~ "|" ~ op.exeName.toLower;
+					if (id in dismissedDiscoveryIds)
+						continue;
+					bool already;
+					foreach (ref pd; pendingDiscoveries)
+						if (pd.id == id)
+						{
+							pd.pid = op.pid;
+							pd.processCreateTime = op.processCreateTime;
+							pd.port = op.port;
+							pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
+							pd.exePath = op.exePath;
+							pd.cwd = op.cwd;
+							pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
+							already = true;
+							break;
+						}
+					if (already)
+						continue;
+
+					PendingDiscovery pd;
+					pd.id = id;
+					pd.pid = op.pid;
+					pd.processCreateTime = op.processCreateTime;
+					pd.port = op.port;
+					pd.url = "http://localhost:" ~ op.port.to!string ~ "/";
+					pd.exePath = op.exePath;
+					pd.exeName = op.exeName;
+					pd.cwd = op.cwd;
+					pd.command = op.command.dup;
+					pd.commandLine = op.commandLine;
+					pd.pathSegments = splitPathSegments(discoveryPromptPath(op.exePath, op.cwd));
+					pd.detectedAt = now;
+					pendingDiscoveries ~= pd;
+					pendingChanged = true;
+					emitLocked("discovery.pending", null, pd.toJson());
+				}
+			}
+
+			// Binary run discovery: strictly included paths only; never queues pending prompts.
+			if (cfg.listenBinaries)
+			{
+				foreach (op; activeBinaries)
+				{
+					if (op.pid <= 0 || op.pid in activePids || !op.exePath.length)
+						continue;
+					if (evaluateBinaryDiscoveryPath(cfg, op.exePath, op.cwd) == PathVerdict.included)
+					{
+						adoptObservedBinaryLocked(op, cfg);
+						activePids[op.pid] = true;
+					}
+				}
 			}
 
 			bool firstScan = !initialDiscoveryDone;

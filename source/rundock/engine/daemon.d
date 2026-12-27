@@ -154,7 +154,7 @@ int runEngine()
 			// Idle scans are every 3 s. While a detection dialog is open, scan every 1 s
 			// so the prompt closes soon after that process stops listening.
 			auto discoveryEvery = reg.pendingDiscoveryCount() > 0 ? 2 : 6;
-			if (discoveryEnabled && (ticks == 1 || ticks % discoveryEvery == 0))
+			if (discoveryEnabled && (ticks == 1 || ticks % discoveryEvery == 0 || reg.consumeDiscoveryPollRequested()))
 				reg.pollDiscovery();
 
 			auto evRes = reg.eventsSince(guiEventSeq, 0);

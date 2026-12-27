@@ -296,6 +296,8 @@ export interface DiscoveryState {
   userRulesPath: string;
   pollIntervalSec: number;
   bootGraceSec: number;
+  listenServers?: boolean;
+  listenBinaries?: boolean;
   initialScanDone?: boolean;
   lastScannedAt?: string;
 }
@@ -317,6 +319,8 @@ export const decideDiscovery = (id: string, action: "include" | "exclude" | "dis
   api<DiscoveryState>("POST", "/v1/discovery/decide", { id, action, pathPrefix });
 export const removeDiscoveryRule = (path: string) =>
   api<DiscoveryState>("POST", "/v1/discovery/rules/remove", { path });
+export const updateDiscoverySettings = (patch: { listenServers?: boolean; listenBinaries?: boolean }) =>
+  api<DiscoveryState>("POST", "/v1/discovery/settings", patch);
 export const getCardContext = (c: Card) => api<CardContext>("GET", `/v1/cards/${ref(c)}/context`);
 /** A role span from shell-colorizer; `start16` / `end16` are UTF-16 offsets into `text`. */
 export interface OutputSpan {

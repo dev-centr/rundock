@@ -12,7 +12,6 @@ import {
   cards,
   conn,
   connect,
-  engine,
   glassStyle,
   glowingCards,
   lastError,
@@ -28,6 +27,7 @@ import DiscoveryDialog from "./components/DiscoveryDialog";
 import DockModal from "./components/DockModal";
 import AgentSetupModal from "./components/AgentSetupModal";
 import EngineStatusPage from "./components/EngineStatus";
+import ListenMiniBar from "./components/ListenMiniBar";
 import SettingsPage from "./components/SettingsPage";
 import ThemePage from "./components/ThemePage";
 import ThemeToggle from "./components/ThemeToggle";
@@ -140,6 +140,7 @@ export default function App() {
   const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
   const [updating, setUpdating] = createSignal(false);
   const [mainWidth, setMainWidth] = createSignal(1200);
+  const [homeScrolled, setHomeScrolled] = createSignal(false);
   let mainEl: HTMLElement | undefined;
   let toastTimer: number | undefined;
 
@@ -395,36 +396,24 @@ export default function App() {
     if (current.kind === "home") return;
     setForwardPage(current);
     setView({ kind: "home" });
+    setHomeScrolled(false);
   };
   const goForward = () => {
     const next = forwardPage();
     if (!next || view().kind !== "home") return;
     setForwardPage(null);
     setView(next);
+    setHomeScrolled(false);
   };
   const openChild = (next: PageView) => {
     setForwardPage(null);
     setView(next);
+    setHomeScrolled(false);
   };
   const selectCard = (c: Card) => openChild({ kind: "card", key: c.key });
   const openEngineStatus = () => openChild({ kind: "engine" });
   const openSettings = () => openChild({ kind: "settings" });
   const openThemes = () => openChild({ kind: "themes" });
-
-  const connLabel = () =>
-    ({
-      connecting: "Starting…",
-      connected: "Listening",
-      reconnecting: "Reconnecting…",
-      offline: "Offline",
-    })[conn()];
-  const dotClass = () =>
-    ({
-      connecting: "bg-status-push animate-pulse-dot",
-      connected: "bg-status-running shadow-[0_0_0_3px_hsl(var(--status-running)/0.2)]",
-      reconnecting: "bg-status-push animate-pulse-dot",
-      offline: "bg-status-error",
-    })[conn()];
 
   const openArchive = () => {
     if (view().kind !== "home") goUp();
@@ -491,23 +480,6 @@ export default function App() {
               </span>
             </Show>
           </div>
-
-          <button
-            type="button"
-            data-no-drag="true"
-            class={cn(
-              "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              view().kind === "engine"
-                ? "border-border-strong bg-surface-2/85 text-foreground"
-                : "border-border-subtle bg-surface-0/75 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2/85 hover:text-foreground dark:bg-surface-1/75",
-            )}
-            aria-current={view().kind === "engine" ? "page" : undefined}
-            title={engine()?.path ? `View engine details (${engine()!.path})` : lastError() ? `${lastError()} — click for engine details` : "View engine status and details"}
-            onClick={openEngineStatus}
-          >
-            <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
-            {connLabel()}
-          </button>
         </div>
 
         <div class="relative z-10 flex min-w-0 items-stretch justify-end">
@@ -516,7 +488,13 @@ export default function App() {
         </div>
       </header>
 
-      <main ref={(el) => (mainEl = el)} class="h-full overflow-auto px-4 pb-20 pt-[68px] sm:px-6">
+      <main
+        ref={(el) => (mainEl = el)}
+        class={cn("h-full overflow-auto px-4 pb-20 sm:px-6", view().kind === "home" ? "pt-[60px]" : "pt-[68px]")}
+        onScroll={(e) => {
+          if (view().kind === "home") setHomeScrolled(e.currentTarget.scrollTop > 4);
+        }}
+      >
         <Show when={updateNotice()?.updateAvailable}>
           <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile">
             <p class="min-w-0">{updateNotice()!.message}</p>
@@ -597,6 +575,16 @@ export default function App() {
             </div>
           </Match>
           <Match when={true}>
+            <div
+              class="pointer-events-none sticky top-[60px] z-[40] mb-5 flex justify-center"
+              data-testid="listen-mini-bar-dock"
+            >
+              <ListenMiniBar
+                scrolled={homeScrolled()}
+                onOpenEngineStatus={openEngineStatus}
+                onError={showError}
+              />
+            </div>
             <div
               class={cn("mx-auto max-w-full", cards().length === 0 && "max-w-4xl")}
               style={cards().length > 0 ? { width: `${homeGroupWidth()}px` } : undefined}

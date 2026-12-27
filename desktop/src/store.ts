@@ -19,6 +19,7 @@ import {
   showToastNotice,
   startedInBackground,
   surfaceNotice,
+  updateDiscoverySettings,
 } from "./api";
 
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
@@ -63,7 +64,17 @@ function readAutoHide(): boolean {
 }
 
 const [cards, setCards] = createSignal<Card[]>([]);
-const [discovery, setDiscovery] = createSignal<DiscoveryState | null>(null);
+const [discovery, setDiscoveryRaw] = createSignal<DiscoveryState | null>(null);
+const [listenServers, setListenServersSignal] = createSignal<boolean>(true);
+const [listenBinaries, setListenBinariesSignal] = createSignal<boolean>(false);
+
+function setDiscovery(d: DiscoveryState | null) {
+  setDiscoveryRaw(d);
+  if (d) {
+    if (typeof d.listenServers === "boolean") setListenServersSignal(d.listenServers);
+    if (typeof d.listenBinaries === "boolean") setListenBinariesSignal(d.listenBinaries);
+  }
+}
 const [initialLoaded, setInitialLoaded] = createSignal(false);
 const [fetchedAt, setFetchedAt] = createSignal(Date.now());
 const [conn, setConn] = createSignal<Conn>("connecting");
@@ -99,7 +110,33 @@ export {
   windowVisible,
   noticeGlow,
   glowingCards,
+  listenServers,
+  listenBinaries,
 };
+
+export async function setListenServers(v: boolean): Promise<void> {
+  const prev = listenServers();
+  setListenServersSignal(v);
+  try {
+    const next = await updateDiscoverySettings({ listenServers: v });
+    setDiscovery(next);
+  } catch (e) {
+    setListenServersSignal(prev);
+    throw e;
+  }
+}
+
+export async function setListenBinaries(v: boolean): Promise<void> {
+  const prev = listenBinaries();
+  setListenBinariesSignal(v);
+  try {
+    const next = await updateDiscoverySettings({ listenBinaries: v });
+    setDiscovery(next);
+  } catch (e) {
+    setListenBinariesSignal(prev);
+    throw e;
+  }
+}
 
 export function setNotifyToast(v: boolean) {
   setNotifyToastSignal(v);
@@ -484,13 +521,20 @@ export async function startLive(): Promise<void> {
     } else if (p.type === "card.discovered") {
       const exe = String(p.data?.exe || "service");
       const port = p.data?.port ? Number(p.data.port) : 0;
+      const kind = String(p.data?.kind || "server");
       if (cardKey && notifyCardGlow()) markCardGlow(cardKey);
+      const discDetail =
+        port > 0
+          ? `Listening on port ${port} · `
+          : kind === "gui"
+            ? "App binary detected · "
+            : "Binary run detected · ";
       void surfaceForNotice({
         id: `disc:${cardKey}:${Date.now()}`,
         title: `Detected: ${exe}`,
-        body: `${port ? `Listening on port ${port} · ` : ""}${p.cardId || "server"} · click to locate`,
+        body: `${discDetail}${p.cardId || kind} · click to locate`,
         cardKey,
-        kind: "server",
+        kind,
         project: exe,
         port,
         badge: "Detected",

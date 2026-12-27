@@ -15,14 +15,19 @@ import {
 } from "../api";
 import {
   autoHideWhenEmpty,
+  conn,
   discovery,
   engine,
+  listenBinaries,
+  listenServers,
   notifyCardGlow,
   notifyRaiseWindow,
   notifyToast,
   notifyWindowGlow,
   refreshDiscovery,
   setAutoHideWhenEmpty,
+  setListenBinaries,
+  setListenServers,
   setNotifyCardGlow,
   setNotifyRaiseWindow,
   setNotifyToast,
@@ -182,6 +187,28 @@ export default function SettingsPage(props: {
             </Show>
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
+            <div class="flex flex-col gap-1.5 rounded-md border border-border-subtle bg-surface-0 px-3 py-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Listen for</span>
+                <div class="flex flex-wrap items-center gap-4">
+                  <Checkbox
+                    checked={listenServers()}
+                    disabled={conn() !== "connected"}
+                    onChange={(v) => void setListenServers(v).catch((e) => props.onError(String(e)))}
+                    label="Servers"
+                  />
+                  <Checkbox
+                    checked={listenBinaries()}
+                    disabled={conn() !== "connected"}
+                    onChange={(v) => void setListenBinaries(v).catch((e) => props.onError(String(e)))}
+                    label="Binary runs"
+                  />
+                </div>
+              </div>
+              <p class="text-xs text-muted-foreground">
+                Servers watches local TCP ports; Binary runs detects executables launched from your included folders (never prompts for unknown paths).
+              </p>
+            </div>
             <p class="text-sm text-muted-foreground">
               Declarative rules in <code class="font-mono text-xs">profiles/process-discovery.sdl</code> and{" "}
               <code class="font-mono text-xs">discovery-rules.sdl</code> decide which local listening services are auto-detected (longest path prefix wins).

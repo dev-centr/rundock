@@ -120,6 +120,15 @@ final class Dispatcher
 			return reg.decideDiscovery(getStr(params, "id"), getStr(params, "action"), getStr(params, "pathPrefix"));
 		case "discovery.removeRule":
 			return reg.removeDiscoveryRule(getStr(params, "path"));
+		case "discovery.settings":
+			auto hasServers = ("listenServers" in params.object) !is null;
+			auto hasBinaries = ("listenBinaries" in params.object) !is null;
+			return reg.setDiscoverySettings(
+				hasServers,
+				hasServers ? getBool(params, "listenServers") : false,
+				hasBinaries,
+				hasBinaries ? getBool(params, "listenBinaries") : false
+			);
 		case "cards.destroy":
 			return reg.destroy(card, getBool(params, "confirm"));
 		case "sub.subscribe":

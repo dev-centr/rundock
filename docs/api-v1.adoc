@@ -56,7 +56,8 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | `engine.stop` `{stopCards?}` | -- | stop the engine; detached live cards keep running and re-attach on restart unless `stopCards: true`
 | `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq`, `archivedCount`, and `pendingDiscoveryCount`; archived cards are omitted by default
 | `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting (excludes archived)
-| `discovery.state` | `GET /v1/discovery` | declarative profile settings, active `rules`, `userRules`, `userRulesPath`, and `pending` unknown listening services awaiting folder-prefix disambiguation
+| `discovery.state` | `GET /v1/discovery` | declarative profile settings (including `listenServers`, `listenBinaries`), active `rules`, `userRules`, `userRulesPath`, and `pending` unknown listening services awaiting folder-prefix disambiguation
+| `discovery.settings` `{listenServers?, listenBinaries?}` | `POST /v1/discovery/settings` | persist which external runs Rundock listens for (`listenServers` and/or `listenBinaries`) to `<stateDir>/discovery-rules.sdl` and trigger an immediate discovery refresh
 | `discovery.decide` `{id?, action, pathPrefix?}` | `POST /v1/discovery/decide` | persist an `include` or `exclude` folder-prefix rule to `<stateDir>/discovery-rules.sdl` (or `dismiss` once) and resolve matching pending discoveries
 | `discovery.removeRule` `{path}` | `POST /v1/discovery/rules/remove` | remove a saved user discovery rule
 | `events.since` `{since, waitMs?}` | `GET /v1/events?since=N` (SSE) | events after `seq`; the pipe call long-polls up to `waitMs` (max 60000); SSE streams and honours `Last-Event-ID`

@@ -17,7 +17,7 @@ import std.conv : to;
 import std.file : dirEntries, exists, isDir, isFile, mkdirRecurse, readText, SpanMode, write;
 import std.json;
 import std.path : baseName, buildNormalizedPath, buildPath, extension, stripExtension;
-import std.process : environment;
+import std.process : environment, thisProcessID;
 import std.string : indexOf, lastIndexOf, strip, toLower;
 
 import sdlang;
@@ -45,10 +45,23 @@ struct DiscoveryConfig
 	int bootGraceSec = 90;
 	int minPort = 80;
 	int maxPort = 65535;
+	bool listenServers = true;
+	bool listenBinaries = false;
 	DiscoveryRuleEntry[] pathRules;
 	string[] excludeExes;
+	string[] excludeBinaryExes;
 	ushort[] excludePorts;
 	string[string] runtimeLabels;
+}
+
+/// Persisted user preferences stored in `<stateDir>/discovery-rules.sdl`.
+struct UserDiscoveryPrefs
+{
+	bool hasListenServers;
+	bool listenServers = true;
+	bool hasListenBinaries;
+	bool listenBinaries = false;
+	DiscoveryRuleEntry[] pathRules;
 }
 
 /// One detected listening process outside known no-fly zones & include paths,
@@ -100,6 +113,8 @@ struct ObservedProcess
 	ulong processCreateTime;
 	long processStartEpochMs;
 	ushort port;
+	bool isBinary; /// true for non-listening binary runs (port == 0); false for TCP servers
+	bool hasWindow; /// true when process has a visible top-level window (adopts as Kind.gui vs Kind.cliRun)
 	string exePath;
 	string exeName;
 	string cwd;
@@ -318,6 +333,56 @@ PathVerdict evaluateDiscoveryPath(const DiscoveryConfig cfg, string exePath, str
 	return PathVerdict.unknown;
 }
 
+private bool isExcludedBinarySubpath(string exePath)
+{
+	foreach (seg; splitPathSegments(exePath))
+	{
+		switch (seg.toLower)
+		{
+		case "node_modules", ".venv", "venv", ".dub", ".cargo", ".rustup",
+				".git", ".pnpm", ".pnpm-store", ".npm", ".cache", ".gradle",
+				".m2", ".nuget", "cmakefiles", "__pycache__":
+			return true;
+		default:
+			break;
+		}
+	}
+	return false;
+}
+
+private bool isExcludedBinaryExeName(const DiscoveryConfig cfg, string exePathOrName)
+{
+	auto exeBase = exeFileName(exePathOrName);
+	if (!exeBase.length)
+		return true;
+	foreach (ex; cfg.excludeExes)
+		if (ex.toLower == exeBase)
+			return true;
+	foreach (ex; cfg.excludeBinaryExes)
+		if (ex.toLower == exeBase)
+			return true;
+	return false;
+}
+
+/// Evaluate a non-listening binary process against `cfg`.
+/// Only explicitly included paths are adopted; unknown folders never prompt.
+PathVerdict evaluateBinaryDiscoveryPath(const DiscoveryConfig cfg, string exePath, string cwd)
+{
+	if (!exePath.length)
+		return PathVerdict.excluded;
+	if (isExcludedBinaryExeName(cfg, exePath))
+		return PathVerdict.excluded;
+	if (isExcludedBinarySubpath(exePath))
+		return PathVerdict.excluded;
+	if (longestPathRuleAction(cfg.pathRules, exePath) == "exclude")
+		return PathVerdict.excluded;
+	if (cwd.length && longestPathRuleAction(cfg.pathRules, cwd) == "exclude")
+		return PathVerdict.excluded;
+	if (longestPathRuleAction(cfg.pathRules, exePath) == "include")
+		return PathVerdict.included;
+	return PathVerdict.unknown;
+}
+
 // ---------------------------------------------------------------------------
 // SDLang config loading & saving
 // ---------------------------------------------------------------------------
@@ -362,6 +427,16 @@ private void parseDiscoverySdl(string sdlText, ref DiscoveryConfig cfg, string s
 			{
 				if (!c.values.length)
 					continue;
+				if (c.name == "listenServers" && c.values[0].convertsTo!bool)
+				{
+					cfg.listenServers = c.values[0].get!bool;
+					continue;
+				}
+				if (c.name == "listenBinaries" && c.values[0].convertsTo!bool)
+				{
+					cfg.listenBinaries = c.values[0].get!bool;
+					continue;
+				}
 				int v;
 				if (c.values[0].convertsTo!int)
 					v = c.values[0].get!int;
@@ -377,6 +452,31 @@ private void parseDiscoverySdl(string sdlText, ref DiscoveryConfig cfg, string s
 					cfg.minPort = v;
 				else if (c.name == "maxPort" && v >= 1 && v <= 65535)
 					cfg.maxPort = v;
+			}
+			break;
+		case "listenServers":
+			if (t.values.length && t.values[0].convertsTo!bool)
+				cfg.listenServers = t.values[0].get!bool;
+			break;
+		case "listenBinaries":
+			if (t.values.length && t.values[0].convertsTo!bool)
+				cfg.listenBinaries = t.values[0].get!bool;
+			break;
+		case "excludeBinaryExes":
+			foreach (c; t.all.tags)
+				if (c.name == "exe" && c.values.length && c.values[0].convertsTo!string)
+				{
+					auto v = c.values[0].get!string.strip;
+					if (v.length && !cfg.excludeBinaryExes.canFind(v))
+						cfg.excludeBinaryExes ~= v;
+				}
+			break;
+		case "excludeBinaryExe":
+			if (t.values.length && t.values[0].convertsTo!string)
+			{
+				auto v = t.values[0].get!string.strip;
+				if (v.length && !cfg.excludeBinaryExes.canFind(v))
+					cfg.excludeBinaryExes ~= v;
 			}
 			break;
 		case "excludePaths":
@@ -543,30 +643,70 @@ private string escapeSdlStr(string s)
 	return s.replace(`\`, `\\`).replace(`"`, `\"`);
 }
 
-/// Load only the user-authored rules from `<stateDir>/discovery-rules.sdl`.
-DiscoveryRuleEntry[] loadUserDiscoveryRules(string stateDir)
+/// Load user-authored preferences and rules from `<stateDir>/discovery-rules.sdl`.
+UserDiscoveryPrefs loadUserDiscoveryPrefs(string stateDir)
 {
-	DiscoveryConfig tmp;
+	UserDiscoveryPrefs prefs;
 	auto p = userDiscoveryRulesPath(stateDir);
-	if (stateDir.length && exists(p) && isFile(p))
+	if (!stateDir.length || !exists(p) || !isFile(p))
+		return prefs;
+	string sdlText;
+	try
+		sdlText = readText(p);
+	catch (Exception)
+		return prefs;
+	Tag root;
+	try
+		root = parseSource(sdlText, "user");
+	catch (Exception)
+		return prefs;
+	DiscoveryConfig tmp;
+	parseDiscoverySdl(sdlText, tmp, "user");
+	prefs.pathRules = tmp.pathRules;
+	foreach (t; root.all.tags)
 	{
-		try
-			parseDiscoverySdl(readText(p), tmp, "user");
-		catch (Exception)
+		if (t.name == "listenServers" && t.values.length && t.values[0].convertsTo!bool)
 		{
+			prefs.hasListenServers = true;
+			prefs.listenServers = t.values[0].get!bool;
+		}
+		else if (t.name == "listenBinaries" && t.values.length && t.values[0].convertsTo!bool)
+		{
+			prefs.hasListenBinaries = true;
+			prefs.listenBinaries = t.values[0].get!bool;
+		}
+		else if (t.name == "discoverySettings")
+		{
+			foreach (c; t.all.tags)
+			{
+				if (c.name == "listenServers" && c.values.length && c.values[0].convertsTo!bool)
+				{
+					prefs.hasListenServers = true;
+					prefs.listenServers = c.values[0].get!bool;
+				}
+				else if (c.name == "listenBinaries" && c.values.length && c.values[0].convertsTo!bool)
+				{
+					prefs.hasListenBinaries = true;
+					prefs.listenBinaries = c.values[0].get!bool;
+				}
+			}
 		}
 	}
-	return tmp.pathRules;
+	return prefs;
 }
 
-/// Save user-authored Include/Exclude path rules cleanly to `<stateDir>/discovery-rules.sdl`.
-void saveUserDiscoveryRules(string stateDir, const DiscoveryRuleEntry[] rules)
+/// Save user-authored listen preferences and Include/Exclude path rules to `<stateDir>/discovery-rules.sdl`.
+void saveUserDiscoveryPrefs(string stateDir, const UserDiscoveryPrefs prefs)
 {
 	if (!stateDir.length)
 		return;
 	mkdirRecurse(stateDir);
 	string buf = "// Rundock user process-discovery rules (Include / Exclude folder prefixes).\n";
-	foreach (r; rules)
+	if (prefs.hasListenServers)
+		buf ~= "listenServers " ~ (prefs.listenServers ? "true" : "false") ~ "\n";
+	if (prefs.hasListenBinaries)
+		buf ~= "listenBinaries " ~ (prefs.listenBinaries ? "true" : "false") ~ "\n";
+	foreach (r; prefs.pathRules)
 	{
 		auto tag = r.action == "include" ? "includePath" : "excludePath";
 		buf ~= tag ~ ` "` ~ escapeSdlStr(r.path) ~ "\"\n";
@@ -574,13 +714,47 @@ void saveUserDiscoveryRules(string stateDir, const DiscoveryRuleEntry[] rules)
 	write(userDiscoveryRulesPath(stateDir), buf);
 }
 
+/// Update persisted listen-mode flags while preserving all user path rules.
+UserDiscoveryPrefs updateUserDiscoveryListen(string stateDir, bool hasServers, bool listenServers,
+	bool hasBinaries, bool listenBinaries)
+{
+	auto prefs = loadUserDiscoveryPrefs(stateDir);
+	if (hasServers)
+	{
+		prefs.hasListenServers = true;
+		prefs.listenServers = listenServers;
+	}
+	if (hasBinaries)
+	{
+		prefs.hasListenBinaries = true;
+		prefs.listenBinaries = listenBinaries;
+	}
+	saveUserDiscoveryPrefs(stateDir, prefs);
+	return prefs;
+}
+
+/// Load only the user-authored rules from `<stateDir>/discovery-rules.sdl`.
+DiscoveryRuleEntry[] loadUserDiscoveryRules(string stateDir)
+{
+	return loadUserDiscoveryPrefs(stateDir).pathRules;
+}
+
+/// Save user-authored Include/Exclude path rules cleanly to `<stateDir>/discovery-rules.sdl`
+/// while preserving persisted listen preferences.
+void saveUserDiscoveryRules(string stateDir, const DiscoveryRuleEntry[] rules)
+{
+	auto prefs = loadUserDiscoveryPrefs(stateDir);
+	prefs.pathRules = rules.dup;
+	saveUserDiscoveryPrefs(stateDir, prefs);
+}
+
 /// Add or update a user Include/Exclude path prefix rule.
 DiscoveryRuleEntry[] upsertUserDiscoveryRule(string stateDir, string action, string pathPrefix)
 {
-	auto rules = loadUserDiscoveryRules(stateDir);
+	auto prefs = loadUserDiscoveryPrefs(stateDir);
 	auto norm = canonicalForMatch(pathPrefix);
 	bool updated;
-	foreach (ref r; rules)
+	foreach (ref r; prefs.pathRules)
 	{
 		if (canonicalForMatch(r.path) == norm)
 		{
@@ -592,21 +766,22 @@ DiscoveryRuleEntry[] upsertUserDiscoveryRule(string stateDir, string action, str
 		}
 	}
 	if (!updated)
-		rules ~= DiscoveryRuleEntry(action, pathPrefix, expandEnvTokens(pathPrefix), "user");
-	saveUserDiscoveryRules(stateDir, rules);
-	return rules;
+		prefs.pathRules ~= DiscoveryRuleEntry(action, pathPrefix, expandEnvTokens(pathPrefix), "user");
+	saveUserDiscoveryPrefs(stateDir, prefs);
+	return prefs.pathRules;
 }
 
 /// Remove a user Include/Exclude path prefix rule.
 DiscoveryRuleEntry[] removeUserDiscoveryRule(string stateDir, string pathPrefix)
 {
-	auto rules = loadUserDiscoveryRules(stateDir);
+	auto prefs = loadUserDiscoveryPrefs(stateDir);
 	auto norm = canonicalForMatch(pathPrefix);
 	DiscoveryRuleEntry[] kept;
-	foreach (r; rules)
+	foreach (r; prefs.pathRules)
 		if (canonicalForMatch(r.path) != norm)
 			kept ~= r;
-	saveUserDiscoveryRules(stateDir, kept);
+	prefs.pathRules = kept;
+	saveUserDiscoveryPrefs(stateDir, prefs);
 	return kept;
 }
 
@@ -1188,11 +1363,121 @@ version (Windows)
 		}
 		return collapseChildListeners(out_);
 	}
+
+	/// Interrogate same-user non-listening binary processes that match included paths.
+	/// Rejects excluded executable names and non-included paths before reading PEB memory.
+	ObservedProcess[] probeBinaryProcesses(const DiscoveryConfig cfg, const bool[int] skipPids)
+	{
+		loadWinApis();
+		if (fnQueryFullProcessImageNameW is null)
+			return null;
+
+		auto procMap = snapshotProcessMap();
+		auto winTitles = snapshotWindowTitles();
+		auto selfPid = cast(int) thisProcessID;
+
+		ObservedProcess[] out_;
+		foreach (pid, entry; procMap)
+		{
+			if (pid <= 4 || cast(int) pid == selfPid)
+				continue;
+			if (cast(int) pid in skipPids)
+				continue;
+			if (isExcludedBinaryExeName(cfg, entry.exeName))
+				continue;
+
+			auto hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+			if (hProc is null)
+				continue;
+			scope (exit)
+				CloseHandle(hProc);
+
+			wchar[1024] exeBuf;
+			DWORD exeLen = cast(DWORD) exeBuf.length;
+			if (!fnQueryFullProcessImageNameW(hProc, 0, exeBuf.ptr, &exeLen) || exeLen == 0)
+				continue;
+			string exePath;
+			try
+				exePath = normPath(toUTF8(exeBuf[0 .. exeLen]));
+			catch (Exception)
+				continue;
+
+			if (evaluateBinaryDiscoveryPath(cfg, exePath, "") != PathVerdict.included)
+				continue;
+
+			ulong rawCreate;
+			long startEpochMs;
+			FILETIME c, e, k, u;
+			if (GetProcessTimes(hProc, &c, &e, &k, &u))
+			{
+				rawCreate = (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
+				enum long winEpochDiff = 116_444_736_000_000_000L;
+				if (cast(long) rawCreate > winEpochDiff)
+					startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
+			}
+
+			int parentPid = cast(int) entry.ppid;
+			string cwd;
+			string cmdLine;
+			string starterHarness;
+			string starterChatId;
+			static if (size_t.sizeof == 8)
+			{
+				if (fnNtQueryInformationProcess !is null)
+				{
+					PROCESS_BASIC_INFORMATION pbi;
+					ULONG retLen;
+					if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
+							&& pbi.PebBaseAddress !is null)
+					{
+						auto inherited = cast(int) cast(size_t) pbi.Reserved3;
+						if (inherited > 0)
+							parentPid = inherited;
+						ulong procParams = 0;
+						size_t rd;
+						auto pebAddr = cast(ulong) pbi.PebBaseAddress;
+						if (ReadProcessMemory(hProc, cast(const(void)*)(pebAddr + 0x20), &procParams, 8, &rd)
+								&& rd == 8 && procParams != 0)
+						{
+							cwd = readRemoteUnicodeString(hProc, procParams + 0x38);
+							if (cwd.length)
+								cwd = normPath(cwd);
+							cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
+							extractHarnessFromEnvBlock(hProc, procParams, starterHarness, starterChatId);
+						}
+					}
+				}
+			}
+
+			if (evaluateBinaryDiscoveryPath(cfg, exePath, cwd) != PathVerdict.included)
+				continue;
+
+			ObservedProcess op;
+			op.pid = cast(int) pid;
+			op.parentPid = parentPid;
+			op.processCreateTime = rawCreate;
+			op.processStartEpochMs = startEpochMs;
+			op.port = 0;
+			op.isBinary = true;
+			op.hasWindow = (pid in winTitles) !is null;
+			op.exePath = exePath;
+			op.exeName = baseName(exePath);
+			op.cwd = cwd;
+			op.commandLine = cmdLine;
+			op.command = cmdLine.length ? splitCommandLine(cmdLine) : [exePath];
+			op.starterHarness = starterHarness;
+			op.starterChatId = starterChatId;
+			resolveStarterInfo(parentPid > 0 ? cast(DWORD) parentPid : 0, procMap, winTitles, op);
+			out_ ~= op;
+		}
+		return collapseChildBinaries(out_);
+	}
 }
 else
 {
 	long osBootTimeMs() { return 0; }
 	ObservedProcess[] probeListeningProcesses() { return null; }
+	ObservedProcess[] probeBinaryProcesses(const DiscoveryConfig cfg, const bool[int] skipPids) { return null; }
 }
 
 // ---------------------------------------------------------------------------
@@ -1406,6 +1691,8 @@ ObservedProcess[] collapseChildListeners(const(ObservedProcess)[] list)
 		copy.processCreateTime = item.processCreateTime;
 		copy.processStartEpochMs = item.processStartEpochMs;
 		copy.port = item.port;
+		copy.isBinary = item.isBinary;
+		copy.hasWindow = item.hasWindow;
 		copy.exePath = item.exePath;
 		copy.exeName = item.exeName;
 		copy.cwd = item.cwd;
@@ -1510,6 +1797,77 @@ ObservedProcess[] collapseChildListeners(const(ObservedProcess)[] list)
 	foreach (i, op; merged)
 		if (!dropped[i])
 			result ~= op;
+	return result;
+}
+
+private ObservedProcess copyObserved(const ref ObservedProcess item)
+{
+	ObservedProcess copy;
+	copy.pid = item.pid;
+	copy.parentPid = item.parentPid;
+	copy.processCreateTime = item.processCreateTime;
+	copy.processStartEpochMs = item.processStartEpochMs;
+	copy.port = item.port;
+	copy.isBinary = item.isBinary;
+	copy.hasWindow = item.hasWindow;
+	copy.exePath = item.exePath;
+	copy.exeName = item.exeName;
+	copy.cwd = item.cwd;
+	copy.commandLine = item.commandLine;
+	copy.command = item.command.dup;
+	copy.starterExePath = item.starterExePath;
+	copy.starterName = item.starterName;
+	copy.starterHarness = item.starterHarness;
+	copy.starterChatId = item.starterChatId;
+	return copy;
+}
+
+/// Collapse child binary processes whose `parentPid` chain (up to 6 hops) points
+/// to another binary in `list`, so multi-process apps appear as one card.
+ObservedProcess[] collapseChildBinaries(const(ObservedProcess)[] list)
+{
+	if (list.length <= 1)
+	{
+		ObservedProcess[] copy;
+		copy.length = list.length;
+		foreach (i, ref item; list)
+			copy[i] = copyObserved(item);
+		return copy;
+	}
+
+	size_t[int] idxByPid;
+	foreach (i, ref op; list)
+		if (op.pid > 0)
+			idxByPid[op.pid] = i;
+
+	bool[] dropped = new bool[list.length];
+	foreach (i, ref child; list)
+	{
+		if (child.parentPid <= 0)
+			continue;
+		int cur = child.parentPid;
+		foreach (_; 0 .. 6)
+		{
+			if (cur <= 0)
+				break;
+			auto pIdxPtr = cur in idxByPid;
+			if (pIdxPtr is null)
+				break;
+			auto pIdx = *pIdxPtr;
+			if (pIdx == i)
+				break;
+			dropped[i] = true;
+			break;
+		}
+	}
+
+	ObservedProcess[] result;
+	foreach (i, ref item; list)
+	{
+		if (dropped[i])
+			continue;
+		result ~= copyObserved(item);
+	}
 	return result;
 }
 
@@ -1686,4 +2044,75 @@ unittest // mergeSessionIncludePaths respects ancestor excludes and deduplicates
 		assert(!pathMatchesPrefix(r.expandedPath, `C:\Users\me\AppData`));
 		assert(!pathMatchesPrefix(r.expandedPath, `/Applications/Vendor/App`));
 	}
+}
+
+unittest // listenServers / listenBinaries persistence, binary evaluation, and child collapsing
+{
+	import std.file : rmdirRecurse, tempDir;
+	import std.process : thisProcessID;
+
+	auto dir = buildPath(tempDir(), "rundock-disc-listen-" ~ thisProcessID.to!string);
+	if (exists(dir))
+		rmdirRecurse(dir);
+	scope (exit)
+		if (exists(dir))
+			rmdirRecurse(dir);
+
+	auto cfg0 = loadDiscoveryConfig(dir);
+	assert(cfg0.listenServers == true);
+	assert(cfg0.listenBinaries == false);
+
+	upsertUserDiscoveryRule(dir, "include", `Z:\code`);
+	upsertUserDiscoveryRule(dir, "exclude", `Z:\code\scratch`);
+	updateUserDiscoveryListen(dir, true, false, true, true);
+
+	auto cfg1 = loadDiscoveryConfig(dir);
+	assert(cfg1.listenServers == false);
+	assert(cfg1.listenBinaries == true);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\target\release\my-app.exe`, `Z:\code\my-app`) == PathVerdict.included);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\scratch\tool.exe`, `Z:\code\scratch`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\bin\tool.exe`, `Z:\code\scratch`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\node_modules\.bin\esbuild.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\.cargo\bin\helper.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\.dub\tool.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\cargo.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `C:\Program Files\Vendor\app.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\other\mystery.exe`, `Z:\other`) == PathVerdict.unknown);
+
+	// Modifying path rules must preserve listenServers / listenBinaries.
+	upsertUserDiscoveryRule(dir, "include", `Z:\apps`);
+	removeUserDiscoveryRule(dir, `Z:\code\scratch`);
+	auto cfg2 = loadDiscoveryConfig(dir);
+	assert(cfg2.listenServers == false);
+	assert(cfg2.listenBinaries == true);
+	assert(evaluateBinaryDiscoveryPath(cfg2, `Z:\apps\viewer.exe`, `Z:\apps`) == PathVerdict.included);
+
+	ObservedProcess parent;
+	parent.pid = 100;
+	parent.parentPid = 10;
+	parent.isBinary = true;
+	parent.exePath = `Z:\code\app\my-app.exe`;
+	parent.exeName = "my-app.exe";
+	parent.command = [parent.exePath];
+
+	ObservedProcess child;
+	child.pid = 101;
+	child.parentPid = 100;
+	child.isBinary = true;
+	child.exePath = `Z:\code\app\helper.exe`;
+	child.exeName = "helper.exe";
+	child.command = [child.exePath];
+
+	ObservedProcess sibling;
+	sibling.pid = 200;
+	sibling.parentPid = 10;
+	sibling.isBinary = true;
+	sibling.exePath = `Z:\code\other\other.exe`;
+	sibling.exeName = "other.exe";
+	sibling.command = [sibling.exePath];
+
+	auto collapsed = collapseChildBinaries([parent, child, sibling]);
+	assert(collapsed.length == 2);
+	assert(collapsed[0].pid == 100);
+	assert(collapsed[1].pid == 200);
 }

@@ -1015,3 +1015,123 @@ unittest
 		ambiguous = e.code == ErrCode.invalidParams && e.msg.length > 0;
 	assert(ambiguous);
 }
+
+unittest
+{
+	// discovery listen settings: default servers=true/binaries=false, persist across restarts,
+	// drop pending server prompts when servers are disabled, adopt included binaries (gui vs cli-run),
+	// never queue pending prompts for unknown binaries, and drop unprofiled observed binaries on exit.
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto stateDir = freshDir("discovery-listen-settings");
+	auto incDir = freshDir("discovery-listen-inc");
+	scope (exit)
+	{
+		if (exists(stateDir))
+			rmdirRecurse(stateDir);
+		if (exists(incDir))
+			rmdirRecurse(incDir);
+	}
+
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(stateDir, fl, "rundock");
+	auto initDisc = reg.discoveryState();
+	assert(initDisc["listenServers"].boolean == true);
+	assert(initDisc["listenBinaries"].boolean == false);
+
+	// Queue an unknown server prompt, then disable server listening -> prompt clears & new servers ignored.
+	ObservedProcess unknownSrv;
+	unknownSrv.pid = 81001;
+	unknownSrv.processCreateTime = 1;
+	unknownSrv.processStartEpochMs = 500_000;
+	unknownSrv.port = 5199;
+	unknownSrv.exePath = "C:/Tools/mystery/srv.exe";
+	unknownSrv.exeName = "srv.exe";
+	unknownSrv.cwd = "Z:/unknown-listen-srv";
+	unknownSrv.command = ["srv.exe"];
+	reg.processDiscoveredProcesses([unknownSrv], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 1);
+
+	auto updated = reg.setDiscoverySettings(true, false, true, true);
+	assert(updated["listenServers"].boolean == false);
+	assert(updated["listenBinaries"].boolean == true);
+	assert(updated["pending"].array.length == 0);
+	assert(reg.consumeDiscoveryPollRequested() == true);
+	assert(reg.consumeDiscoveryPollRequested() == false);
+
+	// Re-open registry from disk and confirm persisted flags survive restart.
+	auto reg2 = new Registry(stateDir, fl, "rundock");
+	auto disc2 = reg2.discoveryState();
+	assert(disc2["listenServers"].boolean == false);
+	assert(disc2["listenBinaries"].boolean == true);
+
+	reg2.decideDiscovery("", "include", incDir);
+
+	// Server ignored while listenServers=false.
+	reg2.processDiscoveredProcesses([unknownSrv], 100_000);
+	assert(reg2.discoveryState()["pending"].array.length == 0);
+	assert(reg2.state()["cards"].array.length == 0);
+
+	// Binary runs: unknown binary ignored (no pending prompt), excluded compiler ignored,
+	// included windowed binary -> Kind.gui, included headless binary -> Kind.cliRun.
+	ObservedProcess unknownBin;
+	unknownBin.pid = 82001;
+	unknownBin.isBinary = true;
+	unknownBin.hasWindow = true;
+	unknownBin.exePath = "Z:/unknown-listen-bin/app.exe";
+	unknownBin.exeName = "app.exe";
+	unknownBin.cwd = "Z:/unknown-listen-bin";
+	unknownBin.command = [unknownBin.exePath];
+
+	ObservedProcess excludedBin;
+	excludedBin.pid = 82002;
+	excludedBin.isBinary = true;
+	excludedBin.exePath = buildPath(incDir, "cargo.exe");
+	excludedBin.exeName = "cargo.exe";
+	excludedBin.cwd = incDir;
+	excludedBin.command = [excludedBin.exePath];
+
+	ObservedProcess guiBin;
+	guiBin.pid = 82003;
+	guiBin.isBinary = true;
+	guiBin.hasWindow = true;
+	guiBin.exePath = buildPath(incDir, "my-gui.exe");
+	guiBin.exeName = "my-gui.exe";
+	guiBin.cwd = incDir;
+	guiBin.command = [guiBin.exePath];
+
+	ObservedProcess cliBin;
+	cliBin.pid = 82004;
+	cliBin.isBinary = true;
+	cliBin.hasWindow = false;
+	cliBin.exePath = buildPath(incDir, "my-worker.exe");
+	cliBin.exeName = "my-worker.exe";
+	cliBin.cwd = incDir;
+	cliBin.command = [cliBin.exePath];
+
+	reg2.processDiscoveredProcesses([unknownBin, excludedBin, guiBin, cliBin], 100_000);
+	assert(reg2.discoveryState()["pending"].array.length == 0);
+	auto cards = reg2.state()["cards"].array;
+	assert(cards.length == 2, "only included non-excluded binaries should be adopted");
+	bool sawGui, sawCli;
+	foreach (c; cards)
+	{
+		assert(c["observed"].boolean);
+		assert(getLong(c, "port") == 0);
+		if (c["name"].str == "my-gui")
+		{
+			sawGui = true;
+			assert(c["kind"].str == "gui");
+		}
+		else if (c["name"].str == "my-worker")
+		{
+			sawCli = true;
+			assert(c["kind"].str == "cli-run");
+		}
+	}
+	assert(sawGui && sawCli);
+
+	// Disappearing unprofiled observed binaries are dropped on next scan.
+	reg2.processDiscoveredProcesses([], 100_000);
+	assert(reg2.state()["cards"].array.length == 0);
+}
