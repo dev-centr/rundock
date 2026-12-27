@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "rundock-desktop"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "app-essentials",
  "base64 0.22.1",

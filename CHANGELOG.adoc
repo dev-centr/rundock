@@ -1,6 +1,13 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.27 (2026-12-26)
+
+=== Session auto-whitelist respects excludes and expires on stop
+
+* Dynamic session auto-whitelisting no longer overrides persisted user or bundled folder excludes (such as `AppData` or `%LOCALAPPDATA%\Programs`) via longest-prefix matching. Explicit deeper user includes still take precedence.
+* Stopped, exited, and archived managed cards no longer keep auto-whitelisting their folders; only live, non-archived managed cards contribute dynamic session rules.
+
 == 0.1.26 (2026-12-26)
 
 === Notices expire after 5 hours
