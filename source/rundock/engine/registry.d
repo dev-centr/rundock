@@ -2192,14 +2192,14 @@ final class Registry
 	}
 
 	/// Build the effective discovery config: persisted profiles + user rules + dynamic
-	/// auto-whitelist for every managed session currently in the registry.
+	/// auto-whitelist for every live, non-archived managed session currently in the registry.
 	private DiscoveryConfig effectiveDiscoveryConfigLocked()
 	{
 		auto cfg = loadDiscoveryConfig(dir_);
 		string[] sessionPaths;
 		foreach (c; cards)
 		{
-			if (c.observed)
+			if (c.observed || c.archived || !c.live)
 				continue;
 			if (c.cwd.length)
 				sessionPaths ~= c.cwd;

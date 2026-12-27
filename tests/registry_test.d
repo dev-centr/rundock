@@ -524,8 +524,8 @@ unittest
 {
 	// 1) Descendant PIDs inside a live managed card's process tree (e.g. pnpm -> node on a secondary
 	//    port like Vite HMR) must never trigger a discovery prompt or create a duplicate card.
-	// 2) Registered non-observed sessions dynamically auto-whitelist their cwd for the duration
-	//    of their lifetime in the registry (even while stopped), and stop whitelisting once destroyed.
+	// 2) Registered non-observed sessions dynamically auto-whitelist their cwd only while live
+	//    (starting/running/frozen) and non-archived, and expire as soon as they stop, archive, or are destroyed.
 	import rundock.engine.discovery : ObservedProcess;
 
 	auto dir = freshDir("discovery-session-whitelist");
@@ -562,12 +562,12 @@ unittest
 	foreach (r; reg.discoveryState()["rules"].array)
 		if (r["source"].str == "session" && r["action"].str == "include")
 			foundSessionRule = true;
-	assert(foundSessionRule, "registered session path should appear in dynamic session rules");
+	assert(foundSessionRule, "live managed session path should appear in dynamic session rules");
 	assert(reg.discoveryState()["userRules"].array.length == 0, "session rule must not pollute userRules");
 
-	// Stop the managed session (still lives in registry): an external listener in the same cwd
-	// is auto-whitelisted without prompting.
-	reg.stop(rootCardId);
+	// While the managed session is live, an unrelated external listener in the same unlisted cwd
+	// (distinct server family so it is not collapsed into the live pnpm card) is auto-whitelisted
+	// and adopted without prompting.
 	auto extProc = new FakeProc(33333);
 	extProc.created = 444_555_666UL;
 	fl.launched ~= extProc;
@@ -577,26 +577,78 @@ unittest
 	extOp.processCreateTime = 444_555_666UL;
 	extOp.processStartEpochMs = 600_000;
 	extOp.port = 4173;
-	extOp.exePath = "C:/Program Files/nodejs/node.exe";
-	extOp.exeName = "node.exe";
+	extOp.exePath = "C:/Program Files/Python/python.exe";
+	extOp.exeName = "python.exe";
 	extOp.cwd = "Z:/unlisted-workspace/jobtangent";
-	extOp.command = ["node", "preview.js"];
-	extOp.commandLine = "node preview.js";
+	extOp.command = ["python", "-m", "http.server", "4173"];
+	extOp.commandLine = "python -m http.server 4173";
 
 	reg.processDiscoveredProcesses([extOp], 100_000);
-	assert(reg.discoveryState()["pending"].array.length == 0, "stopped session cwd remains auto-whitelisted");
+	assert(reg.discoveryState()["pending"].array.length == 0, "live session cwd is auto-whitelisted");
 	assert(reg.state()["cards"].array.length == 2, "auto-whitelisted external process adopted immediately");
 
-	// Clean up observed card and destroy the managed session -> dynamic auto-whitelist expires.
+	// Clean up observed card and stop the managed session (stays in registry as stopped)
+	// -> dynamic auto-whitelist expires immediately.
 	auto obsId = reg.state()["cards"][1]["id"].str;
 	reg.destroy(obsId, true);
-	reg.destroy(rootCardId, true);
+	reg.stop(rootCardId);
 
-	ObservedProcess afterDestroy = extOp;
-	afterDestroy.pid = 33334;
-	afterDestroy.port = 4174;
-	reg.processDiscoveredProcesses([afterDestroy], 100_000);
-	assert(reg.discoveryState()["pending"].array.length == 1, "destroyed session cwd is no longer auto-whitelisted");
+	bool foundSessionRuleAfterStop;
+	foreach (r; reg.discoveryState()["rules"].array)
+		if (r["source"].str == "session")
+			foundSessionRuleAfterStop = true;
+	assert(!foundSessionRuleAfterStop, "stopped session cwd must not remain in dynamic session rules");
+
+	ObservedProcess afterStop = extOp;
+	afterStop.pid = 33334;
+	afterStop.port = 4174;
+	reg.processDiscoveredProcesses([afterStop], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 1, "stopped session cwd is no longer auto-whitelisted");
+	assert(reg.state()["cards"].array.length == 1, "external process after stop must not be adopted");
+}
+
+unittest
+{
+	// Dynamic session auto-whitelist must never override a user or bundled exclude rule
+	// on an ancestor folder, whether the managed card is live or stopped.
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto dir = freshDir("discovery-session-respects-excludes");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	reg.decideDiscovery("", "exclude", `C:\Users\rjamd\AppData`);
+
+	auto s = serverSpec("gent-mail");
+	s.cwd = `C:\Users\rjamd\AppData\Local\Programs\DevCentr\GentMail`;
+	s.portSpec = "47821";
+	auto started = reg.upsert(s, agent("A"));
+	auto rootCardId = started["card"]["id"].str;
+
+	foreach (r; reg.discoveryState()["rules"].array)
+		assert(r["source"].str != "session", "excluded ancestor must suppress session auto-whitelist");
+
+	ObservedProcess extOp;
+	extOp.pid = 54321;
+	extOp.processCreateTime = 777_888_999UL;
+	extOp.processStartEpochMs = 600_000;
+	extOp.port = 47822;
+	extOp.exePath = `C:\Users\rjamd\AppData\Local\Programs\DevCentr\GentMail\gent-mail.exe`;
+	extOp.exeName = "gent-mail.exe";
+	extOp.cwd = `C:\Users\rjamd\AppData\Local\Programs\DevCentr\GentMail`;
+	extOp.command = [extOp.exePath];
+	extOp.commandLine = extOp.exePath;
+
+	reg.processDiscoveredProcesses([extOp], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 0, "excluded process must not prompt while managed card is live");
+	assert(reg.state()["cards"].array.length == 1, "excluded process must not be adopted while managed card is live");
+
+	reg.stop(rootCardId);
+	reg.processDiscoveredProcesses([extOp], 100_000);
+	assert(reg.discoveryState()["pending"].array.length == 0, "excluded process must not prompt after managed card stops");
+	assert(reg.state()["cards"].array.length == 1, "excluded process must not be adopted after managed card stops");
 }
 
 unittest

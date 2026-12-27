@@ -484,11 +484,36 @@ DiscoveryConfig loadDiscoveryConfig(string stateDir)
 	return cfg;
 }
 
-/// Dynamically merge registered Rundock session paths as implicit `include` rules
-/// (for the duration of each session's lifetime in the registry).
-/// Existing rules at the exact same canonical path (e.g. an explicit user exclude) take precedence.
+/// Longest-prefix-wins action for `target` against `rules` ("include", "exclude", or "").
+private string longestPathRuleAction(const(DiscoveryRuleEntry)[] rules, string target)
+{
+	if (!target.length)
+		return "";
+	string bestAction;
+	size_t bestLen = 0;
+	foreach (r; rules)
+	{
+		if (!r.expandedPath.length)
+			continue;
+		if (pathMatchesPrefix(target, r.expandedPath))
+		{
+			auto len = canonicalForMatch(r.expandedPath).length;
+			if (len > bestLen || (len == bestLen && r.action == "include"))
+			{
+				bestLen = len;
+				bestAction = r.action;
+			}
+		}
+	}
+	return bestAction;
+}
+
+/// Dynamically merge live Rundock session paths as implicit `include` rules.
+/// Persisted user and bundled rules (including ancestor excludes) always take precedence;
+/// a dynamic session path must never punch a hole through an excluded folder tree.
 void mergeSessionIncludePaths(ref DiscoveryConfig cfg, const(string)[] sessionPaths)
 {
+	const persistedCount = cfg.pathRules.length;
 	foreach (raw; sessionPaths)
 	{
 		auto trimmed = raw.strip;
@@ -496,6 +521,8 @@ void mergeSessionIncludePaths(ref DiscoveryConfig cfg, const(string)[] sessionPa
 			continue;
 		auto normExp = canonicalForMatch(trimmed);
 		if (!normExp.length)
+			continue;
+		if (longestPathRuleAction(cfg.pathRules[0 .. persistedCount], trimmed) == "exclude")
 			continue;
 		bool existsExact;
 		foreach (existing; cfg.pathRules)
@@ -1597,4 +1624,66 @@ unittest // child listener collapsing merges workerd into parent wrangler and ad
 	auto collapsed2 = collapseChildListeners([wrangler, workerd]);
 	assert(collapsed2.length == 1);
 	assert(collapsed2[0].port == 8787);
+}
+
+unittest // mergeSessionIncludePaths respects ancestor excludes and deduplicates unlisted paths
+{
+	import std.file : rmdirRecurse, tempDir;
+	import std.process : thisProcessID;
+
+	auto dir = buildPath(tempDir(), "rundock-disc-session-" ~ thisProcessID.to!string);
+	if (exists(dir))
+		rmdirRecurse(dir);
+	scope (exit)
+		if (exists(dir))
+			rmdirRecurse(dir);
+
+	upsertUserDiscoveryRule(dir, "exclude", `C:\Users\me\AppData`);
+	upsertUserDiscoveryRule(dir, "exclude", `Z:\excluded`);
+	upsertUserDiscoveryRule(dir, "include", `Z:\excluded\allowed`);
+
+	auto cfg = loadDiscoveryConfig(dir);
+	string[] sessionPaths = [
+		`C:\Users\me\AppData\Local\Programs\DevCentr\GentMail`,
+		`/Applications/Vendor/App`,
+		`Z:\excluded\allowed\app`,
+		`Z:\unlisted-workspace\demo`,
+		`Z:\unlisted-workspace\demo`,
+	];
+	version (Windows)
+		sessionPaths ~= expandEnvTokens(`%LOCALAPPDATA%\Programs\DevCentr\GentMail`);
+
+	mergeSessionIncludePaths(cfg, sessionPaths);
+
+	// User exclude on AppData prevents session auto-whitelist on descendant.
+	assert(evaluateDiscoveryPath(cfg, `C:\Users\me\AppData\Local\Programs\DevCentr\GentMail\gent-mail.exe`,
+		`C:\Users\me\AppData\Local\Programs\DevCentr\GentMail`, 47821) == PathVerdict.excluded);
+	// Bundled exclude on /Applications (and %LOCALAPPDATA%\Programs on Windows) blocks session auto-whitelist.
+	assert(evaluateDiscoveryPath(cfg, `/Applications/Vendor/App/bin/app`, `/Applications/Vendor/App`, 8080)
+		== PathVerdict.excluded);
+	version (Windows)
+	{
+		auto localProgApp = expandEnvTokens(`%LOCALAPPDATA%\Programs\DevCentr\GentMail`);
+		assert(evaluateDiscoveryPath(cfg, buildPath(localProgApp, "gent-mail.exe"), localProgApp, 47821)
+			== PathVerdict.excluded);
+	}
+	// Explicit deeper user include inside an excluded ancestor stays included.
+	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\excluded\allowed\app`, 3000)
+		== PathVerdict.included);
+	// Unlisted folder is added once as a dynamic session include.
+	size_t unlistedCount;
+	foreach (r; cfg.pathRules)
+		if (r.source == "session" && r.action == "include" && canonicalForMatch(r.expandedPath) == canonicalForMatch(`Z:\unlisted-workspace\demo`))
+			unlistedCount++;
+	assert(unlistedCount == 1);
+	assert(evaluateDiscoveryPath(cfg, `C:\Program Files\nodejs\node.exe`, `Z:\unlisted-workspace\demo`, 3000)
+		== PathVerdict.included);
+	// Excluded session paths must not emit session rules.
+	foreach (r; cfg.pathRules)
+	{
+		if (r.source != "session")
+			continue;
+		assert(!pathMatchesPrefix(r.expandedPath, `C:\Users\me\AppData`));
+		assert(!pathMatchesPrefix(r.expandedPath, `/Applications/Vendor/App`));
+	}
 }
