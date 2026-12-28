@@ -1,6 +1,13 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.29 (2026-12-28)
+
+=== Listening mini-bar positioning and test reliability fixes
+
+* Fixed the floating listening mini-bar vertical positioning by moving `<main>` vertical padding onto an inner `min-h-full` wrapper, preventing `sticky top-[60px]` from stacking with `padding-top: 60px` and overlaying the *Active* section at `y = 120px`. Updated empty-state centering to `min-h-[60vh]` and `#archived-runs` scroll margin to `scroll-mt-[116px]`.
+* Fixed `probeHttp` read-timeout classification when Winsock `select()` returns `0` before the monotonic deadline, and gated the `%ProgramFiles%` binary discovery unittest assertion on `version (Windows)`.
+
 == 0.1.28 (2026-12-27)
 
 === Listen-mode filter mini-bar and binary run discovery
