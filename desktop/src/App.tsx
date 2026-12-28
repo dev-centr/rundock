@@ -490,11 +490,12 @@ export default function App() {
 
       <main
         ref={(el) => (mainEl = el)}
-        class={cn("h-full overflow-auto px-4 pb-20 sm:px-6", view().kind === "home" ? "pt-[60px]" : "pt-[68px]")}
+        class="h-full overflow-auto px-4 sm:px-6"
         onScroll={(e) => {
           if (view().kind === "home") setHomeScrolled(e.currentTarget.scrollTop > 4);
         }}
       >
+        <div class={cn("min-h-full pb-20", view().kind === "home" ? "pt-[60px]" : "pt-[68px]")}>
         <Show when={updateNotice()?.updateAvailable}>
           <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile">
             <p class="min-w-0">{updateNotice()!.message}</p>
@@ -554,7 +555,7 @@ export default function App() {
             <Details card={currentCard()!} onBack={goUp} onError={showError} />
           </Match>
           <Match when={view().kind === "card" && !currentCard()}>
-            <div class="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center">
+            <div class="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
               <p>That card is gone (deleted, or the engine forgot it).</p>
               <Button variant="outline" onClick={goUp}>
                 Back to Rundock
@@ -562,7 +563,7 @@ export default function App() {
             </div>
           </Match>
           <Match when={conn() === "offline" && !cards().length}>
-            <div class="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center">
+            <div class="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
               <RundockMark size={56} />
               <h2 class="font-display text-xl font-semibold">The Rundock engine isn't reachable</h2>
               <p class="max-w-md text-sm text-muted-foreground">{lastError()}</p>
@@ -710,7 +711,7 @@ export default function App() {
             </Show>
 
             <Show when={archived().length || showArchived()}>
-              <section id="archived-runs" class="mt-8 scroll-mt-4">
+              <section id="archived-runs" class="mt-8 scroll-mt-[116px]">
                 <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <button
                     type="button"
@@ -779,6 +780,7 @@ export default function App() {
             </div>
           </Match>
         </Switch>
+        </div>
       </main>
 
       <footer

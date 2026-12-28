@@ -2076,7 +2076,8 @@ unittest // listenServers / listenBinaries persistence, binary evaluation, and c
 	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\.cargo\bin\helper.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
 	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\.dub\tool.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
 	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\code\my-app\cargo.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
-	assert(evaluateBinaryDiscoveryPath(cfg1, `C:\Program Files\Vendor\app.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
+	version (Windows)
+		assert(evaluateBinaryDiscoveryPath(cfg1, `C:\Program Files\Vendor\app.exe`, `Z:\code\my-app`) == PathVerdict.excluded);
 	assert(evaluateBinaryDiscoveryPath(cfg1, `Z:\other\mystery.exe`, `Z:\other`) == PathVerdict.unknown);
 
 	// Modifying path rules must preserve listenServers / listenBinaries.

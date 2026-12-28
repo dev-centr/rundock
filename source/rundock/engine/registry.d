@@ -3397,6 +3397,7 @@ private HttpAttempt probeHttp(Address addr, Duration connectWait, Duration readW
 
 	ubyte[160] buf;
 	size_t got;
+	bool timedOut = false;
 	auto deadline = MonoTime.currTime + readWait;
 	try
 	{
@@ -3404,10 +3405,19 @@ private HttpAttempt probeHttp(Address addr, Duration connectWait, Duration readW
 		{
 			auto left = deadline - MonoTime.currTime;
 			if (left <= Duration.zero)
+			{
+				timedOut = true;
 				break;
+			}
 			auto rs = new SocketSet;
 			rs.add(s);
-			if (Socket.select(rs, null, null, left) <= 0 || !rs.isSet(s))
+			auto sel = Socket.select(rs, null, null, left);
+			if (sel == 0)
+			{
+				timedOut = true;
+				break;
+			}
+			if (sel < 0 || !rs.isSet(s))
 				break;
 			auto chunk = s.receive(buf[got .. $]);
 			if (chunk <= 0)
@@ -3439,7 +3449,7 @@ private HttpAttempt probeHttp(Address addr, Duration connectWait, Duration readW
 	a.phase = HttpAttempt.Phase.done;
 	if (got == 0)
 	{
-		a.probe.kind = MonoTime.currTime >= deadline ? PortProbeKind.timedOut : PortProbeKind.notHttp;
+		a.probe.kind = (timedOut || MonoTime.currTime >= deadline) ? PortProbeKind.timedOut : PortProbeKind.notHttp;
 		return a;
 	}
 	auto status = parseHttpStatus(buf[0 .. got]);
