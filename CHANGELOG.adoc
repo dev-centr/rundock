@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.32 (2026-12-29)
+
+=== Update notification verification release
+
+* Test-bump release to verify periodic update checks, clickable Update toast notifications, `latest.json` compatibility (`name`/`size`/`schema`/`app`), graceful engine shutdown, and `rundock-desktop.exe` relaunch end-to-end from `0.1.31`.
+
 == 0.1.31 (2026-12-29)
 
 === Update notifications, feed compatibility, and graceful relaunch
