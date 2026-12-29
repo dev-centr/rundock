@@ -1,7 +1,12 @@
 = Changelog
 :toclevels: 3
 
-== Unreleased
+== 0.1.30 (2026-12-29)
+
+=== Transparent toast notification window
+
+* Restored transparency around the toast notification card's rounded border by preventing `theme-boot.js`, `syncNativeWindowBg()`, and `set_window_bg` from painting an opaque WebView2/GDI background onto the `toast` window.
+* Disabled the OS window shadow (`.shadow(false)`) and Windows 11 DWM border/corner clipping (`DWMWA_WINDOW_CORNER_PREFERENCE`, `DWMWA_BORDER_COLOR`) on the toast window, and expanded the toast window padding with a non-clipped drop shadow.
 
 === Transient-by-default retention and history settings
 
