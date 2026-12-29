@@ -53,7 +53,7 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | RPC method | HTTP | Purpose
 
 | `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, stateDir, exePath, live card count
-| `engine.stop` `{stopCards?}` | -- | stop the engine; detached live cards keep running and re-attach on restart unless `stopCards: true`
+| `engine.stop` `{stopCards?}` | `POST /v1/engine/shutdown` (`stop`) | stop the engine; detached live cards keep running and re-attach on restart unless `stopCards: true`
 | `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq`, `archivedCount`, `pendingDiscoveryCount`, and `retention`; archived cards are omitted by default
 | `settings.get` | `GET /v1/settings` | persisted card retention settings (`retainStopped`, `retainArchived`, `mode`, `settingsPath`)
 | `settings.update` `{retainStopped?, retainArchived?}` | `POST /v1/settings` | persist retention settings to `<stateDir>/settings.sdl` and immediately prune cards for any disabled section (`prunedStopped`, `prunedArchived`)

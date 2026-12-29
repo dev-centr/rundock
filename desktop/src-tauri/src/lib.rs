@@ -43,7 +43,7 @@ pub(crate) fn agent(read_timeout: Duration) -> ureq::Agent {
         .build()
 }
 
-fn api_blocking(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+pub(crate) fn api_blocking(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     if !path.starts_with("/v1/") {
         return Err("API paths start with /v1/".into());
     }

@@ -1,6 +1,16 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.31 (2026-12-29)
+
+=== Update notifications, feed compatibility, and graceful relaunch
+
+* Added periodic background update checks (every 30 minutes) and throttled re-checks on window reveal/focus (5-minute cooldown), respecting **Settings -> Updates & Diagnostics** auto-check preference and syncing status with `app-essentials`.
+* Shown a clickable **Update** toast notification once per newly available version (clicking opens Rundock and scrolls to the update banner), and added a **Release notes** button to the update banner.
+* Updated `.github/workflows/release.yml` so `latest.json` includes `schema`, `app`, `releaseNotesUrl`, and artifact `name`/`size`, fixing `app-essentials` update feed compatibility.
+* Added `POST /v1/engine/shutdown` (and `POST /v1/engine/stop`) mapped to `engine.stop` (`stopCards: false`), and called it before spawning the one-shot updater so `engine/rundock.exe` exits cleanly while detached servers keep running.
+* Fixed the Windows one-shot updater relaunch target to look for `rundock-desktop.exe` (keeping `Rundock.exe` as a fallback).
+
 == 0.1.30 (2026-12-29)
 
 === Transparent toast notification window

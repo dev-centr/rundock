@@ -289,11 +289,13 @@ fn hash_bytes(bytes: &[u8]) -> String {
 #[cfg(windows)]
 fn relaunch_hint(current: &Path) -> PathBuf {
     let norm = current.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    if norm.ends_with("\\rundock.exe") && !norm.contains("\\src-tauri\\target\\") {
+    if (norm.ends_with("\\rundock-desktop.exe") || norm.ends_with("\\rundock.exe"))
+        && !norm.contains("\\src-tauri\\target\\")
+    {
         return current.to_path_buf();
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        return PathBuf::from(local).join("Rundock").join("Rundock.exe");
+        return PathBuf::from(local).join("Rundock").join("rundock-desktop.exe");
     }
     current.to_path_buf()
 }
@@ -331,6 +333,8 @@ Log "installer exit $($p.ExitCode)"
 if ($p.ExitCode -ne 0) { exit $p.ExitCode }
 $candidates = @($relaunch)
 if ($env:LOCALAPPDATA) {
+  $candidates += (Join-Path $env:LOCALAPPDATA 'Rundock\rundock-desktop.exe')
+  $candidates += (Join-Path $env:LOCALAPPDATA 'org.devcentr.rundock\rundock-desktop.exe')
   $candidates += (Join-Path $env:LOCALAPPDATA 'Rundock\Rundock.exe')
   $candidates += (Join-Path $env:LOCALAPPDATA 'org.devcentr.rundock\Rundock.exe')
 }
@@ -398,6 +402,7 @@ fn prepare_apply() -> Result<(), String> {
         download_verified(&artifact, &installer)?;
         let relaunch = relaunch_hint(&current_exe());
         let script = write_oneshot(&dir, &installer, &relaunch)?;
+        let _ = crate::api_blocking("POST", "/v1/engine/shutdown", Some(serde_json::json!({ "stopCards": false })));
         spawn_oneshot(&script, &installer, &relaunch)?;
         Ok(())
     }
@@ -440,5 +445,59 @@ mod tests {
         assert!(!artifact_url_ok(
             "https://github.com/dev-centr/rundock/releases/download/v0.1.4/../other.exe"
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn relaunch_hint_uses_rundock_desktop_exe() {
+        let installed = PathBuf::from(r"C:\Users\me\AppData\Local\Rundock\rundock-desktop.exe");
+        assert_eq!(relaunch_hint(&installed), installed);
+
+        let dev = PathBuf::from(r"Z:\code\rundock\desktop\src-tauri\target\release\rundock-desktop.exe");
+        let hint = relaunch_hint(&dev);
+        assert!(hint.to_string_lossy().to_ascii_lowercase().ends_with(r"rundock\rundock-desktop.exe"));
+        assert!(!hint.to_string_lossy().to_ascii_lowercase().contains(r"\src-tauri\target\"));
+    }
+
+    #[test]
+    fn parses_app_essentials_feed_and_picks_nsis() {
+        let raw = r#"{
+            "schema": "devcentr/update-feed/1",
+            "app": "rundock",
+            "version": "99.0.0",
+            "channel": "stable",
+            "minOs": "10.0.17763",
+            "notes": "https://github.com/dev-centr/rundock/releases/tag/v99.0.0",
+            "releaseNotesUrl": "https://github.com/dev-centr/rundock/releases/tag/v99.0.0",
+            "mandatory": false,
+            "artifacts": [
+                {
+                    "os": "windows",
+                    "arch": "x64",
+                    "kind": "nsis",
+                    "name": "Rundock_99.0.0_x64-setup.exe",
+                    "url": "https://github.com/dev-centr/rundock/releases/download/v99.0.0/Rundock_99.0.0_x64-setup.exe",
+                    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    "size": 12345678
+                }
+            ]
+        }"#;
+        let feed: Feed = serde_json::from_str(raw).expect("feed parses");
+        assert!(pick_windows_nsis(&feed).is_some());
+
+        let newer = status_from(Some(&feed), None);
+        assert!(newer.update_available);
+        assert_eq!(newer.latest_version.as_deref(), Some("99.0.0"));
+
+        let same_feed = Feed {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            channel: "stable".into(),
+            min_os: None,
+            notes: None,
+            mandatory: false,
+            artifacts: vec![],
+        };
+        let same = status_from(Some(&same_feed), None);
+        assert!(!same.update_available);
     }
 }

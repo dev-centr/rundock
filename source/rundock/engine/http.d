@@ -135,6 +135,8 @@ string[2] route(string method, string path)
 			return ["discovery.settings", ""];
 		if (rest == ["settings"])
 			return ["settings.update", ""];
+		if (rest == ["engine", "shutdown"] || rest == ["engine", "stop"])
+			return ["engine.stop", ""];
 		if (rest.length >= 3 && rest[0] == "cards")
 		{
 			auto action = rest[2 .. $].join("/");
@@ -450,4 +452,6 @@ unittest
 	assert(route("POST", "/v1/discovery/settings") == ["discovery.settings", ""]);
 	assert(route("GET", "/v1/settings") == ["settings.get", ""]);
 	assert(route("POST", "/v1/settings") == ["settings.update", ""]);
+	assert(route("POST", "/v1/engine/shutdown") == ["engine.stop", ""]);
+	assert(route("POST", "/v1/engine/stop") == ["engine.stop", ""]);
 }

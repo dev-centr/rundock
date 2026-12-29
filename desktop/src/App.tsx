@@ -5,7 +5,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, destroyCard, isDockLive } from "./api";
+import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, destroyCard, isDockLive, openUrl, showToastNotice } from "./api";
 import {
   acknowledgeCardGlow,
   bootScanning,
@@ -18,6 +18,7 @@ import {
   lastError,
   markCardGlow,
   noticeGlow,
+  notifyToast,
   queueRefresh,
   refresh,
   retainArchived,
@@ -41,6 +42,14 @@ import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 import { allKeysSelected, pruneSelected, selectAllKeys, selectedLiveCount, toggleKey } from "./lib/archive-selection";
 import { showArchivedSection, showStoppedSection } from "./lib/retention";
+import {
+  UPDATE_POLL_INTERVAL_MS,
+  UPDATE_REVEAL_COOLDOWN_MS,
+  UPDATE_TOAST_TARGET,
+  buildUpdateToastPayload,
+  shouldNotifyUpdateToast,
+  shouldRunUpdateCheck,
+} from "./lib/update-check";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 import LiquidGlassBar from "./components/LiquidGlassBar";
 import WindowControls from "./components/WindowControls";
@@ -158,10 +167,41 @@ export default function App() {
     toastTimer = window.setTimeout(() => setToast(null), 7000);
   };
 
+  let lastUpdateCheckAt = 0;
+  let updateCheckInFlight = false;
+  let lastNotifiedUpdateVersion: string | null = null;
+
+  const runUpdateCheck = async (force: boolean) => {
+    if (updateCheckInFlight) return;
+    if (!force && !shouldRunUpdateCheck(lastUpdateCheckAt, Date.now(), UPDATE_REVEAL_COOLDOWN_MS)) return;
+    updateCheckInFlight = true;
+    try {
+      const snap = await invoke<{ autoCheckEnabled?: boolean }>("app_essentials_get_snapshot").catch(() => null);
+      if (snap && snap.autoCheckEnabled === false) return;
+      lastUpdateCheckAt = Date.now();
+      const status = await checkForUpdate();
+      setUpdateNotice(status);
+      void invoke("app_essentials_check_for_updates").catch(() => {});
+      if (shouldNotifyUpdateToast(status, lastNotifiedUpdateVersion)) {
+        lastNotifiedUpdateVersion = status.latestVersion ?? null;
+        if (notifyToast()) {
+          void showToastNotice(buildUpdateToastPayload(status)).catch(() => {});
+        }
+      }
+    } catch {
+      // Keep quiet on transient network failures during background checks.
+    } finally {
+      updateCheckInFlight = false;
+    }
+  };
+
   onMount(() => {
     initZoom();
     void startLive();
-    void checkForUpdate().then(setUpdateNotice).catch(() => {});
+    void runUpdateCheck(true);
+    const updatePollTimer = window.setInterval(() => {
+      void runUpdateCheck(false);
+    }, UPDATE_POLL_INTERVAL_MS);
     // Reveal the native window only after the first themed frame has painted.
     const revealRaf1 = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -238,6 +278,7 @@ export default function App() {
       if (key && glowingCards()[key] === "active") {
         acknowledgeCardGlow(key);
       }
+      void runUpdateCheck(false);
     };
     window.addEventListener("focus", onWinFocus);
     let mainRo: ResizeObserver | undefined;
@@ -252,18 +293,33 @@ export default function App() {
     let unlistenFocus: (() => void) | undefined;
     void listen<{ cardKey?: string }>("rundock://focus-card", (ev) => {
       const key = ev.payload?.cardKey;
+      if (key === UPDATE_TOAST_TARGET) {
+        setView({ kind: "home" });
+        queueMicrotask(() => mainEl?.scrollTo({ top: 0, behavior: "smooth" }));
+        return;
+      }
       if (key) scrollToCard(key);
     })
       .then((fn) => {
         unlistenFocus = fn;
       })
       .catch(() => {});
+    let unlistenRevealed: (() => void) | undefined;
+    void listen("rundock://revealed", () => {
+      void runUpdateCheck(false);
+    })
+      .then((fn) => {
+        unlistenRevealed = fn;
+      })
+      .catch(() => {});
     onCleanup(() => {
       window.cancelAnimationFrame(revealRaf1);
+      window.clearInterval(updatePollTimer);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("focus", onWinFocus);
       mainRo?.disconnect();
       unlistenFocus?.();
+      unlistenRevealed?.();
     });
   });
 
@@ -553,13 +609,24 @@ export default function App() {
       >
         <div class={cn("min-h-full pb-20", view().kind === "home" ? "pt-[60px]" : "pt-[68px]")}>
         <Show when={updateNotice()?.updateAvailable}>
-          <div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-1 px-4 py-3 text-sm shadow-tile">
+          <div
+            role="status"
+            data-testid="update-banner"
+            class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-surface-1 px-4 py-3 text-sm shadow-tile"
+          >
             <p class="min-w-0">{updateNotice()!.message}</p>
-            <Show when={updateNotice()!.canApply}>
-              <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
-                {updating() ? "Installing…" : "Install and restart"}
-              </Button>
-            </Show>
+            <div class="flex shrink-0 flex-wrap items-center gap-2">
+              <Show when={updateNotice()!.notesUrl}>
+                <Button size="sm" variant="outline" onClick={() => void openUrl(updateNotice()!.notesUrl!)}>
+                  Release notes
+                </Button>
+              </Show>
+              <Show when={updateNotice()!.canApply}>
+                <Button size="sm" disabled={updating()} onClick={() => void installUpdate()}>
+                  {updating() ? "Installing…" : "Install and restart"}
+                </Button>
+              </Show>
+            </div>
           </div>
         </Show>
         <Show when={view().kind !== "home"}>

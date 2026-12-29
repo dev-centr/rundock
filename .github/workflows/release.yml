@@ -128,7 +128,28 @@ jobs:
           $nsisSha = (Get-FileHash $nsis.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           $notes = "https://github.com/dev-centr/rundock/releases/tag/v$ver"
           $setupUrl = "https://github.com/dev-centr/rundock/releases/download/v$ver/$($nsis.Name)"
-          $feedJson = "{`n  `"version`": `"$ver`",`n  `"channel`": `"stable`",`n  `"minOs`": `"10.0.17763`",`n  `"notes`": `"$notes`",`n  `"mandatory`": false,`n  `"artifacts`": [`n    {`n      `"os`": `"windows`",`n      `"arch`": `"x64`",`n      `"kind`": `"nsis`",`n      `"url`": `"$setupUrl`",`n      `"sha256`": `"$nsisSha`"`n    }`n  ]`n}`n"
+          $feedObj = [ordered]@{
+            schema = "devcentr/update-feed/1"
+            app = "rundock"
+            version = "$ver"
+            channel = "stable"
+            minOs = "10.0.17763"
+            notes = "$notes"
+            releaseNotesUrl = "$notes"
+            mandatory = $false
+            artifacts = @(
+              [ordered]@{
+                os = "windows"
+                arch = "x64"
+                kind = "nsis"
+                name = "$($nsis.Name)"
+                url = "$setupUrl"
+                sha256 = "$nsisSha"
+                size = [int64]$nsis.Length
+              }
+            )
+          }
+          $feedJson = ($feedObj | ConvertTo-Json -Depth 5) + "`n"
           [IO.File]::WriteAllText((Join-Path (Resolve-Path "dist/upload").Path "latest.json"), $feedJson, [Text.UTF8Encoding]::new($false))
 
           $sums = Get-ChildItem "dist/upload" -File | Sort-Object Name | ForEach-Object {
