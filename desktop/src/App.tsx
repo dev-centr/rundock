@@ -51,7 +51,7 @@ import {
   shouldRunUpdateCheck,
 } from "./lib/update-check";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
-import LiquidGlassBar from "./components/LiquidGlassBar";
+import FrameGlassBar from "./components/FrameGlassBar";
 import WindowControls from "./components/WindowControls";
 
 type PageView =
@@ -562,10 +562,10 @@ export default function App() {
       <header
         data-rundock-titlebar
         data-glass-style={glassStyle()}
-        class="rundock-glass-bar pointer-events-auto absolute inset-x-0 top-0 z-[60] grid h-12 shrink-0 select-none grid-cols-[1fr_auto_1fr] items-stretch border-b"
+        class="rundock-frame-bar pointer-events-auto absolute inset-x-0 top-0 z-[60] grid h-12 shrink-0 select-none grid-cols-[1fr_auto_1fr] items-stretch"
         onMouseDown={onTitlebarMouseDown}
       >
-        <LiquidGlassBar edge="top" />
+        <FrameGlassBar edge="top" />
         <div class="relative z-10 flex min-w-0 items-center self-stretch pl-4">
           <RundockMark size={22} class="pointer-events-none mr-2 shrink-0" />
           <span class="font-display text-base font-semibold tracking-tight text-foreground">
@@ -975,9 +975,10 @@ export default function App() {
 
       <footer
         data-glass-style={glassStyle()}
-        class="rundock-glass-bar absolute inset-x-0 bottom-0 z-[30] flex h-12 shrink-0 items-center gap-2 border-t px-4"
+        class="rundock-frame-bar absolute inset-x-0 bottom-0 z-[30] flex h-12 shrink-0 items-center px-4"
       >
-        <LiquidGlassBar edge="bottom" />
+        <FrameGlassBar edge="bottom" />
+        <div class="relative z-10 flex w-full items-center gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -1071,6 +1072,7 @@ export default function App() {
           </svg>
         </Button>
         <ThemeToggle />
+        </div>
       </footer>
 
       <DockModal

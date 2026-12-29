@@ -11,6 +11,11 @@
 * Added `POST /v1/engine/shutdown` (and `POST /v1/engine/stop`) mapped to `engine.stop` (`stopCards: false`), and called it before spawning the one-shot updater so `engine/rundock.exe` exits cleanly while detached servers keep running.
 * Fixed the Windows one-shot updater relaunch target to look for `rundock-desktop.exe` (keeping `Rundock.exe` as a fallback).
 
+=== Live fading glass top and bottom bars
+
+* Replaced `LiquidGlassBar` (and removed the unused `@ybouane/liquidglass` dependency) with `FrameGlassBar`, a flat-tinted live CSS `backdrop-filter` layer driven directly by the **Frame glass** setting (`Glass`, `Frost`, `Dark`) over scrolling page contents instead of a static gradient canvas.
+* Removed the top/bottom bar inner border lines and added a vertical fade-out mask starting halfway (`50%`) through each bar toward the page contents while keeping header and footer controls crisp above the glass layer.
+
 == 0.1.30 (2026-12-29)
 
 === Transparent toast notification window

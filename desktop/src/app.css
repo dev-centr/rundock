@@ -402,45 +402,45 @@ header[data-tauri-drag-region] {
     radial-gradient(ellipse 65% 55% at 100% 100%, hsl(var(--status-paused) / 0.09) 0%, transparent 72%);
 }
 
-/* Frame glass style presets for top & bottom bars: frost (default), glass, dark. */
+/* Frame glass style presets for floating glass pills (e.g. ListenMiniBar): frost (default), glass, dark. */
 .rundock-glass-bar,
 .rundock-glass-bar[data-glass-style="frost"] {
-  background: hsl(var(--surface-1) / 0.62);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: hsl(var(--surface-1) / 0.72);
+  backdrop-filter: blur(22px) saturate(125%);
+  -webkit-backdrop-filter: blur(22px) saturate(125%);
   border-color: hsl(var(--foreground) / 0.09);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.6) inset;
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.65) inset;
 }
 :root.dark .rundock-glass-bar,
 :root.dark .rundock-glass-bar[data-glass-style="frost"] {
-  background: hsl(var(--surface-2) / 0.52);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
-  border-color: hsl(0 0% 100% / 0.11);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.09) inset;
+  background: hsl(var(--surface-2) / 0.70);
+  backdrop-filter: blur(24px) saturate(125%) brightness(1.06);
+  -webkit-backdrop-filter: blur(24px) saturate(125%) brightness(1.06);
+  border-color: hsl(0 0% 100% / 0.12);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.10) inset;
 }
 
 .rundock-glass-bar[data-glass-style="glass"] {
-  background: hsl(var(--surface-1) / 0.28);
-  backdrop-filter: blur(5px) saturate(165%);
-  -webkit-backdrop-filter: blur(5px) saturate(165%);
+  background: hsl(var(--surface-1) / 0.18);
+  backdrop-filter: blur(4px) saturate(185%) brightness(1.03);
+  -webkit-backdrop-filter: blur(4px) saturate(185%) brightness(1.03);
   border-color: hsl(var(--foreground) / 0.12);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.7) inset;
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.78) inset;
 }
 :root.dark .rundock-glass-bar[data-glass-style="glass"] {
-  background: hsl(var(--surface-0) / 0.26);
-  backdrop-filter: blur(5px) saturate(165%);
-  -webkit-backdrop-filter: blur(5px) saturate(165%);
-  border-color: hsl(0 0% 100% / 0.14);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.14) inset;
+  background: hsl(var(--surface-0) / 0.16);
+  backdrop-filter: blur(4px) saturate(190%) brightness(1.12);
+  -webkit-backdrop-filter: blur(4px) saturate(190%) brightness(1.12);
+  border-color: hsl(0 0% 100% / 0.16);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.18) inset;
 }
 
 .rundock-glass-bar[data-glass-style="dark"] {
-  background: hsl(25 14% 10% / 0.74);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-  border-color: hsl(0 0% 100% / 0.10);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.07) inset;
+  background: hsl(25 14% 9% / 0.84);
+  backdrop-filter: blur(18px) saturate(140%) brightness(0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(0.72);
+  border-color: hsl(0 0% 100% / 0.11);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.08) inset;
   --foreground: 38 25% 92%;
   --text-primary: 38 25% 92%;
   --muted-foreground: 34 12% 72%;
@@ -454,4 +454,141 @@ header[data-tauri-drag-region] {
   --border: var(--border-subtle);
   --input: var(--border-strong);
   color: hsl(var(--foreground));
+}
+:root.dark .rundock-glass-bar[data-glass-style="dark"] {
+  background: hsl(25 16% 4% / 0.88);
+  backdrop-filter: blur(18px) saturate(125%) brightness(0.65);
+  -webkit-backdrop-filter: blur(18px) saturate(125%) brightness(0.65);
+}
+
+/* Frame bars (top header & bottom footer): keep the container free of
+ * background, border, backdrop-filter, mask, and isolation so only the child
+ * .rundock-frame-glass layer blurs <main> and fades out toward page contents. */
+.rundock-frame-bar[data-glass-style="dark"] {
+  --foreground: 38 25% 92%;
+  --text-primary: 38 25% 92%;
+  --muted-foreground: 34 12% 72%;
+  --text-muted: 34 12% 72%;
+  --surface-0: 25 12% 10%;
+  --surface-1: 26 11% 14%;
+  --surface-2: 26 10% 19%;
+  --surface-3: 27 9% 24%;
+  --border-subtle: 27 9% 26%;
+  --border-strong: 28 8% 48%;
+  --border: var(--border-subtle);
+  --input: var(--border-strong);
+  color: hsl(var(--foreground));
+}
+
+.rundock-frame-glass[data-glass-edge="top"] {
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.28) 85%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.28) 85%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+.rundock-frame-glass[data-glass-edge="bottom"] {
+  mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.28) 85%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.28) 85%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* Flat-tinted frame glass presets (no color gradient on the bars). */
+.rundock-frame-glass,
+.rundock-frame-glass[data-glass-style="frost"] {
+  background-color: hsl(var(--surface-1) / 0.72);
+  backdrop-filter: blur(22px) saturate(125%);
+  -webkit-backdrop-filter: blur(22px) saturate(125%);
+}
+.rundock-frame-glass[data-glass-edge="top"],
+.rundock-frame-glass[data-glass-edge="top"][data-glass-style="frost"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.85);
+}
+.rundock-frame-glass[data-glass-edge="bottom"],
+.rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="frost"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.7);
+}
+:root.dark .rundock-frame-glass,
+:root.dark .rundock-frame-glass[data-glass-style="frost"] {
+  background-color: hsl(var(--surface-2) / 0.70);
+  backdrop-filter: blur(24px) saturate(125%) brightness(1.06);
+  -webkit-backdrop-filter: blur(24px) saturate(125%) brightness(1.06);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="top"],
+:root.dark .rundock-frame-glass[data-glass-edge="top"][data-glass-style="frost"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.14);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="bottom"],
+:root.dark .rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="frost"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.14);
+}
+
+.rundock-frame-glass[data-glass-style="glass"] {
+  background-color: hsl(var(--surface-1) / 0.18);
+  backdrop-filter: blur(4px) saturate(185%) brightness(1.03);
+  -webkit-backdrop-filter: blur(4px) saturate(185%) brightness(1.03);
+}
+.rundock-frame-glass[data-glass-edge="top"][data-glass-style="glass"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.85);
+}
+.rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="glass"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.65);
+}
+:root.dark .rundock-frame-glass[data-glass-style="glass"] {
+  background-color: hsl(var(--surface-0) / 0.16);
+  backdrop-filter: blur(4px) saturate(190%) brightness(1.12);
+  -webkit-backdrop-filter: blur(4px) saturate(190%) brightness(1.12);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="top"][data-glass-style="glass"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.22);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="glass"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.16);
+}
+
+.rundock-frame-glass[data-glass-style="dark"] {
+  background-color: hsl(25 14% 9% / 0.84);
+  backdrop-filter: blur(18px) saturate(140%) brightness(0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(0.72);
+}
+.rundock-frame-glass[data-glass-edge="top"][data-glass-style="dark"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.14);
+}
+.rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="dark"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.10);
+}
+:root.dark .rundock-frame-glass[data-glass-style="dark"] {
+  background-color: hsl(25 16% 4% / 0.88);
+  backdrop-filter: blur(18px) saturate(125%) brightness(0.65);
+  -webkit-backdrop-filter: blur(18px) saturate(125%) brightness(0.65);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="top"][data-glass-style="dark"] {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.08);
+}
+:root.dark .rundock-frame-glass[data-glass-edge="bottom"][data-glass-style="dark"] {
+  box-shadow: inset 0 -1px 0 hsl(0 0% 100% / 0.08);
 }

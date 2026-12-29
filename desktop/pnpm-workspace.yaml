@@ -1,3 +1,2 @@
 allowBuilds:
-  '@ybouane/liquidglass': false
   esbuild: true
