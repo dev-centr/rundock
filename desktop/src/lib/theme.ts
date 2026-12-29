@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  SOURCE_CSS_VARS,
   createThemeStore,
   formatThemeDiscussionBody,
   inputLabels,
@@ -153,3 +154,37 @@ export const initTheme = () => {
   store.init();
   syncNativeWindowBg();
 };
+
+/** Re-read saved theme settings without writing back, so secondary windows stay synced. */
+export function syncThemeFromStorage(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const system: ThemeMode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  let mode: ThemeMode = system;
+  let applied: Record<string, string> | null = null;
+  try {
+    const raw = window.localStorage.getItem("rundock-theme-settings");
+    const saved = raw ? JSON.parse(raw) : null;
+    if (saved && (saved.v === 1 || saved.v === 2)) {
+      const choice = saved.mode;
+      if (choice && choice.system === system && (choice.theme === "light" || choice.theme === "dark")) {
+        mode = choice.theme;
+      }
+      if (saved.applied && saved.applied[mode]) {
+        applied = saved.applied[mode];
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const root = document.documentElement;
+  root.classList.toggle("dark", mode === "dark");
+  root.style.colorScheme = mode;
+  if (applied) {
+    for (const name of SOURCE_CSS_VARS) {
+      const val = applied[name];
+      if (typeof val === "string") root.style.setProperty(name, val);
+    }
+  }
+  setVersion((n) => n + 1);
+  syncNativeWindowBg();
+}

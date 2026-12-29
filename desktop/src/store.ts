@@ -102,6 +102,13 @@ const [notifyCardGlow, setNotifyCardGlowSignal] = createSignal<boolean>(readBool
 const [notifyRaiseWindow, setNotifyRaiseWindowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_RAISE_KEY, false));
 const [notifyWindowGlow, setNotifyWindowGlowSignal] = createSignal<boolean>(readBoolPref(NOTIFY_WINDOW_GLOW_KEY, false));
 const [glassStyle, setGlassStyleSignal] = createSignal<GlassStyle>(readGlassStyle());
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === GLASS_STYLE_KEY || e.key === null) {
+      setGlassStyleSignal(readGlassStyle());
+    }
+  });
+}
 const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
 const [noticeGlow, setNoticeGlow] = createSignal(false);
 const [glowingCards, setGlowingCards] = createSignal<Record<string, "active" | "fading">>({});

@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== Unreleased
+
+=== Desktop-composited Acrylic toast notifications
+
+* Enabled live Windows desktop Acrylic blur (`ACCENT_ENABLE_ACRYLICBLURBEHIND` via dynamically resolved `SetWindowCompositionAttribute`, falling back to `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW`) on the non-activating toast notification window so blur stays active even while unfocused.
+* Resized the toast window to fit edge-to-edge (`360×86`) with native Windows 11 rounded corners (`DWMWCP_ROUND`) and native drop shadow (`.shadow(true)`), keeping WebView2's surface transparent while suppressing the OS border stroke so the CSS hairline stays clean.
+* Synced the toast card's translucent tint and light/dark ink with **Frame glass** (`Glass`, `Frost`, `Dark`) and theme changes across windows via `storage` events and on toast display.
+
 == 0.1.32 (2026-12-29)
 
 === Update notification verification release

@@ -17,8 +17,28 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 static PENDING_TOAST: Mutex<Option<ToastPayload>> = Mutex::new(None);
 static TOAST_GEN: AtomicU64 = AtomicU64::new(0);
 
-const TOAST_WIDTH: f64 = 380.0;
-const TOAST_HEIGHT: f64 = 116.0;
+const TOAST_WIDTH: f64 = 360.0;
+const TOAST_HEIGHT: f64 = 86.0;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AccentPolicy {
+    pub accent_state: u32,
+    pub accent_flags: u32,
+    pub gradient_color: u32,
+    pub animation_id: u32,
+}
+
+pub(crate) fn toast_acrylic_policy() -> AccentPolicy {
+    AccentPolicy {
+        accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent_flags: 2,
+        // Non-zero alpha is required so Windows 10/11 keeps Acrylic blur active;
+        // the CSS surface tint in ToastView controls the visible glass color.
+        gradient_color: 0x0100_0000,
+        animation_id: 0,
+    }
+}
 
 /// Notices must not linger past five hours, including Action Center history.
 pub const NOTICE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
@@ -115,9 +135,12 @@ mod win {
     const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWCP_DONOTROUND: u32 = 1;
+    const DWMWCP_ROUND: u32 = 2;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+    const WCA_ACCENT_POLICY: u32 = 19;
     const SPI_GETWORKAREA: u32 = 0x0030;
     const ERROR_ACCESS_DENIED: u32 = 5;
     const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -136,6 +159,24 @@ mod win {
         bottom: i32,
     }
 
+    #[repr(C)]
+    struct Margins {
+        cx_left_width: i32,
+        cx_right_width: i32,
+        cy_top_height: i32,
+        cy_bottom_height: i32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut core::ffi::c_void,
+        cb_data: usize,
+    }
+
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(hwnd: isize, data: *mut WindowCompositionAttribData) -> i32;
+
     #[link(name = "shell32")]
     extern "system" {
         fn SHQueryUserNotificationState(pquns: *mut i32) -> i32;
@@ -149,6 +190,7 @@ mod win {
             pv_attribute: *const core::ffi::c_void,
             cb_attribute: u32,
         ) -> i32;
+        fn DwmExtendFrameIntoClientArea(hwnd: isize, p_mar_inset: *const Margins) -> i32;
     }
 
     #[link(name = "user32")]
@@ -185,6 +227,8 @@ mod win {
         fn WaitForSingleObject(hHandle: isize, dwMilliseconds: u32) -> u32;
         fn CloseHandle(hObject: isize) -> i32;
         fn GetLastError() -> u32;
+        fn GetModuleHandleW(lp_module_name: *const u16) -> isize;
+        fn GetProcAddress(h_module: isize, lp_proc_name: *const u8) -> *const core::ffi::c_void;
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -267,7 +311,8 @@ mod win {
         }
     }
 
-    /// Mark the secondary toast window as non-activating and hidden from Alt+Tab.
+    /// Mark the secondary toast window as non-activating, hidden from Alt+Tab,
+    /// rounded natively by Windows 11, and backed by live desktop Acrylic blur.
     pub fn make_toast_non_activating(hwnd: isize) {
         if hwnd == 0 {
             return;
@@ -275,14 +320,25 @@ mod win {
         unsafe {
             let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, cur | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-            // Disable Windows 11 DWM corner clipping and border on the transparent outer HWND.
-            let corner_pref: u32 = DWMWCP_DONOTROUND;
+
+            let margins = Margins {
+                cx_left_width: -1,
+                cx_right_width: -1,
+                cy_top_height: -1,
+                cy_bottom_height: -1,
+            };
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+            // Native Windows 11 rounded corners match CSS `rounded-lg` (8px) so
+            // DWM clips Acrylic blur and shadow cleanly to the card edges.
+            let corner_pref: u32 = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &corner_pref as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+            // Suppress the OS border stroke so our theme-matched CSS hairline is the only border.
             let border_none: u32 = DWMWA_COLOR_NONE;
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -290,6 +346,34 @@ mod win {
                 &border_none as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+
+            // Resolve SetWindowCompositionAttribute dynamically (not exported in user32.lib).
+            // Unlike DWMWA_SYSTEMBACKDROP_TYPE, ACCENT_ENABLE_ACRYLICBLURBEHIND keeps live
+            // desktop blur active even when the toast window is unfocused (WS_EX_NOACTIVATE).
+            let mut applied = false;
+            let user32 = GetModuleHandleW(to_wide("user32.dll").as_ptr());
+            if user32 != 0 {
+                let proc = GetProcAddress(user32, b"SetWindowCompositionAttribute\0".as_ptr());
+                if !proc.is_null() {
+                    let set_wca: SetWindowCompositionAttributeFn = core::mem::transmute(proc);
+                    let mut policy = super::toast_acrylic_policy();
+                    let mut data = WindowCompositionAttribData {
+                        attrib: WCA_ACCENT_POLICY,
+                        pv_data: &mut policy as *mut super::AccentPolicy as *mut core::ffi::c_void,
+                        cb_data: std::mem::size_of::<super::AccentPolicy>(),
+                    };
+                    applied = set_wca(hwnd, &mut data) != 0;
+                }
+            }
+            if !applied {
+                let backdrop: u32 = DWMSBT_TRANSIENTWINDOW;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE,
+                    &backdrop as *const u32 as *const core::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
         }
     }
 
@@ -707,7 +791,7 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
             .title("Rundock notice")
             .decorations(false)
             .transparent(true)
-            .shadow(false)
+            .shadow(true)
             .resizable(false)
             .maximizable(false)
             .minimizable(false)
@@ -719,6 +803,7 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
             .build()
             .map_err(|e| e.to_string())?
     };
+    let _ = w.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
     if let Ok(hwnd) = w.hwnd() {
         win::make_toast_non_activating(hwnd.0 as isize);
@@ -858,9 +943,16 @@ mod tests {
     }
 
     #[test]
-    fn toast_window_includes_shadow_padding() {
-        assert!(super::TOAST_WIDTH >= 368.0);
-        assert!(super::TOAST_HEIGHT >= 108.0);
+    fn toast_window_fits_native_acrylic_card() {
+        assert_eq!(super::TOAST_WIDTH, 360.0);
+        assert_eq!(super::TOAST_HEIGHT, 86.0);
+    }
+
+    #[test]
+    fn toast_acrylic_policy_keeps_nonzero_alpha() {
+        let policy = super::toast_acrylic_policy();
+        assert_eq!(policy.accent_state, 4);
+        assert!((policy.gradient_color >> 24) > 0);
     }
 }
 
