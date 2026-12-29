@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import { Card, cardAction, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
-import { acknowledgeCardGlow, cardGlowState, liveElapsed, queueRefresh } from "../store";
+import { acknowledgeCardGlow, cardGlowState, liveElapsed, queueRefresh, retainArchived } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
 import { CardIcon } from "./Icons";
@@ -416,18 +416,20 @@ export default function CardTile(props: {
                   Stop
                 </button>
               </Show>
-              <button
-                type="button"
-                role="menuitem"
-                class={menuItemClass}
-                disabled={!c().archived && isLive(c())}
-                onClick={() => {
-                  setMenuPos(null);
-                  void act(() => cardAction(c(), c().archived ? "unarchive" : "archive"));
-                }}
-              >
-                {c().archived ? "Unarchive" : "Archive"}
-              </button>
+              <Show when={retainArchived() || c().archived}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={menuItemClass}
+                  disabled={!c().archived && isLive(c())}
+                  onClick={() => {
+                    setMenuPos(null);
+                    void act(() => cardAction(c(), c().archived ? "unarchive" : "archive"));
+                  }}
+                >
+                  {c().archived ? "Unarchive" : "Archive"}
+                </button>
+              </Show>
               <div class="my-1 h-px bg-border-subtle" role="separator" />
               <button
                 type="button"

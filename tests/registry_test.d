@@ -178,6 +178,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, true, true);
 	reg.upsert(serverSpec("main"), agent("A"));
 	reg.upsert(serverSpec("main"), agent("B"));
 	reg.unsubscribe("server 1", agent("A"));
@@ -254,6 +255,7 @@ unittest
 		rmdirRecurse(dir);
 	{
 		auto reg = new Registry(dir, new FakeLauncher, "rundock");
+		reg.updateSettings(true, true, true, true);
 		reg.timing.disconnectMs = 1;
 		reg.upsert(serverSpec("main"), agent("A"));
 		Thread.sleep(20.msecs);
@@ -284,6 +286,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, true, true);
 	Spec s;
 	s.project = "rundock";
 	s.name = "smoke";
@@ -322,6 +325,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, true, true);
 
 	Spec s;
 	s.project = "rundock";
@@ -533,6 +537,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, false, false);
 
 	auto s = serverSpec("main");
 	s.cwd = "Z:/unlisted-workspace/jobtangent";
@@ -618,6 +623,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, false, false);
 
 	reg.decideDiscovery("", "exclude", `C:\Users\rjamd\AppData`);
 
@@ -903,6 +909,7 @@ unittest
 
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(stateDir, fl, "rundock");
+	reg.updateSettings(true, true, false, false);
 	reg.decideDiscovery("", "include", bare);
 	reg.decideDiscovery("", "include", defined);
 
@@ -973,6 +980,7 @@ unittest
 		rmdirRecurse(dir);
 	auto fl = new FakeLauncher;
 	auto reg = new Registry(dir, fl, "rundock");
+	reg.updateSettings(true, true, false, false);
 	auto first = reg.upsert(serverSpec("main"), agent("A"));
 	reg.upsert(serverSpec("main"), agent("B"));
 	auto oldPid = cast(int) getLong(first["card"], "pid");
@@ -1134,4 +1142,203 @@ unittest
 	// Disappearing unprofiled observed binaries are dropped on next scan.
 	reg2.processDiscoveredProcesses([], 100_000);
 	assert(reg2.state()["cards"].array.length == 0);
+}
+
+unittest
+{
+	// Default transient retention: stopped, exited, finished, and archive-on-exit cards
+	// clear automatically (while recentEvicted preserves short-lived card.get / card.output reads).
+	// archive() is refused while archive history is disabled; restart on a live server stays atomic.
+	auto dir = freshDir("retention-transient-default");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(dir, fl, "rundock");
+
+	auto s0 = reg.settings();
+	assert(!s0["retainStopped"].boolean);
+	assert(!s0["retainArchived"].boolean);
+	assert(s0["mode"].str == "transient");
+	assert(reg.state()["retention"]["mode"].str == "transient");
+
+	// Stop removes card from state(), keeps recentEvicted readable for --wait/output.
+	auto srv = reg.upsert(serverSpec("main"), agent("A"));
+	auto srvId = srv["card"]["id"].str;
+	reg.stop(srvId);
+	assert(reg.state(true)["cards"].array.length == 0, "stopped server evicted in transient mode");
+	assert(reg.card(srvId)["status"].str == "stopped", "recentEvicted still answers card.get");
+	assert(reg.output(srvId, 50)["id"].str == srvId, "recentEvicted still answers card.output");
+
+	// Restart on a live server works atomically in transient mode without losing the card.
+	auto srv2 = reg.upsert(serverSpec("main"), agent("A"));
+	auto srv2Id = srv2["card"]["id"].str;
+	auto restarted = reg.restart(srv2Id, agent("A"));
+	assert(restarted["action"].str == "restarted");
+	assert(restarted["card"]["id"].str == srv2Id);
+	assert(reg.state()["cards"].array.length == 1);
+
+	// archive() refuses while retainArchived is false.
+	bool archiveRefused;
+	try
+		reg.archive(srv2Id);
+	catch (RpcError e)
+		archiveRefused = e.code == ErrCode.conflict;
+	assert(archiveRefused, "archive must be refused when archive history is off");
+
+	// Natural server exit removes the card in transient mode.
+	fl.launched[$ - 1].running = false;
+	fl.launched[$ - 1].code = 0;
+	reg.tick();
+	assert(reg.state(true)["cards"].array.length == 0, "exited server evicted in transient mode");
+
+	// Transient cli-run with archiveOnExit clears instead of archiving when retainArchived is false.
+	Spec rs;
+	rs.project = "rundock";
+	rs.name = "quick";
+	rs.kind = "cli-run";
+	rs.cwd = tempDir;
+	rs.command = ["dub", "test"];
+	rs.transient = true;
+	rs.archiveOnExit = true;
+	auto runRes = reg.upsert(rs, Actor.init, "start");
+	auto runId = runRes["card"]["id"].str;
+	fl.launched[$ - 1].running = false;
+	fl.launched[$ - 1].code = 0;
+	reg.tick();
+	auto stAfter = reg.state(true);
+	assert(stAfter["cards"].array.length == 0 && getLong(stAfter, "archivedCount") == 0,
+		"transient archiveOnExit run evicted when archive history is off");
+	assert(reg.card(runId)["status"].str == "succeeded", "recentEvicted preserves finished cli-run status");
+
+	// Multi-step battery also evicts cleanly when finished in transient mode.
+	Spec bs;
+	bs.project = "rundock";
+	bs.name = "bat";
+	bs.kind = "cli-run";
+	bs.cwd = tempDir;
+	bs.transient = true;
+	bs.archiveOnExit = true;
+	bs.steps = [BatteryStep("only", ["echo", "ok"])];
+	auto batRes = reg.upsert(bs, Actor.init, "start");
+	auto batId = batRes["card"]["id"].str;
+	fl.launched[$ - 1].running = false;
+	fl.launched[$ - 1].code = 0;
+	reg.tick();
+	assert(reg.state(true)["cards"].array.length == 0, "battery evicted in transient mode");
+	assert(reg.card(batId)["status"].str == "succeeded", "recentEvicted preserves battery status");
+
+	// Explicit destroy removes card immediately and is NOT resolvable via recentEvicted.
+	auto srv3 = reg.upsert(serverSpec("del"), agent("A"));
+	auto srv3Id = srv3["card"]["id"].str;
+	reg.destroy(srv3Id, true);
+	bool goneAfterDestroy;
+	try
+		reg.card(srv3Id);
+	catch (RpcError e)
+		goneAfterDestroy = e.code == ErrCode.notFound;
+	assert(goneAfterDestroy, "explicit destroy must not be readable from recentEvicted");
+}
+
+unittest
+{
+	// Retention settings persist to settings.sdl, prune existing cards when turned off,
+	// and drop stopped/archived cards on restart when disabled.
+	auto dir = freshDir("retention-persist-prune");
+	scope (exit)
+		rmdirRecurse(dir);
+	auto fl = new FakeLauncher;
+	{
+		auto reg = new Registry(dir, fl, "rundock");
+		auto up = reg.updateSettings(true, true, true, true);
+		assert(up["retainStopped"].boolean && up["retainArchived"].boolean && up["mode"].str == "full");
+
+		auto live = reg.upsert(serverSpec("live"), agent("A"));
+		auto stopped = reg.upsert(serverSpec("stopped"), agent("A"));
+		auto arch = reg.upsert(serverSpec("arch"), agent("A"));
+		reg.stop(stopped["card"]["id"].str);
+		reg.stop(arch["card"]["id"].str);
+		reg.archive(arch["card"]["id"].str);
+		assert(reg.state(true)["cards"].array.length == 3);
+
+		// Disabling retainStopped prunes stopped only, keeping live + archived.
+		auto p1 = reg.updateSettings(true, false, false, false);
+		assert(getLong(p1, "prunedStopped") == 1 && getLong(p1, "prunedArchived") == 0);
+		assert(p1["mode"].str == "archived");
+		assert(reg.state(true)["cards"].array.length == 2);
+
+		// Disabling retainArchived prunes archived only, keeping live.
+		auto p2 = reg.updateSettings(false, false, true, false);
+		assert(getLong(p2, "prunedStopped") == 0 && getLong(p2, "prunedArchived") == 1);
+		assert(p2["mode"].str == "transient");
+		assert(reg.state(true)["cards"].array.length == 1);
+		assert(reg.state(true)["cards"][0]["id"].str == live["card"]["id"].str);
+
+		// Re-enable for restart persistence check, add stopped & archived cards, then disable on disk.
+		reg.updateSettings(true, true, true, true);
+		auto st2 = reg.upsert(serverSpec("st2"), agent("A"));
+		auto ar2 = reg.upsert(serverSpec("ar2"), agent("A"));
+		reg.stop(st2["card"]["id"].str);
+		reg.stop(ar2["card"]["id"].str);
+		reg.archive(ar2["card"]["id"].str);
+		reg.saveSnapshot();
+	}
+
+	// Reloading with persisted full settings keeps live (re-attached), stopped, and archived.
+	auto regFull = new Registry(dir, fl, "rundock");
+	assert(regFull.settings()["mode"].str == "full");
+	assert(regFull.state(true)["cards"].array.length == 3);
+
+	// Writing transient settings before restart drops stopped + archived while keeping live.
+	import rundock.engine.settings : RetentionSettings, saveRetentionSettings;
+	saveRetentionSettings(dir, RetentionSettings(false, false));
+	auto regTransient = new Registry(dir, fl, "rundock");
+	assert(regTransient.settings()["mode"].str == "transient");
+	assert(regTransient.state(true)["cards"].array.length == 1);
+	assert(regTransient.state(true)["cards"][0]["status"].str == "starting");
+}
+
+unittest
+{
+	// Even a profiled observed server (defined in .devcentr.sdl) is dropped on exit when retainStopped=false.
+	import std.file : write;
+	import rundock.engine.discovery : ObservedProcess;
+
+	auto stateDir = freshDir("retention-observed-transient");
+	auto defined = freshDir("retention-observed-defined");
+	scope (exit)
+	{
+		if (exists(stateDir))
+			rmdirRecurse(stateDir);
+		if (exists(defined))
+			rmdirRecurse(defined);
+	}
+	write(buildPath(defined, ".devcentr.sdl"), `
+rundock {
+  project "Defined"
+  card "files" kind="server" port="47699" {
+    command "python" "-m" "http.server" "47699"
+  }
+}
+`);
+	auto fl = new FakeLauncher;
+	auto reg = new Registry(stateDir, fl, "rundock");
+	assert(!reg.settings()["retainStopped"].boolean);
+	reg.decideDiscovery("", "include", defined);
+
+	ObservedProcess op;
+	op.pid = 79999;
+	op.processCreateTime = 99;
+	op.processStartEpochMs = 500_000;
+	op.port = 47699;
+	op.exePath = "C:/python/python.exe";
+	op.exeName = "python.exe";
+	op.cwd = defined;
+	op.command = ["python", "-m", "http.server", "47699"];
+	reg.processDiscoveredProcesses([op], 100_000);
+	assert(reg.state()["cards"].array.length == 1);
+	assert(!reg.state()["cards"][0]["transient"].boolean);
+
+	reg.processDiscoveredProcesses([], 100_000);
+	assert(reg.state(true)["cards"].array.length == 0,
+		"transient retention drops even profiled observed servers on exit");
 }

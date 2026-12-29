@@ -33,7 +33,7 @@ import {
   openUrl,
   revealPath,
 } from "../api";
-import { eventTick, liveElapsed, now, queueRefresh } from "../store";
+import { eventTick, liveElapsed, now, queueRefresh, retainArchived, retainStopped } from "../store";
 import { cn } from "~/lib/utils";
 import ActionButton from "./ActionButton";
 import ContextToolbars from "./ContextToolbars";
@@ -316,7 +316,14 @@ export default function Details(props: { card: Card; onBack: () => void; onError
 
   const handleStop = async () => {
     const pidBefore = c().pid;
-    await run("stop", () => cardAction(c(), "stop"));
+    let updated: Card | undefined;
+    await run("stop", async () => {
+      updated = await cardAction(c(), "stop");
+    });
+    if (!retainStopped() && updated && (updated.status === "stopped" || updated.status === "exited")) {
+      props.onBack();
+      return;
+    }
     if (pidBefore > 0 && c().pid === pidBefore && (isLive(c()) || paused())) {
       setStopTriedPid(pidBefore);
     }
@@ -467,7 +474,13 @@ export default function Details(props: { card: Card; onBack: () => void; onError
               variant="outline"
               class={stopBtnCls()}
               reason={busyReason() || (stoppedState() && "Already stopped")}
-              tip={stoppedState() ? "Process is stopped" : "End the process tree. The card, subscribers, and log stay."}
+              tip={
+                stoppedState()
+                  ? "Process is stopped"
+                  : retainStopped()
+                    ? "End the process tree. The card, subscribers, and log stay."
+                    : "End the process tree and clear this card from Rundock; log files stay on disk."
+              }
               onClick={() => void handleStop()}
             >
               <StopIcon />
@@ -509,20 +522,22 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             </ActionButton>
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            <ActionButton
-              variant="outline"
-              class="gap-1.5"
-              reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
-              tip={
-                c().archived
-                  ? "Restore this card back to your main dock"
-                  : "Move this finished card out of Active/Stopped into Archived; logs stay"
-              }
-              onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
-            >
-              <ArchiveIcon />
-              <span>{c().archived ? "Unarchive" : "Archive"}</span>
-            </ActionButton>
+            <Show when={retainArchived() || c().archived}>
+              <ActionButton
+                variant="outline"
+                class="gap-1.5"
+                reason={busyReason() || (!c().archived && isLive(c()) && "Stop the card before archiving")}
+                tip={
+                  c().archived
+                    ? "Restore this card back to your main dock"
+                    : "Move this finished card out of Active/Stopped into Archived; logs stay"
+                }
+                onClick={() => run(c().archived ? "unarchive" : "archive", () => cardAction(c(), c().archived ? "unarchive" : "archive"))}
+              >
+                <ArchiveIcon />
+                <span>{c().archived ? "Unarchive" : "Archive"}</span>
+              </ActionButton>
+            </Show>
             <ActionButton
               variant="delete"
               class="gap-1.5"
@@ -699,7 +714,14 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                         class="h-5 px-2 text-[11px] font-sans"
                         reason={busyReason()}
                         tip="Force-terminate this PID immediately because Stop did not end it"
-                        onClick={() => run("kill", () => cardAction(c(), "kill"))}
+                        onClick={() =>
+                          run("kill", async () => {
+                            const updated = await cardAction(c(), "kill");
+                            if (!retainStopped() && updated && (updated.status === "stopped" || updated.status === "exited")) {
+                              props.onBack();
+                            }
+                          })
+                        }
                       >
                         Kill
                       </ActionButton>

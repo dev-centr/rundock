@@ -15,6 +15,7 @@ import {
 } from "../api";
 import {
   autoHideWhenEmpty,
+  cards,
   conn,
   discovery,
   engine,
@@ -25,6 +26,9 @@ import {
   notifyToast,
   notifyWindowGlow,
   refreshDiscovery,
+  retainArchived,
+  retainStopped,
+  retention,
   setAutoHideWhenEmpty,
   setListenBinaries,
   setListenServers,
@@ -32,7 +36,10 @@ import {
   setNotifyRaiseWindow,
   setNotifyToast,
   setNotifyWindowGlow,
+  updateRetentionSettings,
 } from "../store";
+import { isDockLive } from "../api";
+import { retentionModeLabel, retentionModeOf, retentionPatchForPreset } from "../lib/retention";
 import GlassStyleControl from "./GlassStyleControl";
 import KeyComboView from "./KeyCombo";
 import { beginRecording, cancelRecording, recording, resetShortcuts, shortcutDefs, shortcutNotice, shortcuts } from "../lib/shortcuts";
@@ -45,7 +52,23 @@ export default function SettingsPage(props: {
   onError: (m: string) => void;
 }) {
   const [busy, setBusy] = createSignal(false);
+  const [retentionBusy, setRetentionBusy] = createSignal(false);
   const [autostart, setAutostartSignal] = createSignal(true);
+
+  const currentMode = () => retention().mode ?? retentionModeOf({ retainStopped: retainStopped(), retainArchived: retainArchived() });
+  const stoppedCount = () => cards().filter((c) => !c.archived && !isDockLive(c)).length;
+  const archivedCount = () => cards().filter((c) => !!c.archived).length;
+
+  const applyRetention = async (patch: { retainStopped?: boolean; retainArchived?: boolean }) => {
+    setRetentionBusy(true);
+    try {
+      await updateRetentionSettings(patch);
+    } catch (e) {
+      props.onError(String(e));
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
 
   onMount(() => {
     void autostartStatus()
@@ -258,6 +281,97 @@ export default function SettingsPage(props: {
           </CardContent>
         </Panel>
       </div>
+
+      <Panel data-testid="retention-settings-panel">
+        <CardHeader class="flex-row items-center justify-between gap-2 space-y-0 pb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <CardTitle class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              History & retention
+            </CardTitle>
+            <Badge round variant={currentMode() === "transient" ? "subtle" : "outline"} data-testid="retention-mode-badge">
+              {retentionModeLabel(currentMode())}
+            </Badge>
+          </div>
+          <Show when={retention().settingsPath}>
+            <Button
+              size="xs"
+              variant="link"
+              onClick={() =>
+                void openPath(retention().settingsPath!).catch(() =>
+                  revealPath(stateDir()).catch((e) => props.onError(String(e))),
+                )
+              }
+            >
+              Open settings.sdl
+            </Button>
+          </Show>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-3">
+          <p class="text-sm text-muted-foreground">
+            Rundock starts transient by default so stopped servers and one-off runs don't pile up across worktrees. Log files always stay on disk.
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Retention level</span>
+            <Button
+              size="xs"
+              variant={!retainStopped() && !retainArchived() ? "default" : "outline"}
+              data-testid="retention-preset-transient"
+              disabled={conn() !== "connected" || retentionBusy()}
+              onClick={() => void applyRetention(retentionPatchForPreset("transient"))}
+            >
+              Transient (no history)
+            </Button>
+            <Button
+              size="xs"
+              variant={retainStopped() && !retainArchived() ? "default" : "outline"}
+              data-testid="retention-preset-stopped"
+              disabled={conn() !== "connected" || retentionBusy()}
+              onClick={() => void applyRetention(retentionPatchForPreset("stopped"))}
+            >
+              Stopped only
+            </Button>
+            <Button
+              size="xs"
+              variant={retainStopped() && retainArchived() ? "default" : "outline"}
+              data-testid="retention-preset-full"
+              disabled={conn() !== "connected" || retentionBusy()}
+              onClick={() => void applyRetention(retentionPatchForPreset("full"))}
+            >
+              Stopped & archived
+            </Button>
+          </div>
+          <Separator />
+          <div class="flex flex-col gap-3">
+            <div class="flex flex-col gap-1">
+              <Checkbox
+                data-testid="setting-retain-stopped"
+                checked={retainStopped()}
+                disabled={conn() !== "connected" || retentionBusy()}
+                onChange={(v) => void applyRetention({ retainStopped: v })}
+                label="Keep stopped & finished runs"
+              />
+              <p class="pl-6 text-xs text-muted-foreground">
+                Keeps stopped, exited, and finished cards in the Stopped section so you can restart or re-run them. Turning this off clears existing stopped cards from Rundock.
+              </p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <Checkbox
+                data-testid="setting-retain-archived"
+                checked={retainArchived()}
+                disabled={conn() !== "connected" || retentionBusy()}
+                onChange={(v) => void applyRetention({ retainArchived: v })}
+                label="Keep archived runs"
+              />
+              <p class="pl-6 text-xs text-muted-foreground">
+                Enables the Archived section, manual archiving, and --archive-on-exit retention. Turning this off clears existing archived cards from Rundock.
+              </p>
+            </div>
+          </div>
+          <p class="text-xs text-muted-foreground">
+            Currently holding {stoppedCount()} stopped · {archivedCount()} archived card{archivedCount() === 1 ? "" : "s"}.
+          </p>
+        </CardContent>
+      </Panel>
 
       <Panel>
         <CardHeader class="pb-3">

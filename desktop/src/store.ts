@@ -11,6 +11,7 @@ import {
   ToastPayload,
   ensureEngine,
   getDiscovery,
+  getSettings,
   getState,
   isFullscreenActive,
   isLive,
@@ -20,7 +21,9 @@ import {
   startedInBackground,
   surfaceNotice,
   updateDiscoverySettings,
+  updateSettings,
 } from "./api";
+import { DEFAULT_RETENTION, type RetentionSettings, retentionModeOf } from "./lib/retention";
 
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
 export type GlassStyle = "glass" | "frost" | "dark";
@@ -67,6 +70,17 @@ const [cards, setCards] = createSignal<Card[]>([]);
 const [discovery, setDiscoveryRaw] = createSignal<DiscoveryState | null>(null);
 const [listenServers, setListenServersSignal] = createSignal<boolean>(true);
 const [listenBinaries, setListenBinariesSignal] = createSignal<boolean>(false);
+const [retention, setRetentionRaw] = createSignal<RetentionSettings>(DEFAULT_RETENTION);
+const [retainStopped, setRetainStoppedSignal] = createSignal<boolean>(false);
+const [retainArchived, setRetainArchivedSignal] = createSignal<boolean>(false);
+
+function applyRetention(r: RetentionSettings) {
+  const rs = !!r.retainStopped;
+  const ra = !!r.retainArchived;
+  setRetainStoppedSignal(rs);
+  setRetainArchivedSignal(ra);
+  setRetentionRaw({ ...r, retainStopped: rs, retainArchived: ra, mode: r.mode ?? retentionModeOf({ retainStopped: rs, retainArchived: ra }) });
+}
 
 function setDiscovery(d: DiscoveryState | null) {
   setDiscoveryRaw(d);
@@ -112,7 +126,33 @@ export {
   glowingCards,
   listenServers,
   listenBinaries,
+  retention,
+  retainStopped,
+  retainArchived,
+  initialLoaded,
 };
+
+export async function updateRetentionSettings(patch: {
+  retainStopped?: boolean;
+  retainArchived?: boolean;
+}): Promise<RetentionSettings> {
+  const prev = retention();
+  const nextLocal: RetentionSettings = {
+    ...prev,
+    retainStopped: patch.retainStopped ?? prev.retainStopped,
+    retainArchived: patch.retainArchived ?? prev.retainArchived,
+  };
+  applyRetention(nextLocal);
+  try {
+    const next = await updateSettings(patch);
+    applyRetention(next);
+    queueRefresh(30);
+    return next;
+  } catch (e) {
+    applyRetention(prev);
+    throw e;
+  }
+}
 
 export async function setListenServers(v: boolean): Promise<void> {
   const prev = listenServers();
@@ -398,12 +438,16 @@ export async function refresh(): Promise<void> {
   }
   inflight = true;
   try {
-    const [s, d] = await Promise.all([
+    const [s, d, cfg] = await Promise.all([
       getState(),
       getDiscovery().catch(() => null),
+      getSettings().catch(() => null),
     ]);
     setCards(s.cards ?? []);
     if (d) setDiscovery(d);
+    if (cfg) applyRetention(cfg);
+    else if (s.retention) applyRetention(s.retention);
+    else applyRetention({ retainStopped: true, retainArchived: true, mode: "full" });
     setInitialLoaded(true);
     setFetchedAt(Date.now());
     setConn("connected");

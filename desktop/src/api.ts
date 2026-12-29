@@ -2,6 +2,8 @@
 // loopback HTTP API (http://127.0.0.1:17360/v1/) with the X-Rundock-Client
 // header, so the webview never needs CORS or an allow-listed Origin.
 import { invoke } from "@tauri-apps/api/core";
+import type { RetentionSettings } from "./lib/retention";
+export type { RetentionMode, RetentionSettings } from "./lib/retention";
 
 export type Kind = "server" | "folder-server" | "gui" | "cli-run";
 
@@ -309,10 +311,13 @@ export interface PresenceResult {
 }
 
 export const getState = (includeArchived = true) =>
-  api<{ seq: number; cards: Card[]; archivedCount?: number; pendingDiscoveryCount?: number }>(
+  api<{ seq: number; cards: Card[]; archivedCount?: number; pendingDiscoveryCount?: number; retention?: RetentionSettings }>(
     "GET",
     includeArchived ? "/v1/state?includeArchived=true" : "/v1/state",
   );
+export const getSettings = () => api<RetentionSettings>("GET", "/v1/settings");
+export const updateSettings = (patch: { retainStopped?: boolean; retainArchived?: boolean }) =>
+  api<RetentionSettings>("POST", "/v1/settings", patch);
 export const getEngineInfo = () => api<EngineInfo>("GET", "/v1/engine");
 export const getDiscovery = () => api<DiscoveryState>("GET", "/v1/discovery");
 export const decideDiscovery = (id: string, action: "include" | "exclude" | "dismiss", pathPrefix = "") =>

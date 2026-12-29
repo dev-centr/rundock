@@ -148,6 +148,14 @@ try {
 	Check ($null -ne (Get-Process -Id $c.pid -ErrorAction SilentlyContinue)) "process $($c.pid) is alive"
 	Check ((HttpStatus 'GET' $c.url $null $null) -eq 200) "still serving $($c.url)"
 
+	Write-Host "== retention settings default to transient"
+	$set0 = RdJson @('settings') @()
+	Check ($set0.retainStopped -eq $false -and $set0.retainArchived -eq $false -and $set0.mode -eq 'transient') "settings defaults to transient (retainStopped=$($set0.retainStopped), retainArchived=$($set0.retainArchived))"
+	$setHttp = (Invoke-WebRequest -Uri "$api/v1/settings" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+	Check ($setHttp.mode -eq 'transient') "GET /v1/settings returns transient mode"
+	$setOn = RdJson @('settings') @('--retain-stopped', 'true', '--retain-archived', 'true')
+	Check ($setOn.retainStopped -eq $true -and $setOn.retainArchived -eq $true -and $setOn.mode -eq 'full') "settings enables stopped and archived history for retention checks"
+
 	Write-Host "== one-shot run card"
 	$runCmd = if ($isWin) { @('--', 'cmd.exe', '/c', 'echo', 'hello-from-run') } else { @('--', 'echo', 'hello-from-run') }
 	$out = & $exe run --name hello --wait @runCmd | Out-String

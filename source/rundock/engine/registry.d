@@ -25,6 +25,7 @@ import rundock.engine.identity : normPath, probe, samePath;
 import rundock.engine.manifest : loadManifest, Manifest, ManifestCard;
 import rundock.engine.model;
 import rundock.engine.proc;
+import rundock.engine.settings;
 
 /// JSON-RPC error codes used by the engine.
 enum ErrCode : long
@@ -152,6 +153,16 @@ final class Registry
 	private bool initialDiscoveryDone;
 	private long lastDiscoveryAt;
 	private bool discoveryPollRequested;
+	private struct EvictedEntry
+	{
+		Card card;
+		long evictedAt;
+	}
+
+	private RetentionSettings retention;
+	private EvictedEntry[] recentEvicted;
+	private enum long recentEvictedTtlMs = 60_000;
+	private enum size_t recentEvictedMax = 64;
 	private bool dirty;
 	Timing timing;
 
@@ -191,6 +202,7 @@ final class Registry
 	{
 		synchronized (mtx)
 		{
+			retention = loadRetentionSettings(dir_);
 			long recovered;
 			long reattached;
 			if (exists(registryPath()))
@@ -255,6 +267,26 @@ final class Registry
 						}
 						if (c.push.state == "push-waiting" || c.push.state == "claimed")
 							c.push.offeredAt = nowMs(); // fresh offer window after restart
+						if (c.archived)
+						{
+							if (!retention.retainArchived)
+							{
+								JSONValue d = JSONValue.emptyObject;
+								d["reason"] = "archive history disabled";
+								emitLocked("card.destroyed", c, d);
+								continue;
+							}
+						}
+						else if (!c.live)
+						{
+							if (!retention.retainStopped)
+							{
+								JSONValue d = JSONValue.emptyObject;
+								d["reason"] = "stopped history disabled";
+								emitLocked("card.destroyed", c, d);
+								continue;
+							}
+						}
 						if (c.observed)
 						{
 							backfillObservedManifestLocked(c);
@@ -607,6 +639,11 @@ final class Registry
 			c.exitCode = -1;
 			setStatus(c, c.kind == Kind.cliRun ? "failed" : "exited", e.msg);
 			append(c.logPath, "== rundock: " ~ e.msg ~ "\n");
+			if (!retention.retainStopped)
+			{
+				evictTransientCardLocked(c, "failed to start: " ~ e.msg);
+				saveLocked();
+			}
 			throw new RpcError(ErrCode.domain, e.msg);
 		}
 		procs[c.key] = h;
@@ -790,7 +827,14 @@ final class Registry
 		emitLocked("run.finished", c, d);
 		setStatus(c, finalCode == 0 ? "succeeded" : "failed");
 		if (c.archiveOnExit && c.transient)
-			archiveLocked(c, now);
+		{
+			if (retention.retainArchived)
+				archiveLocked(c, now);
+			else
+				evictTransientCardLocked(c, "finished transient run (archive history disabled)");
+		}
+		else if (!retention.retainStopped)
+			evictTransientCardLocked(c, "finished (stopped history disabled)");
 	}
 
 	private void archiveLocked(Card c, long now)
@@ -885,6 +929,7 @@ final class Registry
 		nextIds[c.idSpace] = c.id + 1;
 		applySpec(c, s);
 		c.key = cardKey(s.project, s.variant, s.worktree.label, s.name);
+		removeRecentEvictedLocked(c.key);
 		c.createdAt = nowMs();
 		c.initiator = Initiator(a.harness, a.chatId, a.terminal, a.via, c.createdAt);
 		cards ~= c;
@@ -1008,7 +1053,7 @@ final class Registry
 			spawnLocked(c);
 	}
 
-	/// Stop, keeping the card, subscribers, and log.
+	/// Stop. Removes the card when stopped history is disabled (transient mode).
 	JSONValue stop(string ref_)
 	{
 		synchronized (mtx)
@@ -1016,7 +1061,9 @@ final class Registry
 			auto c = resolveLocked(ref_);
 			if (c.live)
 				stopLocked(c, "stopped by request");
-			if (c.observed)
+			if (!retention.retainStopped)
+				evictTransientCardLocked(c, "stopped (stopped history disabled)");
+			else if (c.observed)
 				releaseUndefinedObservedLocked(c);
 			saveLocked();
 			return toJson(c);
@@ -1055,7 +1102,9 @@ final class Registry
 			c.endedAt = now;
 			c.pid = 0;
 			setStatus(c, "stopped", "force-killed by request");
-			if (c.observed)
+			if (!retention.retainStopped)
+				evictTransientCardLocked(c, "force-killed (stopped history disabled)");
+			else if (c.observed)
 				releaseUndefinedObservedLocked(c);
 			saveLocked();
 			return toJson(c);
@@ -1166,6 +1215,9 @@ final class Registry
 	{
 		synchronized (mtx)
 		{
+			if (!retention.retainArchived)
+				throw new RpcError(ErrCode.conflict,
+					"archive history is disabled; enable it in Rundock Settings or the Archived section");
 			auto c = resolveLocked(ref_);
 			if (c.live)
 				throw new RpcError(ErrCode.conflict, c.shortId ~ " is still running; stop it before archiving");
@@ -1210,6 +1262,7 @@ final class Registry
 				if (x !is c)
 					keep ~= x;
 			cards = keep;
+			removeRecentEvictedLocked(c.key);
 			JSONValue d = JSONValue.emptyObject;
 			d["id"] = c.shortId;
 			emitLocked("card.destroyed", c, d);
@@ -1487,15 +1540,60 @@ final class Registry
 			r["cards"] = JSONValue(cs);
 			r["archivedCount"] = archivedCount;
 			r["pendingDiscoveryCount"] = cast(long) pendingDiscoveries.length;
+			r["retention"] = toJson(retention, dir_);
 			return r;
 		}
 	}
 
-	/// One card's details.
+	/// Current card retention settings.
+	JSONValue settings()
+	{
+		synchronized (mtx)
+			return toJson(retention, dir_);
+	}
+
+	/// Update persisted card retention settings and prune cards whose history was disabled.
+	JSONValue updateSettings(bool hasRetainStopped, bool retainStoppedVal,
+		bool hasRetainArchived, bool retainArchivedVal)
+	{
+		if (!hasRetainStopped && !hasRetainArchived)
+			throw new RpcError(ErrCode.invalidParams, "specify retainStopped and/or retainArchived");
+		synchronized (mtx)
+		{
+			if (hasRetainStopped)
+				retention.retainStopped = retainStoppedVal;
+			if (hasRetainArchived)
+				retention.retainArchived = retainArchivedVal;
+			saveRetentionSettings(dir_, retention);
+			long prunedStopped;
+			long prunedArchived;
+			foreach (c; cards.dup)
+			{
+				if (!retention.retainStopped && !c.live && !c.archived)
+				{
+					forgetCardLocked(c, "stopped history disabled");
+					prunedStopped++;
+				}
+				else if (!retention.retainArchived && c.archived)
+				{
+					forgetCardLocked(c, "archive history disabled");
+					prunedArchived++;
+				}
+			}
+			auto r = toJson(retention, dir_);
+			r["prunedStopped"] = prunedStopped;
+			r["prunedArchived"] = prunedArchived;
+			emitLocked("settings.updated", null, r);
+			saveLocked();
+			return r;
+		}
+	}
+
+	/// One card's details (including recently evicted transient cards for fast --wait reads).
 	JSONValue card(string ref_)
 	{
 		synchronized (mtx)
-			return toJson(resolveLocked(ref_));
+			return toJson(resolveForReadLocked(ref_));
 	}
 
 	/// Per-group badge counts for project grids and tray icons.
@@ -1690,7 +1788,7 @@ final class Registry
 		long sliceEnd = -1;
 		synchronized (mtx)
 		{
-			auto c = resolveLocked(ref_);
+			auto c = resolveForReadLocked(ref_);
 			path = c.logPath;
 			id = c.shortId;
 			key = c.key;
@@ -1699,7 +1797,7 @@ final class Registry
 			extMode = c.externalLogMode;
 			extPath = c.externalLogPath;
 			pid = c.pid;
-			needProbe = observed && pid > 0 && !extMode.length && stepIndex < 0;
+			needProbe = observed && c.live && pid > 0 && !extMode.length && stepIndex < 0;
 			if (stepIndex >= 0)
 			{
 				if (cast(size_t) stepIndex >= c.steps.length)
@@ -1831,7 +1929,7 @@ final class Registry
 		bool extAttached;
 		synchronized (mtx)
 		{
-			auto c = resolveLocked(ref_);
+			auto c = resolveForReadLocked(ref_);
 			if (!c.observed)
 				return "";
 			extDetail = c.externalLogDetail;
@@ -1848,6 +1946,8 @@ final class Registry
 			}
 			if (portProbeFresh(c) && c.lastReason.length)
 				return (!extAttached && extDetail.length) ? (c.lastReason ~ " " ~ extDetail) : c.lastReason;
+			if (!c.live)
+				return "";
 			probeNow = true;
 			probePort = c.port;
 		}
@@ -2003,7 +2103,7 @@ final class Registry
 		{
 			auto now = nowMs();
 			Card[] endedObserved;
-			foreach (c; cards)
+			foreach (c; cards.dup)
 			{
 				if (auto h = c.key in procs)
 				{
@@ -2054,16 +2154,25 @@ final class Registry
 							{
 								emitLocked("run.finished", c, d);
 								setStatus(c, c.exitCode == 0 ? "succeeded" : "failed");
-								if (c.observed)
+								if (c.archiveOnExit && c.transient)
+								{
+									if (retention.retainArchived)
+										archiveLocked(c, now);
+									else
+										evictTransientCardLocked(c, "finished transient run (archive history disabled)");
+								}
+								else if (!retention.retainStopped)
+									evictTransientCardLocked(c, "finished (stopped history disabled)");
+								else if (c.observed)
 									endedObserved ~= c;
-								else if (c.archiveOnExit && c.transient)
-									archiveLocked(c, now);
 							}
 							else
 							{
 								emitLocked("instance.exited", c, d);
 								setStatus(c, "exited", "process exited with code " ~ c.exitCode.to!string);
-								if (c.observed)
+								if (!retention.retainStopped)
+									evictTransientCardLocked(c, "exited (stopped history disabled)");
+								else if (c.observed)
 									endedObserved ~= c;
 							}
 						}
@@ -2447,6 +2556,106 @@ final class Registry
 		dirty = true;
 	}
 
+	private void pruneRecentEvictedLocked(long now)
+	{
+		EvictedEntry[] kept;
+		foreach (e; recentEvicted)
+			if (now - e.evictedAt <= recentEvictedTtlMs)
+				kept ~= e;
+		if (kept.length > recentEvictedMax)
+			kept = kept[$ - recentEvictedMax .. $].dup;
+		recentEvicted = kept;
+	}
+
+	private void removeRecentEvictedLocked(string key)
+	{
+		if (!recentEvicted.length)
+			return;
+		EvictedEntry[] kept;
+		foreach (e; recentEvicted)
+			if (e.card.key != key)
+				kept ~= e;
+		recentEvicted = kept;
+	}
+
+	private void evictTransientCardLocked(Card c, string reason)
+	{
+		if (c.key in procs)
+			procs.remove(c.key);
+		Card[] keep;
+		foreach (x; cards)
+			if (x !is c)
+				keep ~= x;
+		cards = keep;
+		auto now = nowMs();
+		EvictedEntry[] kept;
+		foreach (e; recentEvicted)
+			if (e.card.key != c.key && e.card.shortId != c.shortId)
+				kept ~= e;
+		kept ~= EvictedEntry(c, now);
+		recentEvicted = kept;
+		pruneRecentEvictedLocked(now);
+		JSONValue d = JSONValue.emptyObject;
+		d["reason"] = reason;
+		d["id"] = c.shortId;
+		d["evicted"] = true;
+		emitLocked("card.destroyed", c, d);
+		dirty = true;
+	}
+
+	private Card findRecentEvictedLocked(string ref_)
+	{
+		import std.ascii : isDigit;
+		import std.string : indexOf;
+
+		pruneRecentEvictedLocked(nowMs());
+		auto r = ref_.strip;
+		if (!r.length || !recentEvicted.length)
+			return null;
+		foreach_reverse (e; recentEvicted)
+			if (e.card.key == r || e.card.shortId == r)
+				return e.card;
+		string space;
+		string num = r;
+		foreach (sep; [" ", "-", ":", "#"])
+		{
+			auto i = r.indexOf(sep);
+			if (i > 0)
+			{
+				space = r[0 .. i];
+				num = r[i + 1 .. $].strip;
+				break;
+			}
+		}
+		bool numeric = num.length > 0;
+		foreach (ch; num)
+			if (!isDigit(ch))
+				numeric = false;
+		if (numeric)
+		{
+			auto n = num.to!long;
+			foreach_reverse (e; recentEvicted)
+				if (e.card.id == n && (!space.length || e.card.idSpace == space))
+					return e.card;
+		}
+		return null;
+	}
+
+	private Card resolveForReadLocked(string ref_)
+	{
+		try
+			return resolveLocked(ref_);
+		catch (RpcError e)
+		{
+			if (e.code == ErrCode.notFound)
+			{
+				if (auto ev = findRecentEvictedLocked(ref_))
+					return ev;
+			}
+			throw e;
+		}
+	}
+
 	private void forgetCardLocked(Card c, string reason)
 	{
 		if (c.key in procs)
@@ -2456,6 +2665,7 @@ final class Registry
 			if (x !is c)
 				keep ~= x;
 		cards = keep;
+		removeRecentEvictedLocked(c.key);
 		JSONValue d = JSONValue.emptyObject;
 		d["reason"] = reason;
 		d["id"] = c.shortId;
@@ -2537,7 +2747,12 @@ final class Registry
 			}
 		}
 		foreach (c; gone)
-			releaseUndefinedObservedLocked(c);
+		{
+			if (!retention.retainStopped)
+				evictTransientCardLocked(c, "observed process ended (stopped history disabled)");
+			else
+				releaseUndefinedObservedLocked(c);
+		}
 
 		bool[Card] drop;
 		foreach (i, c; cards)

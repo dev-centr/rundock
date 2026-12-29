@@ -129,6 +129,17 @@ final class Dispatcher
 				hasBinaries,
 				hasBinaries ? getBool(params, "listenBinaries") : false
 			);
+		case "settings.get":
+			return reg.settings();
+		case "settings.update":
+			auto hasStopped = ("retainStopped" in params.object) !is null;
+			auto hasArchived = ("retainArchived" in params.object) !is null;
+			return reg.updateSettings(
+				hasStopped,
+				hasStopped ? getBool(params, "retainStopped") : false,
+				hasArchived,
+				hasArchived ? getBool(params, "retainArchived") : false
+			);
 		case "cards.destroy":
 			return reg.destroy(card, getBool(params, "confirm"));
 		case "sub.subscribe":

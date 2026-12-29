@@ -546,6 +546,8 @@ int run(string[] argv)
 		auto rd = connect();
 		printJson(rd.call("indicators.get"));
 		return 0;
+	case "settings":
+		return cmdSettings(parseArgs(rest));
 	default:
 		throw new UsageException("unknown command '" ~ cmd ~ "'. Run `rundock help` for usage.");
 	}
@@ -1130,6 +1132,55 @@ private int cmdEvents(Args a)
 	return 0;
 }
 
+private bool parseStrictBool(string flag, string raw)
+{
+	import std.string : strip, toLower;
+
+	auto v = raw.strip.toLower;
+	if (v == "true" || v == "1" || v == "yes")
+		return true;
+	if (v == "false" || v == "0" || v == "no")
+		return false;
+	throw new UsageException("--" ~ flag ~ " expects true or false, got '" ~ raw ~ "'");
+}
+
+private int cmdSettings(Args a)
+{
+	auto rd = connect();
+	bool hasStopped = ("retain-stopped" in a.opts) !is null;
+	bool hasArchived = ("retain-archived" in a.opts) !is null;
+	JSONValue r;
+	if (hasStopped || hasArchived)
+	{
+		JSONValue p = JSONValue.emptyObject;
+		if (hasStopped)
+			p["retainStopped"] = parseStrictBool("retain-stopped", a.opt("retain-stopped"));
+		if (hasArchived)
+			p["retainArchived"] = parseStrictBool("retain-archived", a.opt("retain-archived"));
+		r = rd.call("settings.update", p);
+	}
+	else
+	{
+		r = rd.call("settings.get");
+	}
+	if (a.flag("json"))
+	{
+		printJson(r);
+		return 0;
+	}
+	writeln("retention: ", getStr(r, "mode"),
+		" (retainStopped=", getBool(r, "retainStopped"),
+		", retainArchived=", getBool(r, "retainArchived"), ")");
+	auto ps = getLong(r, "prunedStopped");
+	auto pa = getLong(r, "prunedArchived");
+	if (ps > 0 || pa > 0)
+		writeln("pruned: ", ps, " stopped, ", pa, " archived");
+	auto path = getStr(r, "settingsPath");
+	if (path.length)
+		writeln("settings: ", path);
+	return 0;
+}
+
 unittest
 {
 	auto a = parseArgs(["--project", "FTN", "-json", "--branch=fix-nav", "pos", "--", "pnpm", "dev", "--port", "{port}"]);
@@ -1139,4 +1190,8 @@ unittest
 	assert(b.flag("failed") && b.opt("failed") == "conflicts in nav.tsx");
 	auto c = parseArgs(["result", "x", "--ok"]);
 	assert(c.flag("ok") && !c.flag("failed"));
+	assert(parseStrictBool("retain-stopped", "true") == true);
+	assert(parseStrictBool("retain-stopped", "false") == false);
+	assert(parseStrictBool("retain-stopped", "1") == true);
+	assert(parseStrictBool("retain-stopped", "0") == false);
 }

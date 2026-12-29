@@ -14,12 +14,16 @@ import {
   connect,
   glassStyle,
   glowingCards,
+  initialLoaded,
   lastError,
   markCardGlow,
   noticeGlow,
   queueRefresh,
   refresh,
+  retainArchived,
+  retainStopped,
   startLive,
+  updateRetentionSettings,
 } from "./store";
 import CardTile from "./components/CardTile";
 import Details from "./components/Details";
@@ -36,6 +40,7 @@ import ActionButton from "./components/ActionButton";
 import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 import { allKeysSelected, pruneSelected, selectAllKeys, selectedLiveCount, toggleKey } from "./lib/archive-selection";
+import { showArchivedSection, showStoppedSection } from "./lib/retention";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 import LiquidGlassBar from "./components/LiquidGlassBar";
 import WindowControls from "./components/WindowControls";
@@ -129,6 +134,9 @@ export default function App() {
   const [forwardPage, setForwardPage] = createSignal<PageView | null>(null);
   const [query, setQuery] = createSignal("");
   const [showArchived, setShowArchived] = createSignal(false);
+  const [justEnabledStopped, setJustEnabledStopped] = createSignal(false);
+  const [justEnabledArchived, setJustEnabledArchived] = createSignal(false);
+  const [retentionBusy, setRetentionBusy] = createSignal(false);
   const [selectScope, setSelectScope] = createSignal<"stopped" | "archived" | null>(null);
   const [selectedKeys, setSelectedKeys] = createSignal<ReadonlySet<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = createSignal(false);
@@ -415,9 +423,57 @@ export default function App() {
   const openSettings = () => openChild({ kind: "settings" });
   const openThemes = () => openChild({ kind: "themes" });
 
+  const stoppedVisible = () =>
+    showStoppedSection({
+      retainStopped: retainStopped(),
+      stoppedCount: stopped().length,
+      hasQuery: query().trim().length > 0,
+      justEnabled: justEnabledStopped(),
+      ready: initialLoaded() && !bootScanning(),
+    });
+  const archivedSectionVisible = () =>
+    showArchivedSection({
+      retainArchived: retainArchived(),
+      archivedCount: archived().length,
+      showArchived: showArchived(),
+      hasQuery: query().trim().length > 0,
+      justEnabled: justEnabledArchived(),
+      ready: initialLoaded() && !bootScanning(),
+    });
+
+  createEffect(() => {
+    if (!retainStopped()) setJustEnabledStopped(false);
+    if (!retainArchived()) setJustEnabledArchived(false);
+  });
+
+  const enableStoppedHistory = async () => {
+    setRetentionBusy(true);
+    try {
+      await updateRetentionSettings({ retainStopped: true });
+      setJustEnabledStopped(true);
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
+
+  const enableArchiveHistory = async () => {
+    setRetentionBusy(true);
+    try {
+      await updateRetentionSettings({ retainArchived: true });
+      setJustEnabledArchived(true);
+      setShowArchived(true);
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
+
   const openArchive = () => {
     if (view().kind !== "home") goUp();
-    setShowArchived(true);
+    if (retainArchived()) setShowArchived(true);
     queueMicrotask(() => document.getElementById("archived-runs")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
 
@@ -672,107 +728,174 @@ export default function App() {
               </Show>
             </section>
 
-            <Show when={stopped().length}>
-              <section class="mt-8">
-                <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Stopped</h2>
-                  <span class="rounded-full border border-border-subtle bg-surface-2 px-2 text-xs text-muted-foreground">{stopped().length}</span>
-                  <span class="text-xs text-muted-foreground">
-                    Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them.
-                  </span>
-                  <SectionSelectBar
-                    active={selectingStopped()}
-                    selectedCount={selectedCount()}
-                    allSelected={allVisibleSelected()}
-                    deleting={deleting()}
-                    testid="stopped"
-                    onEnter={() => enterSelect("stopped")}
-                    onToggleAll={toggleSelectAllVisible}
-                    onDelete={() => setBulkDeleteOpen(true)}
-                    onDone={exitSelect}
-                  />
-                </div>
-                <div class={cardGrid}>
-                  <For each={stopped()}>
-                    {(c) => (
-                      <CardTile
-                        card={c}
-                        onSelect={selectCard}
-                        onRequestDelete={setDeleteTarget}
-                        onError={showError}
-                        selectionMode={selectingStopped()}
-                        selected={selectedKeys().has(c.key)}
-                        onToggleSelect={toggleSelectedCard}
-                      />
-                    )}
-                  </For>
-                </div>
-              </section>
-            </Show>
-
-            <Show when={archived().length || showArchived()}>
-              <section id="archived-runs" class="mt-8 scroll-mt-[116px]">
-                <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-2 rounded-md px-1.5 py-1 -ml-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-expanded={archivedVisible()}
-                    onClick={() => setShowArchived((v) => !v)}
-                  >
-                    <svg
-                      class={cn("size-3.5 transition-transform", archivedVisible() && "rotate-90")}
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M9 18l6-6-6-6" />
-                    </svg>
-                    Archived
-                    <span class="rounded-full border border-border-subtle bg-surface-2 px-2 font-normal text-muted-foreground">
-                      {archived().length}
+            <Show when={stoppedVisible()}>
+              <section class="mt-8" data-testid="stopped-section">
+                <Show
+                  when={retainStopped()}
+                  fallback={
+                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-lg border border-dashed border-border-subtle bg-surface-1/40 px-4 py-2.5">
+                      <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Stopped</h2>
+                      <span class="text-xs text-muted-foreground">
+                        History is off. Stopped and finished runs clear automatically.
+                      </span>
+                      <div class="ml-auto flex shrink-0 items-center gap-2">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          data-testid="enable-stopped-history"
+                          disabled={conn() !== "connected" || retentionBusy()}
+                          onClick={() => void enableStoppedHistory()}
+                        >
+                          Enable history
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Stopped</h2>
+                    <span class="rounded-full border border-border-subtle bg-surface-2 px-2 text-xs text-muted-foreground">{stopped().length}</span>
+                    <span class="text-xs text-muted-foreground">
+                      Not running. Stopped, exited, and finished cards stay on the dock until you start, archive, or delete them.
                     </span>
-                  </button>
-                  <span class="text-xs text-muted-foreground">
-                    Completed one-off and archived runs kept out of your active dock. Logs stay available.
-                  </span>
-                  <Show when={archived().length}>
-                    <SectionSelectBar
-                      active={selectingArchived()}
-                      selectedCount={selectedCount()}
-                      allSelected={allVisibleSelected()}
-                      deleting={deleting()}
-                      testid="archive"
-                      onEnter={() => enterSelect("archived")}
-                      onToggleAll={toggleSelectAllVisible}
-                      onDelete={() => setBulkDeleteOpen(true)}
-                      onDone={exitSelect}
-                    />
-                  </Show>
-                </div>
-                <Show when={archivedVisible()}>
+                    <Show when={stopped().length}>
+                      <SectionSelectBar
+                        active={selectingStopped()}
+                        selectedCount={selectedCount()}
+                        allSelected={allVisibleSelected()}
+                        deleting={deleting()}
+                        testid="stopped"
+                        onEnter={() => enterSelect("stopped")}
+                        onToggleAll={toggleSelectAllVisible}
+                        onDelete={() => setBulkDeleteOpen(true)}
+                        onDone={exitSelect}
+                      />
+                    </Show>
+                  </div>
                   <Show
-                    when={archived().length}
-                    fallback={<p class="text-sm text-muted-foreground">No archived runs.</p>}
+                    when={stopped().length}
+                    fallback={
+                      <p class="flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-border-subtle px-4 py-3 text-xs text-muted-foreground">
+                        <span>Stopped history is on. Stopped and finished runs will appear here.</span>
+                        <Button size="xs" variant="link" class="h-auto px-0 text-xs" onClick={openSettings}>
+                          Turn off in Settings
+                        </Button>
+                      </p>
+                    }
                   >
                     <div class={cardGrid}>
-                      <For each={archived()}>
+                      <For each={stopped()}>
                         {(c) => (
                           <CardTile
                             card={c}
                             onSelect={selectCard}
                             onRequestDelete={setDeleteTarget}
                             onError={showError}
-                            selectionMode={selectingArchived()}
+                            selectionMode={selectingStopped()}
                             selected={selectedKeys().has(c.key)}
                             onToggleSelect={toggleSelectedCard}
                           />
                         )}
                       </For>
                     </div>
+                  </Show>
+                </Show>
+              </section>
+            </Show>
+
+            <Show when={archivedSectionVisible()}>
+              <section id="archived-runs" class="mt-8 scroll-mt-[116px]" data-testid="archived-section">
+                <Show
+                  when={retainArchived()}
+                  fallback={
+                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-lg border border-dashed border-border-subtle bg-surface-1/40 px-4 py-2.5">
+                      <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Archived</h2>
+                      <span class="text-xs text-muted-foreground">
+                        History is off. Completed runs clear instead of being archived.
+                      </span>
+                      <div class="ml-auto flex shrink-0 items-center gap-2">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          data-testid="enable-archive-history"
+                          disabled={conn() !== "connected" || retentionBusy()}
+                          onClick={() => void enableArchiveHistory()}
+                        >
+                          Enable history
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  <div class="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-2 rounded-md px-1.5 py-1 -ml-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-expanded={archivedVisible()}
+                      onClick={() => setShowArchived((v) => !v)}
+                    >
+                      <svg
+                        class={cn("size-3.5 transition-transform", archivedVisible() && "rotate-90")}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 18l6-6-6-6" />
+                      </svg>
+                      Archived
+                      <span class="rounded-full border border-border-subtle bg-surface-2 px-2 font-normal text-muted-foreground">
+                        {archived().length}
+                      </span>
+                    </button>
+                    <span class="text-xs text-muted-foreground">
+                      Completed one-off and archived runs kept out of your active dock. Logs stay available.
+                    </span>
+                    <Show when={archived().length}>
+                      <SectionSelectBar
+                        active={selectingArchived()}
+                        selectedCount={selectedCount()}
+                        allSelected={allVisibleSelected()}
+                        deleting={deleting()}
+                        testid="archive"
+                        onEnter={() => enterSelect("archived")}
+                        onToggleAll={toggleSelectAllVisible}
+                        onDelete={() => setBulkDeleteOpen(true)}
+                        onDone={exitSelect}
+                      />
+                    </Show>
+                  </div>
+                  <Show when={archivedVisible()}>
+                    <Show
+                      when={archived().length}
+                      fallback={
+                        <p class="flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-border-subtle px-4 py-3 text-xs text-muted-foreground">
+                          <span>No archived runs yet.</span>
+                          <Button size="xs" variant="link" class="h-auto px-0 text-xs" onClick={openSettings}>
+                            Disable in Settings
+                          </Button>
+                        </p>
+                      }
+                    >
+                      <div class={cardGrid}>
+                        <For each={archived()}>
+                          {(c) => (
+                            <CardTile
+                              card={c}
+                              onSelect={selectCard}
+                              onRequestDelete={setDeleteTarget}
+                              onError={showError}
+                              selectionMode={selectingArchived()}
+                              selected={selectedKeys().has(c.key)}
+                              onToggleSelect={toggleSelectedCard}
+                            />
+                          )}
+                        </For>
+                      </div>
+                    </Show>
                   </Show>
                 </Show>
               </section>

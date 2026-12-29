@@ -1,6 +1,15 @@
 = Changelog
 :toclevels: 3
 
+== Unreleased
+
+=== Transient-by-default retention and history settings
+
+* Rundock now ships **transient by default** (`retainStopped = false`, `retainArchived = false` in `<stateDir>/settings.sdl`): stopped, exited, finished, and archived cards clear automatically instead of piling up across worktrees. Log files stay on disk, and a short in-memory buffer preserves recent `card.get` / `card.output` reads for `run --wait` and MCP `wait=true` callers.
+* Added `GET /v1/settings` (`settings.get`), `POST /v1/settings` (`settings.update`), `settings.updated` events, a `retention` summary on `state.get`, and the `rundock settings [--retain-stopped true|false] [--retain-archived true|false]` CLI command. Disabling a retention flag immediately prunes existing cards in that section.
+* Added inline **Enable history** buttons in the **Stopped** and **Archived** sections on the home view when history is off, plus a **History & retention** panel in **Settings** with preset levels (*Transient*, *Stopped only*, *Stopped & archived*) and independent checkboxes.
+* Hid archive actions from card context menus, Details toolbars, and the Dock modal's *Archive when finished* option while archive history is off (and returned home after stopping/killing a card in transient mode).
+
 == 0.1.29 (2026-12-28)
 
 === Listening mini-bar positioning and test reliability fixes

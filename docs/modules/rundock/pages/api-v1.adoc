@@ -55,7 +55,9 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 
 | `engine.info` | `GET /v1/engine` | version, pid, pipe, HTTP port, stateDir, exePath, live card count
 | `engine.stop` `{stopCards?}` | -- | stop the engine; detached live cards keep running and re-attach on restart unless `stopCards: true`
-| `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq`, `archivedCount`, and `pendingDiscoveryCount`; archived cards are omitted by default
+| `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq`, `archivedCount`, `pendingDiscoveryCount`, and `retention`; archived cards are omitted by default
+| `settings.get` | `GET /v1/settings` | persisted card retention settings (`retainStopped`, `retainArchived`, `mode`, `settingsPath`)
+| `settings.update` `{retainStopped?, retainArchived?}` | `POST /v1/settings` | persist retention settings to `<stateDir>/settings.sdl` and immediately prune cards for any disabled section (`prunedStopped`, `prunedArchived`)
 | `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting (excludes archived)
 | `discovery.state` | `GET /v1/discovery` | declarative profile settings (including `listenServers`, `listenBinaries`), active `rules`, `userRules`, `userRulesPath`, and `pending` unknown listening services awaiting folder-prefix disambiguation
 | `discovery.settings` `{listenServers?, listenBinaries?}` | `POST /v1/discovery/settings` | persist which external runs Rundock listens for (`listenServers` and/or `listenBinaries`) to `<stateDir>/discovery-rules.sdl` and trigger an immediate discovery refresh
@@ -70,7 +72,7 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | `cards.start` | `POST /v1/cards/start` | start; refuses a running duplicate (conflict)
 | `cards.stop` / `cards.wake` / `cards.freeze` / `cards.rerun` / `cards.takeover` `{card}` | `POST /v1/cards/{card}/stop` (`wake`, `freeze`, `rerun`, `takeover`) | lifecycle (`takeover` stops an externally `observed` process and restarts it inside Rundock for live logs)
 | `cards.restart` `{card, as?}` | `POST /v1/cards/{card}/restart` | stop the card's whole process tree when it is live, then start it again with the recorded command, folder, environment, and steps. Works on a running, frozen, stopped, or `observed` card (`cards.rerun` needs a stopped one). The card keeps its id, subscribers, and log, and (for an auto port) its port, so the URL stays the same. Returns `{action: "restarted", wasRunning, previousPid, card}`
-| `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Stopped while keeping logs, or restore it
+| `cards.archive` / `cards.unarchive` `{card}` | `POST /v1/cards/{card}/archive` (`unarchive`) | move a finished/stopped card (e.g. a transient battery) out of Active/Stopped while keeping logs, or restore it (archive requires `retainArchived: true`)
 | `cards.destroy` `{card, confirm: true}` | `POST /v1/cards/{card}/destroy` | remove the card and its subscriber list (user action)
 | `sub.subscribe` / `sub.unsubscribe` `{card, as, purpose?}` | `POST /v1/cards/{card}/subscribe` (`unsubscribe`) | subscriber registry; unsubscribe marks disconnected and keeps the entry
 | `sub.heartbeat` `{as}` | `POST /v1/heartbeat` | mark all of `as`'s subscriptions connected
@@ -137,7 +139,7 @@ The result is `{action, card}` where `action` is `spawned`, `reused`, `restarted
 {"v": 1, "seq": 41, "ts": "2026-11-29T21:40:12Z", "type": "push.offered", "card": "FTN/solid/main/web", "cardId": "server 1", "data": {"to": "harness:chat-42", "expiresAt": "..."}}
 ----
 
-Types: `engine.started`, `card.added`, `card.discovered`, `card.state`, `card.stale`, `card.archived`, `card.unarchived`, `card.destroyed`, `discovery.pending`, `discovery.updated`, `instance.started`, `instance.exited`, `run.started`, `run.finished`, `subscriber.added`, `subscriber.status`, `section.changed`, `push.waiting`, `push.offered`, `push.claimed`, `push.declined`, `push.timeout`, `push.succeeded`, `push.failed`.
+Types: `engine.started`, `card.added`, `card.discovered`, `card.state`, `card.stale`, `card.archived`, `card.unarchived`, `card.destroyed`, `settings.updated`, `discovery.pending`, `discovery.updated`, `instance.started`, `instance.exited`, `run.started`, `run.finished`, `subscriber.added`, `subscriber.status`, `section.changed`, `push.waiting`, `push.offered`, `push.claimed`, `push.declined`, `push.timeout`, `push.succeeded`, `push.failed`.
 
 == Timing
 

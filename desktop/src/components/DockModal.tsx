@@ -17,6 +17,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { TextField, TextFieldDescription, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { Card, Kind, ensureCard, splitCommand } from "../api";
+import { retainArchived } from "../store";
 
 const kinds: { kind: Kind; label: string; hint: string }[] = [
   { kind: "server", label: "Server", hint: "A dev server: pnpm dev, dub run, flutter run…" },
@@ -134,7 +135,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
 
     if (k === "cli-run") {
       if (transient()) params.transient = true;
-      if (transient() && archiveOnExit()) params.archiveOnExit = true;
+      if (transient() && archiveOnExit() && retainArchived()) params.archiveOnExit = true;
     }
     if (k === "server" || k === "folder-server") {
       const p = port().trim();
@@ -213,7 +214,7 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
                     }}
                     label="Transient (one-off)"
                   />
-                  <Show when={transient()}>
+                  <Show when={transient() && retainArchived()}>
                     <Checkbox checked={archiveOnExit()} onChange={setArchiveOnExit} label="Archive when finished" />
                   </Show>
                 </div>

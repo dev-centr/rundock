@@ -103,6 +103,8 @@ string[2] route(string method, string path)
 			return ["engine.info", ""];
 		if (rest == ["discovery"])
 			return ["discovery.state", ""];
+		if (rest == ["settings"])
+			return ["settings.get", ""];
 		if (rest == ["events"])
 			return ["events.sse", ""];
 		if (rest == ["theme", "output.css"])
@@ -131,6 +133,8 @@ string[2] route(string method, string path)
 			return ["discovery.removeRule", ""];
 		if (rest == ["discovery", "settings"])
 			return ["discovery.settings", ""];
+		if (rest == ["settings"])
+			return ["settings.update", ""];
 		if (rest.length >= 3 && rest[0] == "cards")
 		{
 			auto action = rest[2 .. $].join("/");
@@ -444,4 +448,6 @@ unittest
 	assert(route("POST", "/v1/discovery/decide") == ["discovery.decide", ""]);
 	assert(route("POST", "/v1/discovery/rules/remove") == ["discovery.removeRule", ""]);
 	assert(route("POST", "/v1/discovery/settings") == ["discovery.settings", ""]);
+	assert(route("GET", "/v1/settings") == ["settings.get", ""]);
+	assert(route("POST", "/v1/settings") == ["settings.update", ""]);
 }
