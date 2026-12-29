@@ -17,6 +17,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 static PENDING_TOAST: Mutex<Option<ToastPayload>> = Mutex::new(None);
 static TOAST_GEN: AtomicU64 = AtomicU64::new(0);
 
+const TOAST_WIDTH: f64 = 380.0;
+const TOAST_HEIGHT: f64 = 116.0;
+
 /// Notices must not linger past five hours, including Action Center history.
 pub const NOTICE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
 
@@ -111,6 +114,10 @@ mod win {
     const GWL_EXSTYLE: i32 = -20;
     const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: u32 = 1;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
     const SPI_GETWORKAREA: u32 = 0x0030;
     const ERROR_ACCESS_DENIED: u32 = 5;
     const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -132,6 +139,16 @@ mod win {
     #[link(name = "shell32")]
     extern "system" {
         fn SHQueryUserNotificationState(pquns: *mut i32) -> i32;
+    }
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
     }
 
     #[link(name = "user32")]
@@ -258,6 +275,21 @@ mod win {
         unsafe {
             let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, cur | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+            // Disable Windows 11 DWM corner clipping and border on the transparent outer HWND.
+            let corner_pref: u32 = DWMWCP_DONOTROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner_pref as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let border_none: u32 = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_none as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
         }
     }
 
@@ -628,8 +660,8 @@ pub fn get_pending_toast() -> Option<ToastPayload> {
 
 fn position_toast_window(w: &tauri::WebviewWindow) {
     let scale = w.scale_factor().unwrap_or(1.0);
-    let win_w = (368.0 * scale) as i32;
-    let win_h = (108.0 * scale) as i32;
+    let win_w = (TOAST_WIDTH * scale) as i32;
+    let win_h = (TOAST_HEIGHT * scale) as i32;
     let margin = (16.0 * scale) as i32;
     if let Some((_l, _t, right, bottom)) = win::primary_work_area() {
         let x = (right - win_w - margin).max(0);
@@ -675,6 +707,7 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
             .title("Rundock notice")
             .decorations(false)
             .transparent(true)
+            .shadow(false)
             .resizable(false)
             .maximizable(false)
             .minimizable(false)
@@ -682,7 +715,7 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
             .skip_taskbar(true)
             .focused(false)
             .visible(false)
-            .inner_size(368.0, 108.0)
+            .inner_size(TOAST_WIDTH, TOAST_HEIGHT)
             .build()
             .map_err(|e| e.to_string())?
     };
@@ -822,6 +855,12 @@ mod tests {
         assert!(!super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS - 1));
         assert!(super::notice_is_expired(issued, issued + super::NOTICE_MAX_AGE_SECS));
         assert_eq!(super::NOTICE_MAX_AGE_SECS, 18_000);
+    }
+
+    #[test]
+    fn toast_window_includes_shadow_padding() {
+        assert!(super::TOAST_WIDTH >= 368.0);
+        assert!(super::TOAST_HEIGHT >= 108.0);
     }
 }
 

@@ -5,11 +5,14 @@ import { registerThemeTools } from "./lib/agent-tools";
 import { initTheme } from "./lib/theme";
 import "./app.css";
 
-initTheme();
 const isToast = new URLSearchParams(window.location.search).get("view") === "toast";
 if (isToast) {
+  document.documentElement.classList.add("toast-window");
   document.documentElement.style.background = "transparent";
   document.body.style.background = "transparent";
+}
+initTheme();
+if (isToast) {
   render(() => <ToastView />, document.getElementById("root")!);
 } else {
   registerThemeTools();

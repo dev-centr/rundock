@@ -145,6 +145,13 @@
     line-height: 1.45;
   }
 
+  html.toast-window,
+  html.toast-window body,
+  html.toast-window #root {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
   ::selection {
     background: hsl(var(--copper) / 0.25);
   }

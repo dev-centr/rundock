@@ -37,16 +37,22 @@
       else localStorage.removeItem("rundock-theme");
     }
   } catch (e) {}
+  var isToast = new URLSearchParams(window.location.search).get("view") === "toast";
   var root = document.documentElement;
   root.classList.toggle("dark", mode === "dark");
   root.style.colorScheme = mode;
-  root.style.backgroundColor = mode === "dark" ? "#171412" : "#f6f3ed";
+  if (isToast) {
+    root.classList.add("toast-window");
+    root.style.backgroundColor = "transparent";
+  } else {
+    root.style.backgroundColor = mode === "dark" ? "#171412" : "#f6f3ed";
+  }
   if (applied) {
     for (var i = 0; i < VARS.length; i++) {
       var name = VARS[i];
       if (typeof applied[name] === "string") root.style.setProperty(name, applied[name]);
     }
-    if (typeof applied["--surface-0"] === "string") {
+    if (!isToast && typeof applied["--surface-0"] === "string") {
       root.style.backgroundColor = "hsl(" + applied["--surface-0"] + ")";
     }
   }

@@ -138,9 +138,16 @@ fn initial_window_bg() -> tauri::window::Color {
     tauri::window::Color(23, 20, 18, 255)
 }
 
+fn should_sync_opaque_window_bg(label: &str) -> bool {
+    label != "toast"
+}
+
 /// Sync the native WebView2 background color with the active theme to avoid white flashes.
 #[tauri::command]
 async fn set_window_bg(window: tauri::WebviewWindow, r: u8, g: u8, b: u8) -> Result<(), String> {
+    if !should_sync_opaque_window_bg(window.label()) {
+        return Ok(());
+    }
     window
         .set_background_color(Some(tauri::window::Color(r, g, b, 255)))
         .map_err(|e| e.to_string())
@@ -696,5 +703,11 @@ mod tests {
         assert!(fallback.as_deref().unwrap_or("").starts_with("data:image/svg+xml;base64,"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skips_opaque_bg_sync_for_toast_window() {
+        assert!(!should_sync_opaque_window_bg("toast"));
+        assert!(should_sync_opaque_window_bg("main"));
     }
 }

@@ -45,9 +45,18 @@ function freezeThemeTransitions(): void {
   }, 120);
 }
 
+function isToastView(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("view") === "toast";
+}
+
 function syncNativeWindowBg(): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  if (isToastView() || root.classList.contains("toast-window")) {
+    root.style.backgroundColor = "transparent";
+    return;
+  }
   root.style.backgroundColor = "";
   if (!("__TAURI_INTERNALS__" in window)) return;
   const raw = window.getComputedStyle(root).backgroundColor;

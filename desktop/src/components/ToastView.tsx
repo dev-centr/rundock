@@ -64,14 +64,14 @@ export default function ToastView() {
   };
 
   return (
-    <div class="flex h-screen w-screen items-stretch p-1.5">
+    <div class="flex h-screen w-screen items-stretch px-3 pb-3.5 pt-2.5">
       <Show when={payload()}>
         {(p) => (
           <div
             role="button"
             tabindex="0"
             data-testid="toast-card"
-            class="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border-strong/70 bg-card/95 px-3.5 py-2.5 text-foreground shadow-lift backdrop-blur-sm transition-colors hover:border-primary/70 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border-strong/70 bg-card/95 px-3.5 py-2.5 text-foreground shadow-[0_4px_12px_-2px_hsl(var(--shadow-color)/0.28),0_1px_2px_hsl(var(--shadow-color)/0.12)] transition-colors hover:border-primary/70 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onMouseEnter={() => {
               setHovered(true);
               window.clearTimeout(hideTimer);
