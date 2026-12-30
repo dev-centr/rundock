@@ -1,11 +1,13 @@
 = Changelog
 :toclevels: 3
 
-== Unreleased
+== 0.1.33 (2026-12-30)
 
-=== Desktop-composited Acrylic toast notifications
+=== Desktop-composited glass toast notifications
 
 * Enabled live Windows desktop Acrylic blur (`ACCENT_ENABLE_ACRYLICBLURBEHIND` via dynamically resolved `SetWindowCompositionAttribute`, falling back to `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW`) on the non-activating toast notification window so blur stays active even while unfocused.
+* Added macOS native `LiquidGlassRegular` (macOS 26+) with automatic `HudWindow` fallback via `EffectsBuilder` (`EffectState::Active`, `8px` radius, `macos-private-api`) so blur stays active while unfocused.
+* Added Linux transparent compositing with higher-alpha unblurred fallback tints (`toast-linux`), best-effort KDE KWin X11 blur hinting (`_KDE_NET_WM_BLUR_BEHIND_REGION`), and cross-platform monitor work-area positioning for toast placement.
 * Resized the toast window to fit edge-to-edge (`360×86`) with native Windows 11 rounded corners (`DWMWCP_ROUND`) and native drop shadow (`.shadow(true)`), keeping WebView2's surface transparent while suppressing the OS border stroke so the CSS hairline stays clean.
 * Synced the toast card's translucent tint and light/dark ink with **Frame glass** (`Glass`, `Frost`, `Dark`) and theme changes across windows via `storage` events and on toast display.
 

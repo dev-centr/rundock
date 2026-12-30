@@ -661,3 +661,45 @@ header[data-tauri-drag-region] {
 :root.dark .rundock-toast-glass[data-glass-style="dark"]:hover {
   background-color: hsl(25 16% 7% / 0.88);
 }
+
+/* Higher-alpha fallback on Linux where desktop blur is compositor-specific (e.g. GNOME/Mutter). */
+html.toast-linux .rundock-toast-glass,
+html.toast-linux .rundock-toast-glass[data-glass-style="frost"] {
+  background-color: hsl(var(--surface-1) / 0.82);
+}
+html.toast-linux .rundock-toast-glass:hover,
+html.toast-linux .rundock-toast-glass[data-glass-style="frost"]:hover {
+  background-color: hsl(var(--surface-1) / 0.88);
+}
+:root.dark.toast-linux .rundock-toast-glass,
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="frost"] {
+  background-color: hsl(var(--surface-2) / 0.78);
+}
+:root.dark.toast-linux .rundock-toast-glass:hover,
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="frost"]:hover {
+  background-color: hsl(var(--surface-2) / 0.84);
+}
+html.toast-linux .rundock-toast-glass[data-glass-style="glass"] {
+  background-color: hsl(var(--surface-1) / 0.56);
+}
+html.toast-linux .rundock-toast-glass[data-glass-style="glass"]:hover {
+  background-color: hsl(var(--surface-1) / 0.64);
+}
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="glass"] {
+  background-color: hsl(var(--surface-0) / 0.52);
+}
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="glass"]:hover {
+  background-color: hsl(var(--surface-0) / 0.60);
+}
+html.toast-linux .rundock-toast-glass[data-glass-style="dark"] {
+  background-color: hsl(25 14% 9% / 0.86);
+}
+html.toast-linux .rundock-toast-glass[data-glass-style="dark"]:hover {
+  background-color: hsl(25 14% 12% / 0.90);
+}
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="dark"] {
+  background-color: hsl(25 16% 4% / 0.88);
+}
+:root.dark.toast-linux .rundock-toast-glass[data-glass-style="dark"]:hover {
+  background-color: hsl(25 16% 7% / 0.92);
+}

@@ -40,6 +40,46 @@ pub(crate) fn toast_acrylic_policy() -> AccentPolicy {
     }
 }
 
+pub(crate) fn toast_macos_effects() -> tauri::utils::config::WindowEffectsConfig {
+    tauri::window::EffectsBuilder::new()
+        .effects([
+            tauri::window::Effect::LiquidGlassRegular,
+            tauri::window::Effect::HudWindow,
+        ])
+        .state(tauri::window::EffectState::Active)
+        .radius(8.0)
+        .build()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_apply_kde_blur_hint() {
+    if std::env::var_os("DISPLAY").is_none() {
+        return;
+    }
+    let kde = std::env::var("KDE_FULL_SESSION").is_ok()
+        || std::env::var("XDG_CURRENT_DESKTOP")
+            .map(|v| v.to_ascii_lowercase().contains("kde"))
+            .unwrap_or(false);
+    if !kde {
+        return;
+    }
+    let _ = std::process::Command::new("xprop")
+        .args([
+            "-name",
+            "Rundock notice",
+            "-f",
+            "_KDE_NET_WM_BLUR_BEHIND_REGION",
+            "32c",
+            "-set",
+            "_KDE_NET_WM_BLUR_BEHIND_REGION",
+            "0",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
 /// Notices must not linger past five hours, including Action Center history.
 pub const NOTICE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
 
@@ -747,7 +787,18 @@ fn position_toast_window(w: &tauri::WebviewWindow) {
     let win_w = (TOAST_WIDTH * scale) as i32;
     let win_h = (TOAST_HEIGHT * scale) as i32;
     let margin = (16.0 * scale) as i32;
-    if let Some((_l, _t, right, bottom)) = win::primary_work_area() {
+    let work_area = win::primary_work_area().or_else(|| {
+        w.primary_monitor().ok().flatten().map(|mon| {
+            let area = mon.work_area();
+            (
+                area.position.x,
+                area.position.y,
+                area.position.x + area.size.width as i32,
+                area.position.y + area.size.height as i32,
+            )
+        })
+    });
+    if let Some((_l, _t, right, bottom)) = work_area {
         let x = (right - win_w - margin).max(0);
         let y = (bottom - win_h - margin).max(0);
         let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
@@ -787,21 +838,26 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
     let w = if let Some(existing) = app.get_webview_window("toast") {
         existing
     } else {
-        WebviewWindowBuilder::new(&app, "toast", WebviewUrl::App("index.html?view=toast".into()))
-            .title("Rundock notice")
-            .decorations(false)
-            .transparent(true)
-            .shadow(true)
-            .resizable(false)
-            .maximizable(false)
-            .minimizable(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .inner_size(TOAST_WIDTH, TOAST_HEIGHT)
-            .build()
-            .map_err(|e| e.to_string())?
+        #[allow(unused_mut)]
+        let mut builder =
+            WebviewWindowBuilder::new(&app, "toast", WebviewUrl::App("index.html?view=toast".into()))
+                .title("Rundock notice")
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                .resizable(false)
+                .maximizable(false)
+                .minimizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .visible(false)
+                .inner_size(TOAST_WIDTH, TOAST_HEIGHT);
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.effects(toast_macos_effects());
+        }
+        builder.build().map_err(|e| e.to_string())?
     };
     let _ = w.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
@@ -817,6 +873,8 @@ pub async fn show_toast_notice(app: AppHandle, mut payload: ToastPayload) -> Res
     {
         let _ = w.show();
     }
+    #[cfg(target_os = "linux")]
+    linux_apply_kde_blur_hint();
     let _ = w.emit("rundock://toast-update", payload);
     Ok(true)
 }
@@ -953,6 +1011,20 @@ mod tests {
         let policy = super::toast_acrylic_policy();
         assert_eq!(policy.accent_state, 4);
         assert!((policy.gradient_color >> 24) > 0);
+    }
+
+    #[test]
+    fn toast_macos_effects_uses_liquid_glass_with_hud_fallback() {
+        let cfg = super::toast_macos_effects();
+        assert_eq!(
+            cfg.effects,
+            vec![
+                tauri::window::Effect::LiquidGlassRegular,
+                tauri::window::Effect::HudWindow,
+            ]
+        );
+        assert_eq!(cfg.state, Some(tauri::window::EffectState::Active));
+        assert_eq!(cfg.radius, Some(8.0));
     }
 }
 
