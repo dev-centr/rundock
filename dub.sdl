@@ -19,6 +19,9 @@ dependency "uniconfig-core" version="~>0.1.1"
 # desktop/scripts/build-installer.ps1 rewrites this to an absolute path when it builds from a copy.
 dependency "shell-colorizer" path="../../dlang-supplemental/shell-colorizer"
 subConfiguration "shell-colorizer" "library"
+# Sibling checkout in the hive: <code root>/github.com/dev-centr/app-essentials.
+dependency "app-essentials" path="../app-essentials"
+subConfiguration "app-essentials" "library"
 
 configuration "application" {
 	targetType "executable"

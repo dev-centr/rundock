@@ -26,6 +26,7 @@ import rundock.engine.manifest : loadManifest, Manifest, ManifestCard;
 import rundock.engine.model;
 import rundock.engine.proc;
 import rundock.engine.settings;
+import rundock.engine.updater;
 
 /// JSON-RPC error codes used by the engine.
 enum ErrCode : long
@@ -160,6 +161,7 @@ final class Registry
 	}
 
 	private RetentionSettings retention;
+	private EngineUpdater updater;
 	private EvictedEntry[] recentEvicted;
 	private enum long recentEvictedTtlMs = 60_000;
 	private enum size_t recentEvictedMax = 64;
@@ -176,6 +178,7 @@ final class Registry
 		dir_ = dir;
 		this.launcher = launcher;
 		this.selfExe = selfExe;
+		updater = new EngineUpdater(dir_, selfExe);
 		mkdirRecurse(buildPath(dir, "logs"));
 		load();
 	}
@@ -1552,18 +1555,21 @@ final class Registry
 			return toJson(retention, dir_);
 	}
 
-	/// Update persisted card retention settings and prune cards whose history was disabled.
+	/// Update persisted engine settings and prune cards whose history was disabled.
 	JSONValue updateSettings(bool hasRetainStopped, bool retainStoppedVal,
-		bool hasRetainArchived, bool retainArchivedVal)
+		bool hasRetainArchived, bool retainArchivedVal,
+		bool hasAutoCheck = false, bool autoCheckVal = true)
 	{
-		if (!hasRetainStopped && !hasRetainArchived)
-			throw new RpcError(ErrCode.invalidParams, "specify retainStopped and/or retainArchived");
+		if (!hasRetainStopped && !hasRetainArchived && !hasAutoCheck)
+			throw new RpcError(ErrCode.invalidParams, "specify retainStopped, retainArchived, and/or autoCheckUpdates");
 		synchronized (mtx)
 		{
 			if (hasRetainStopped)
 				retention.retainStopped = retainStoppedVal;
 			if (hasRetainArchived)
 				retention.retainArchived = retainArchivedVal;
+			if (hasAutoCheck)
+				retention.autoCheckUpdates = autoCheckVal;
 			saveRetentionSettings(dir_, retention);
 			long prunedStopped;
 			long prunedArchived;
@@ -1587,6 +1593,45 @@ final class Registry
 			saveLocked();
 			return r;
 		}
+	}
+
+	/// True when periodic background update checks are enabled.
+	bool autoCheckUpdatesEnabled()
+	{
+		synchronized (mtx)
+			return retention.autoCheckUpdates;
+	}
+
+	/// Current engine updater snapshot (never performs network I/O).
+	JSONValue updateStatus()
+	{
+		return updater.statusJson(autoCheckUpdatesEnabled());
+	}
+
+	/// Check the release feed outside `mtx`, then broadcast SSE update events.
+	JSONValue checkForUpdates()
+	{
+		auto res = updater.checkNow(autoCheckUpdatesEnabled());
+		synchronized (mtx)
+		{
+			if (res.newlyAvailable)
+				emitLocked("update.available", null, res.status);
+			emitLocked("update.updated", null, res.status);
+		}
+		return res.status;
+	}
+
+	/// Download, verify SHA-256, stage quit-first installer, and request graceful engine stop.
+	JSONValue applyUpdate(int callerPid, string callerExe, void delegate() onReadyToStop)
+	{
+		JSONValue res;
+		try
+			res = updater.applyNow(callerPid, callerExe, autoCheckUpdatesEnabled(), onReadyToStop);
+		catch (Exception e)
+			throw new RpcError(ErrCode.domain, e.msg);
+		synchronized (mtx)
+			emitLocked("update.updated", null, res);
+		return res;
 	}
 
 	/// One card's details (including recently evicted transient cards for fast --wait reads).

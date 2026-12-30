@@ -11,11 +11,12 @@ import std.string : strip, toLower;
 
 import sdlang;
 
-/// Card retention preferences for the Rundock engine.
+/// Card retention and update preferences for the Rundock engine.
 struct RetentionSettings
 {
 	bool retainStopped = false; /// keep stopped, exited, and finished cards in the Stopped section
 	bool retainArchived = false; /// keep archived cards and allow archiving / --archive-on-exit
+	bool autoCheckUpdates = true; /// periodically check GitHub Releases for newer Rundock versions
 }
 
 /// Path to the persisted engine settings file (`<stateDir>/settings.sdl`).
@@ -42,6 +43,7 @@ JSONValue toJson(const RetentionSettings s, string stateDir = "")
 	JSONValue o = JSONValue.emptyObject;
 	o["retainStopped"] = s.retainStopped;
 	o["retainArchived"] = s.retainArchived;
+	o["autoCheckUpdates"] = s.autoCheckUpdates;
 	o["mode"] = retentionMode(s);
 	o["settingsPath"] = settingsPath(stateDir);
 	return o;
@@ -93,6 +95,9 @@ RetentionSettings loadRetentionSettings(string stateDir)
 		case "retainArchived":
 			s.retainArchived = parseBoolTag(tag, s.retainArchived);
 			break;
+		case "autoCheckUpdates":
+			s.autoCheckUpdates = parseBoolTag(tag, s.autoCheckUpdates);
+			break;
 		default:
 			break;
 		}
@@ -109,6 +114,7 @@ void saveRetentionSettings(string stateDir, const RetentionSettings s)
 	string buf = "// Rundock engine settings (card retention behavior).\n";
 	buf ~= "retainStopped " ~ (s.retainStopped ? "true" : "false") ~ "\n";
 	buf ~= "retainArchived " ~ (s.retainArchived ? "true" : "false") ~ "\n";
+	buf ~= "autoCheckUpdates " ~ (s.autoCheckUpdates ? "true" : "false") ~ "\n";
 	auto p = settingsPath(stateDir);
 	auto tmp = p ~ ".tmp";
 	write(tmp, buf);
@@ -128,25 +134,26 @@ unittest
 		if (exists(dir))
 			rmdirRecurse(dir);
 
-	// Defaults are transient (no stopped or archived history).
+	// Defaults are transient (no stopped or archived history) with auto-check enabled.
 	auto def = loadRetentionSettings(dir);
-	assert(!def.retainStopped && !def.retainArchived);
+	assert(!def.retainStopped && !def.retainArchived && def.autoCheckUpdates);
 	assert(retentionMode(def) == "transient");
 
 	auto j = toJson(def, dir);
 	assert(!j["retainStopped"].boolean);
 	assert(!j["retainArchived"].boolean);
+	assert(j["autoCheckUpdates"].boolean);
 	assert(j["mode"].str == "transient");
 	assert(j["settingsPath"].str == settingsPath(dir));
 
-	// Round-trip all 4 combinations.
+	// Round-trip all 4 combinations plus autoCheckUpdates toggle.
 	foreach (rs; [false, true])
 		foreach (ra; [false, true])
 		{
-			RetentionSettings want = RetentionSettings(rs, ra);
+			RetentionSettings want = RetentionSettings(rs, ra, !rs);
 			saveRetentionSettings(dir, want);
 			auto got = loadRetentionSettings(dir);
-			assert(got.retainStopped == rs && got.retainArchived == ra);
+			assert(got.retainStopped == rs && got.retainArchived == ra && got.autoCheckUpdates == !rs);
 			auto expectedMode = (rs && ra) ? "full" : (rs ? "stopped" : (ra ? "archived" : "transient"));
 			assert(retentionMode(got) == expectedMode);
 		}
@@ -155,6 +162,6 @@ unittest
 	mkdirRecurse(dir);
 	write(settingsPath(dir), "retainStopped {{{ broken\n");
 	auto bad = loadRetentionSettings(dir);
-	assert(!bad.retainStopped && !bad.retainArchived);
+	assert(!bad.retainStopped && !bad.retainArchived && bad.autoCheckUpdates);
 	assert(retentionMode(bad) == "transient");
 }

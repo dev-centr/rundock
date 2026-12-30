@@ -3,6 +3,7 @@ export type RetentionMode = "transient" | "stopped" | "archived" | "full";
 export interface RetentionSettings {
   retainStopped: boolean;
   retainArchived: boolean;
+  autoCheckUpdates?: boolean;
   mode?: RetentionMode;
   settingsPath?: string;
   prunedStopped?: number;

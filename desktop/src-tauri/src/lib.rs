@@ -11,7 +11,6 @@ mod engine;
 mod mcp;
 mod themes;
 mod tools;
-mod update;
 mod widget;
 
 use std::path::{Path, PathBuf};
@@ -69,6 +68,25 @@ pub(crate) fn api_blocking(method: &str, path: &str, body: Option<Value>) -> Res
                 .unwrap_or_else(|| format!("engine answered HTTP {code}")))
         }
         Err(e) => Err(format!("The Rundock engine is not reachable ({e}).")),
+    }
+}
+
+/// Return this desktop host's PID and executable path so the D engine updater
+/// can wait for the UI to exit before applying an installer and relaunch it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClientIdentity {
+    pid: u32,
+    exe_path: String,
+}
+
+#[tauri::command]
+fn client_identity() -> ClientIdentity {
+    ClientIdentity {
+        pid: std::process::id(),
+        exe_path: std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
     }
 }
 
@@ -648,8 +666,7 @@ pub fn run() {
             widget::dismiss_toast_notice,
             widget::activate_toast_target,
             widget::quit_app,
-            update::update_check,
-            update::update_apply,
+            client_identity,
             themes::save_theme_file,
             themes::open_theme_file,
             themes::publish_theme_discussion,

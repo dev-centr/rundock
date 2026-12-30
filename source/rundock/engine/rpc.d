@@ -134,12 +134,26 @@ final class Dispatcher
 		case "settings.update":
 			auto hasStopped = ("retainStopped" in params.object) !is null;
 			auto hasArchived = ("retainArchived" in params.object) !is null;
+			auto hasAutoCheck = ("autoCheckUpdates" in params.object) !is null;
 			return reg.updateSettings(
 				hasStopped,
 				hasStopped ? getBool(params, "retainStopped") : false,
 				hasArchived,
-				hasArchived ? getBool(params, "retainArchived") : false
+				hasArchived ? getBool(params, "retainArchived") : false,
+				hasAutoCheck,
+				hasAutoCheck ? getBool(params, "autoCheckUpdates") : true
 			);
+		case "updates.status":
+			return reg.updateStatus();
+		case "updates.check":
+			return reg.checkForUpdates();
+		case "updates.apply":
+			auto callerPid = cast(int) getLong(params, "callerPid");
+			auto callerExe = getStr(params, "callerExe");
+			return reg.applyUpdate(callerPid, callerExe, () {
+				if (onStop !is null)
+					onStop(false);
+			});
 		case "cards.destroy":
 			return reg.destroy(card, getBool(params, "confirm"));
 		case "sub.subscribe":

@@ -316,8 +316,11 @@ export const getState = (includeArchived = true) =>
     includeArchived ? "/v1/state?includeArchived=true" : "/v1/state",
   );
 export const getSettings = () => api<RetentionSettings>("GET", "/v1/settings");
-export const updateSettings = (patch: { retainStopped?: boolean; retainArchived?: boolean }) =>
-  api<RetentionSettings>("POST", "/v1/settings", patch);
+export const updateSettings = (patch: {
+  retainStopped?: boolean;
+  retainArchived?: boolean;
+  autoCheckUpdates?: boolean;
+}) => api<RetentionSettings>("POST", "/v1/settings", patch);
 export const getEngineInfo = () => api<EngineInfo>("GET", "/v1/engine");
 export const getDiscovery = () => api<DiscoveryState>("GET", "/v1/discovery");
 export const decideDiscovery = (id: string, action: "include" | "exclude" | "dismiss", pathPrefix = "") =>
@@ -390,18 +393,36 @@ export const quitApp = () => invoke<void>("quit_app");
 
 export interface UpdateStatus {
   policy: string;
+  updatePolicy?: string;
   installChannel: string;
   currentVersion: string;
   latestVersion?: string | null;
   notesUrl?: string | null;
+  releaseNotesUrl?: string | null;
   mandatory: boolean;
   updateAvailable: boolean;
   canApply: boolean;
+  updateStatus?: string;
   message: string;
+  statusMessage?: string;
   feedUrl: string;
+  lastCheckedAt?: string | null;
+  autoCheckEnabled?: boolean;
+  managedCommand?: string | null;
+  probeLogSummary?: string[];
 }
-export const checkForUpdate = () => invoke<UpdateStatus>("update_check");
-export const applyUpdate = () => invoke<void>("update_apply");
+export const clientIdentity = () => invoke<{ pid: number; exePath: string }>("client_identity");
+export const getUpdateStatus = () => api<UpdateStatus>("GET", "/v1/updates");
+export const checkForUpdate = () => api<UpdateStatus>("POST", "/v1/updates/check", {});
+export const applyUpdate = async (): Promise<UpdateStatus> => {
+  const id = await clientIdentity().catch(() => ({ pid: 0, exePath: "" }));
+  const res = await api<UpdateStatus>("POST", "/v1/updates/apply", {
+    callerPid: id.pid,
+    callerExe: id.exePath,
+  });
+  await quitApp();
+  return res;
+};
 export const mcpSetupInfo = () => invoke<McpSetupInfo>("mcp_setup_info");
 export const testMcpServer = () => invoke<McpTestResult>("test_mcp_server");
 export const openUrl = (url: string) => invoke<void>("open_url", { url });

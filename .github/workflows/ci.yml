@@ -28,6 +28,12 @@ jobs:
           repository: dlang-supplemental/shell-colorizer
           path: github.com/dlang-supplemental/shell-colorizer
 
+      - name: Checkout app-essentials
+        uses: actions/checkout@v7
+        with:
+          repository: dev-centr/app-essentials
+          path: github.com/dev-centr/app-essentials
+
       - uses: dlang-community/setup-dlang@v2
         with:
           compiler: ldc-latest

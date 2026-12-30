@@ -105,6 +105,8 @@ string[2] route(string method, string path)
 			return ["discovery.state", ""];
 		if (rest == ["settings"])
 			return ["settings.get", ""];
+		if (rest == ["updates"])
+			return ["updates.status", ""];
 		if (rest == ["events"])
 			return ["events.sse", ""];
 		if (rest == ["theme", "output.css"])
@@ -137,6 +139,10 @@ string[2] route(string method, string path)
 			return ["settings.update", ""];
 		if (rest == ["engine", "shutdown"] || rest == ["engine", "stop"])
 			return ["engine.stop", ""];
+		if (rest == ["updates", "check"])
+			return ["updates.check", ""];
+		if (rest == ["updates", "apply"])
+			return ["updates.apply", ""];
 		if (rest.length >= 3 && rest[0] == "cards")
 		{
 			auto action = rest[2 .. $].join("/");
@@ -454,4 +460,7 @@ unittest
 	assert(route("POST", "/v1/settings") == ["settings.update", ""]);
 	assert(route("POST", "/v1/engine/shutdown") == ["engine.stop", ""]);
 	assert(route("POST", "/v1/engine/stop") == ["engine.stop", ""]);
+	assert(route("GET", "/v1/updates") == ["updates.status", ""]);
+	assert(route("POST", "/v1/updates/check") == ["updates.check", ""]);
+	assert(route("POST", "/v1/updates/apply") == ["updates.apply", ""]);
 }

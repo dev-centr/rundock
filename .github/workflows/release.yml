@@ -32,6 +32,12 @@ jobs:
           repository: dlang-supplemental/shell-colorizer
           path: github.com/dlang-supplemental/shell-colorizer
 
+      - name: Checkout app-essentials
+        uses: actions/checkout@v7
+        with:
+          repository: dev-centr/app-essentials
+          path: github.com/dev-centr/app-essentials
+
       - name: Checkout pathman (for immutable osh-shim dispatcher)
         uses: actions/checkout@v7
         with:

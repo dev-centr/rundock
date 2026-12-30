@@ -19,6 +19,7 @@ $env:RUNDOCK_PIPE = if ($isWin) { "rundock-smoke-$id" } else { Join-Path $tmp 'r
 $env:RUNDOCK_HTTP_PORT = '17399'
 $env:RUNDOCK_OFFER_SEC = '4'
 $env:RUNDOCK_DISCOVERY = '0'
+$env:RUNDOCK_NO_UPDATE_CHECK = '1'
 $env:RUNDOCK_NO_GUI = '1'
 $env:RUNDOCK_AS = ''
 $api = "http://127.0.0.1:$($env:RUNDOCK_HTTP_PORT)"
@@ -153,6 +154,8 @@ try {
 	Check ($set0.retainStopped -eq $false -and $set0.retainArchived -eq $false -and $set0.mode -eq 'transient') "settings defaults to transient (retainStopped=$($set0.retainStopped), retainArchived=$($set0.retainArchived))"
 	$setHttp = (Invoke-WebRequest -Uri "$api/v1/settings" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
 	Check ($setHttp.mode -eq 'transient') "GET /v1/settings returns transient mode"
+	$updHttp = (Invoke-WebRequest -Uri "$api/v1/updates" -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+	Check ($updHttp.currentVersion -and $updHttp.updateStatus) "GET /v1/updates returns D-engine update status ($($updHttp.currentVersion), $($updHttp.updateStatus))"
 	$setOn = RdJson @('settings') @('--retain-stopped', 'true', '--retain-archived', 'true')
 	Check ($setOn.retainStopped -eq $true -and $setOn.retainArchived -eq $true -and $setOn.mode -eq 'full') "settings enables stopped and archived history for retention checks"
 

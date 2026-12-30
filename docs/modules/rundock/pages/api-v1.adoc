@@ -57,7 +57,10 @@ A card reference (`card`) is the card id (`server 1`, `server-1`, `app 2`, `run 
 | `engine.stop` `{stopCards?}` | `POST /v1/engine/shutdown` (`stop`) | stop the engine; detached live cards keep running and re-attach on restart unless `stopCards: true`
 | `state.get` `{refresh?, includeArchived?}` | `GET /v1/state[?refresh=true&includeArchived=true]` | cards plus `seq`, `archivedCount`, `pendingDiscoveryCount`, and `retention`; archived cards are omitted by default
 | `settings.get` | `GET /v1/settings` | persisted card retention settings (`retainStopped`, `retainArchived`, `mode`, `settingsPath`)
-| `settings.update` `{retainStopped?, retainArchived?}` | `POST /v1/settings` | persist retention settings to `<stateDir>/settings.sdl` and immediately prune cards for any disabled section (`prunedStopped`, `prunedArchived`)
+| `settings.update` `{retainStopped?, retainArchived?, autoCheckUpdates?}` | `POST /v1/settings` | persist retention and update settings to `<stateDir>/settings.sdl` and immediately prune cards for any disabled section (`prunedStopped`, `prunedArchived`)
+| `updates.status` | `GET /v1/updates` | current D-engine auto-update status snapshot (`updateAvailable`, `canApply`, `updateStatus`, `latestVersion`, `notesUrl`, `autoCheckEnabled`, `probeLogSummary`)
+| `updates.check` | `POST /v1/updates/check` | check the release feed via `app-essentials` `d-core`, broadcast `update.available` / `update.updated` over SSE, and return the status snapshot
+| `updates.apply` `{callerPid?, callerExe?}` | `POST /v1/updates/apply` | download and SHA-256-verify the installer, spawn the quit-first helper waiting for both caller and engine PIDs, and request graceful `engine.stop` (`stopCards: false`)
 | `indicators.get` | `GET /v1/indicators` | per-group counts: running, frozen, stopped, unused, failing, stale, pushWaiting (excludes archived)
 | `discovery.state` | `GET /v1/discovery` | declarative profile settings (including `listenServers`, `listenBinaries`), active `rules`, `userRules`, `userRulesPath`, and `pending` unknown listening services awaiting folder-prefix disambiguation
 | `discovery.settings` `{listenServers?, listenBinaries?}` | `POST /v1/discovery/settings` | persist which external runs Rundock listens for (`listenServers` and/or `listenBinaries`) to `<stateDir>/discovery-rules.sdl` and trigger an immediate discovery refresh
@@ -139,7 +142,7 @@ The result is `{action, card}` where `action` is `spawned`, `reused`, `restarted
 {"v": 1, "seq": 41, "ts": "2026-11-29T21:40:12Z", "type": "push.offered", "card": "FTN/solid/main/web", "cardId": "server 1", "data": {"to": "harness:chat-42", "expiresAt": "..."}}
 ----
 
-Types: `engine.started`, `card.added`, `card.discovered`, `card.state`, `card.stale`, `card.archived`, `card.unarchived`, `card.destroyed`, `settings.updated`, `discovery.pending`, `discovery.updated`, `instance.started`, `instance.exited`, `run.started`, `run.finished`, `subscriber.added`, `subscriber.status`, `section.changed`, `push.waiting`, `push.offered`, `push.claimed`, `push.declined`, `push.timeout`, `push.succeeded`, `push.failed`.
+Types: `engine.started`, `card.added`, `card.discovered`, `card.state`, `card.stale`, `card.archived`, `card.unarchived`, `card.destroyed`, `settings.updated`, `update.available`, `update.updated`, `discovery.pending`, `discovery.updated`, `instance.started`, `instance.exited`, `run.started`, `run.finished`, `subscriber.added`, `subscriber.status`, `section.changed`, `push.waiting`, `push.offered`, `push.claimed`, `push.declined`, `push.timeout`, `push.succeeded`, `push.failed`.
 
 == Timing
 

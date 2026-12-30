@@ -9,10 +9,13 @@ import {
   EngineStatus,
   PendingDiscovery,
   ToastPayload,
+  UpdateStatus,
+  checkForUpdate,
   ensureEngine,
   getDiscovery,
   getSettings,
   getState,
+  getUpdateStatus,
   isFullscreenActive,
   isLive,
   setWidgetPresence,
@@ -24,6 +27,12 @@ import {
   updateSettings,
 } from "./api";
 import { DEFAULT_RETENTION, type RetentionSettings, retentionModeOf } from "./lib/retention";
+import {
+  UPDATE_REVEAL_COOLDOWN_MS,
+  buildUpdateToastPayload,
+  shouldNotifyUpdateToast,
+  shouldRunUpdateCheck,
+} from "./lib/update-check";
 
 export type Conn = "connecting" | "connected" | "reconnecting" | "offline";
 export type GlassStyle = "glass" | "frost" | "dark";
@@ -112,6 +121,53 @@ if (typeof window !== "undefined") {
 const [windowVisible, setWindowVisible] = createSignal<boolean>(true);
 const [noticeGlow, setNoticeGlow] = createSignal(false);
 const [glowingCards, setGlowingCards] = createSignal<Record<string, "active" | "fading">>({});
+const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
+
+let lastUpdateCheckAt = 0;
+let updateCheckInFlight = false;
+let lastNotifiedUpdateVersion: string | null = null;
+
+function applyUpdateNotice(status: UpdateStatus | null) {
+  if (!status) return;
+  setUpdateNotice(status);
+  if (shouldNotifyUpdateToast(status, lastNotifiedUpdateVersion)) {
+    lastNotifiedUpdateVersion = status.latestVersion ?? null;
+    if (notifyToast()) {
+      void showToastNotice(buildUpdateToastPayload(status)).catch(() => {});
+    }
+  }
+}
+
+export async function refreshUpdateStatus(): Promise<UpdateStatus | null> {
+  try {
+    const status = await getUpdateStatus();
+    applyUpdateNotice(status);
+    return status;
+  } catch {
+    return null;
+  }
+}
+
+export async function triggerUpdateCheck(force: boolean): Promise<UpdateStatus | null> {
+  if (updateCheckInFlight) return updateNotice();
+  if (!force && !shouldRunUpdateCheck(lastUpdateCheckAt, Date.now(), UPDATE_REVEAL_COOLDOWN_MS)) {
+    return updateNotice();
+  }
+  if (!force && retention().autoCheckUpdates === false) {
+    return updateNotice();
+  }
+  updateCheckInFlight = true;
+  try {
+    lastUpdateCheckAt = Date.now();
+    const status = await checkForUpdate();
+    applyUpdateNotice(status);
+    return status;
+  } catch {
+    return null;
+  } finally {
+    updateCheckInFlight = false;
+  }
+}
 
 export {
   cards,
@@ -137,6 +193,7 @@ export {
   retainStopped,
   retainArchived,
   initialLoaded,
+  updateNotice,
 };
 
 export async function updateRetentionSettings(patch: {
@@ -445,16 +502,18 @@ export async function refresh(): Promise<void> {
   }
   inflight = true;
   try {
-    const [s, d, cfg] = await Promise.all([
+    const [s, d, cfg, upd] = await Promise.all([
       getState(),
       getDiscovery().catch(() => null),
       getSettings().catch(() => null),
+      getUpdateStatus().catch(() => null),
     ]);
     setCards(s.cards ?? []);
     if (d) setDiscovery(d);
     if (cfg) applyRetention(cfg);
     else if (s.retention) applyRetention(s.retention);
     else applyRetention({ retainStopped: true, retainArchived: true, mode: "full" });
+    if (upd) applyUpdateNotice(upd);
     setInitialLoaded(true);
     setFetchedAt(Date.now());
     setConn("connected");
@@ -555,6 +614,14 @@ export async function startLive(): Promise<void> {
     const p = ev.payload;
     if (!p || typeof p !== "object") return;
     const cardKey = String(p.card || p.data?.key || "");
+    if (p.type === "update.available" || p.type === "update.updated") {
+      if (p.data && typeof p.data === "object" && "currentVersion" in p.data) {
+        applyUpdateNotice(p.data as UpdateStatus);
+      } else {
+        void refreshUpdateStatus();
+      }
+      return;
+    }
     if (p.type === "discovery.pending") {
       const exe = String(p.data?.exeName || "Local service");
       const port = p.data?.port ? Number(p.data.port) : 0;

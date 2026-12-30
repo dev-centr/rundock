@@ -68,7 +68,7 @@ struct Args
 private immutable string[] boolFlags = [
 	"json", "listen", "live-reload", "yes", "ok", "wait", "create-branch", "refresh",
 	"help", "raw", "no-color", "transient", "archive-on-exit", "continue-on-error",
-	"archived", "all", "stop-cards"
+	"archived", "all", "stop-cards", "check", "apply"
 ];
 
 /// Split `args` (after the subcommand) into options, flags, positionals, and the trailing command.
@@ -548,6 +548,8 @@ int run(string[] argv)
 		return 0;
 	case "settings":
 		return cmdSettings(parseArgs(rest));
+	case "update":
+		return cmdUpdate(parseArgs(rest));
 	default:
 		throw new UsageException("unknown command '" ~ cmd ~ "'. Run `rundock help` for usage.");
 	}
@@ -1149,14 +1151,17 @@ private int cmdSettings(Args a)
 	auto rd = connect();
 	bool hasStopped = ("retain-stopped" in a.opts) !is null;
 	bool hasArchived = ("retain-archived" in a.opts) !is null;
+	bool hasAutoCheck = ("auto-check-updates" in a.opts) !is null;
 	JSONValue r;
-	if (hasStopped || hasArchived)
+	if (hasStopped || hasArchived || hasAutoCheck)
 	{
 		JSONValue p = JSONValue.emptyObject;
 		if (hasStopped)
 			p["retainStopped"] = parseStrictBool("retain-stopped", a.opt("retain-stopped"));
 		if (hasArchived)
 			p["retainArchived"] = parseStrictBool("retain-archived", a.opt("retain-archived"));
+		if (hasAutoCheck)
+			p["autoCheckUpdates"] = parseStrictBool("auto-check-updates", a.opt("auto-check-updates"));
 		r = rd.call("settings.update", p);
 	}
 	else
@@ -1170,7 +1175,8 @@ private int cmdSettings(Args a)
 	}
 	writeln("retention: ", getStr(r, "mode"),
 		" (retainStopped=", getBool(r, "retainStopped"),
-		", retainArchived=", getBool(r, "retainArchived"), ")");
+		", retainArchived=", getBool(r, "retainArchived"),
+		", autoCheckUpdates=", getBool(r, "autoCheckUpdates"), ")");
 	auto ps = getLong(r, "prunedStopped");
 	auto pa = getLong(r, "prunedArchived");
 	if (ps > 0 || pa > 0)
@@ -1178,6 +1184,31 @@ private int cmdSettings(Args a)
 	auto path = getStr(r, "settingsPath");
 	if (path.length)
 		writeln("settings: ", path);
+	return 0;
+}
+
+private int cmdUpdate(Args a)
+{
+	auto rd = connect();
+	JSONValue r;
+	if (a.flag("apply"))
+	{
+		r = rd.call("updates.apply", JSONValue.emptyObject);
+	}
+	else
+	{
+		r = rd.call("updates.check", JSONValue.emptyObject);
+	}
+	if (a.flag("json"))
+	{
+		printJson(r);
+		return 0;
+	}
+	writeln(getStr(r, "message"));
+	if (getBool(r, "updateAvailable") && getStr(r, "notesUrl").length)
+		writeln("notes: ", getStr(r, "notesUrl"));
+	if (getBool(r, "applying"))
+		writeln("installer: ", getStr(r, "installer"));
 	return 0;
 }
 

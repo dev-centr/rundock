@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.34 (2026-12-30)
+
+=== Engine-owned D auto-updater
+
+* Moved update checking, SHA-256 download/verification, staging, and quit-first installer launching into the headless D engine (`source/rundock/engine/updater.d`) backed by `dev-centr/app-essentials` (`d-core`).
+* Added off-thread startup and 30-minute background update checks in `daemon.d` emitting `update.available` / `update.updated` SSE events, persisted `autoCheckUpdates` (default `true`) in `settings.sdl`, exposed `GET /v1/updates`, `POST /v1/updates/check`, and `POST /v1/updates/apply`, and added `rundock update [--check | --apply]`.
+* Removed the duplicate Rust updater (`desktop/src-tauri/src/update.rs` and `sha2` dependency), replaced it with a read-only `client_identity` command, and rewired the desktop banner, toast notifications, and **Settings -> Updates & Diagnostics** panel to the single D-engine updater.
+
 == 0.1.33 (2026-12-30)
 
 === Desktop-composited glass toast notifications

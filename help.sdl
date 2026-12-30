@@ -70,11 +70,18 @@ command "rundock" {
         }
 
         section "settings" {
-            summary "View or change card retention settings"
-            content "rundock settings [-json]\nrundock settings [--retain-stopped true|false] [--retain-archived true|false] [-json]\n\nControls whether Rundock keeps stopped/finished runs and archived runs in `<stateDir>/settings.sdl`. Both default to `false` (transient mode) so closed servers and one-off runs do not accumulate across worktrees. Turning a setting off immediately prunes existing cards in that section while leaving log files on disk."
-            example "Show current retention settings" "rundock settings"
+            summary "View or change engine retention and update settings"
+            content "rundock settings [-json]\nrundock settings [--retain-stopped true|false] [--retain-archived true|false] [--auto-check-updates true|false] [-json]\n\nControls whether Rundock keeps stopped/finished runs, archived runs, and periodic background update checks in `<stateDir>/settings.sdl`. Retention flags default to `false` (transient mode); `autoCheckUpdates` defaults to `true`. Turning a retention flag off immediately prunes existing cards in that section while leaving log files on disk."
+            example "Show current settings" "rundock settings"
             example "Keep stopped runs only" "rundock settings --retain-stopped true --retain-archived false"
-            example "Return to transient mode" "rundock settings --retain-stopped false --retain-archived false"
+            example "Disable automatic update checks" "rundock settings --auto-check-updates false"
+        }
+
+        section "update" {
+            summary "Check for or apply a Rundock update via the D engine"
+            content "rundock update [--check] [-json]\nrundock update --apply [-json]\n\nQueries the canonical `latest.json` release feed through the Rundock engine (`app-essentials` `d-core`), verifies SHA-256 checksums, stages the quit-first installer, and stops the engine cleanly so detached servers stay alive during upgrade."
+            example "Check for updates" "rundock update --check"
+            example "Download, verify, and apply an update" "rundock update --apply"
         }
 
         section "engine" {

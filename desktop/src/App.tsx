@@ -5,7 +5,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { cn } from "~/lib/utils";
-import { Card, UpdateStatus, applyUpdate, cardSubtitle, checkForUpdate, destroyCard, isDockLive, openUrl, showToastNotice } from "./api";
+import { Card, applyUpdate, cardSubtitle, destroyCard, isDockLive, openUrl } from "./api";
 import {
   acknowledgeCardGlow,
   bootScanning,
@@ -18,12 +18,13 @@ import {
   lastError,
   markCardGlow,
   noticeGlow,
-  notifyToast,
   queueRefresh,
   refresh,
   retainArchived,
   retainStopped,
   startLive,
+  triggerUpdateCheck,
+  updateNotice,
   updateRetentionSettings,
 } from "./store";
 import CardTile from "./components/CardTile";
@@ -42,14 +43,7 @@ import KeyComboView from "./components/KeyCombo";
 import { ariaKeyshortcuts, captureShortcutEvent, eventMatches, keycapRowWidth, shortcuts } from "./lib/shortcuts";
 import { allKeysSelected, pruneSelected, selectAllKeys, selectedLiveCount, toggleKey } from "./lib/archive-selection";
 import { showArchivedSection, showStoppedSection } from "./lib/retention";
-import {
-  UPDATE_POLL_INTERVAL_MS,
-  UPDATE_REVEAL_COOLDOWN_MS,
-  UPDATE_TOAST_TARGET,
-  buildUpdateToastPayload,
-  shouldNotifyUpdateToast,
-  shouldRunUpdateCheck,
-} from "./lib/update-check";
+import { UPDATE_TOAST_TARGET } from "./lib/update-check";
 import { initZoom, resetZoom, zoomIn, zoomOut } from "./lib/zoom";
 import FrameGlassBar from "./components/FrameGlassBar";
 import WindowControls from "./components/WindowControls";
@@ -154,7 +148,6 @@ export default function App() {
   const [deleteTarget, setDeleteTarget] = createSignal<Card | null>(null);
   const [deleting, setDeleting] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
-  const [updateNotice, setUpdateNotice] = createSignal<UpdateStatus | null>(null);
   const [updating, setUpdating] = createSignal(false);
   const [mainWidth, setMainWidth] = createSignal(1200);
   const [homeScrolled, setHomeScrolled] = createSignal(false);
@@ -167,41 +160,10 @@ export default function App() {
     toastTimer = window.setTimeout(() => setToast(null), 7000);
   };
 
-  let lastUpdateCheckAt = 0;
-  let updateCheckInFlight = false;
-  let lastNotifiedUpdateVersion: string | null = null;
-
-  const runUpdateCheck = async (force: boolean) => {
-    if (updateCheckInFlight) return;
-    if (!force && !shouldRunUpdateCheck(lastUpdateCheckAt, Date.now(), UPDATE_REVEAL_COOLDOWN_MS)) return;
-    updateCheckInFlight = true;
-    try {
-      const snap = await invoke<{ autoCheckEnabled?: boolean }>("app_essentials_get_snapshot").catch(() => null);
-      if (snap && snap.autoCheckEnabled === false) return;
-      lastUpdateCheckAt = Date.now();
-      const status = await checkForUpdate();
-      setUpdateNotice(status);
-      void invoke("app_essentials_check_for_updates").catch(() => {});
-      if (shouldNotifyUpdateToast(status, lastNotifiedUpdateVersion)) {
-        lastNotifiedUpdateVersion = status.latestVersion ?? null;
-        if (notifyToast()) {
-          void showToastNotice(buildUpdateToastPayload(status)).catch(() => {});
-        }
-      }
-    } catch {
-      // Keep quiet on transient network failures during background checks.
-    } finally {
-      updateCheckInFlight = false;
-    }
-  };
-
   onMount(() => {
     initZoom();
     void startLive();
-    void runUpdateCheck(true);
-    const updatePollTimer = window.setInterval(() => {
-      void runUpdateCheck(false);
-    }, UPDATE_POLL_INTERVAL_MS);
+    void triggerUpdateCheck(false);
     // Reveal the native window only after the first themed frame has painted.
     const revealRaf1 = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -278,7 +240,7 @@ export default function App() {
       if (key && glowingCards()[key] === "active") {
         acknowledgeCardGlow(key);
       }
-      void runUpdateCheck(false);
+      void triggerUpdateCheck(false);
     };
     window.addEventListener("focus", onWinFocus);
     let mainRo: ResizeObserver | undefined;
@@ -306,7 +268,7 @@ export default function App() {
       .catch(() => {});
     let unlistenRevealed: (() => void) | undefined;
     void listen("rundock://revealed", () => {
-      void runUpdateCheck(false);
+      void triggerUpdateCheck(false);
     })
       .then((fn) => {
         unlistenRevealed = fn;
@@ -314,7 +276,6 @@ export default function App() {
       .catch(() => {});
     onCleanup(() => {
       window.cancelAnimationFrame(revealRaf1);
-      window.clearInterval(updatePollTimer);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("focus", onWinFocus);
       mainRo?.disconnect();

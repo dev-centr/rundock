@@ -24,6 +24,7 @@ import rundock.engine.singleton : acquireEngineSingleton;
 
 private shared bool stopRequested;
 private shared bool stopCardsRequested;
+private shared bool updateCheckInFlight;
 
 private void log(string dir, string msg)
 {
@@ -139,6 +140,10 @@ int runEngine()
 	auto discoveryEnabled = environment.get("RUNDOCK_DISCOVERY", "1") != "0";
 	if (!discoveryEnabled)
 		reg.markDiscoveryDisabled();
+	import std.string : toLower;
+
+	auto autoUpdateAllowed = environment.get("RUNDOCK_NO_UPDATE_CHECK", "") != "1"
+		&& environment.get("RUNDOCK_UPDATE_POLICY", "").toLower != "disabled";
 	auto guiLauncher = GuiAutoLauncher(info.exePath, dir);
 	auto idleSince = MonoTime.currTime;
 	long ticks;
@@ -151,6 +156,24 @@ int runEngine()
 			++ticks;
 			if (ticks % 60 == 0)
 				reg.refreshStale();
+			// Background update checks run off-thread on startup (~5s) and every 30 min.
+			if (autoUpdateAllowed && (ticks == 10 || ticks % 3600 == 0) && reg.autoCheckUpdatesEnabled())
+			{
+				if (!atomicLoad(updateCheckInFlight))
+				{
+					atomicStore(updateCheckInFlight, true);
+					auto bg = new Thread(() {
+						scope (exit)
+							atomicStore(updateCheckInFlight, false);
+						try
+							reg.checkForUpdates();
+						catch (Exception e)
+							log(dir, "update check: " ~ e.msg);
+					});
+					bg.isDaemon = true;
+					bg.start();
+				}
+			}
 			// Idle scans are every 3 s. While a detection dialog is open, scan every 1 s
 			// so the prompt closes soon after that process stops listening.
 			auto discoveryEvery = reg.pendingDiscoveryCount() > 0 ? 2 : 6;
