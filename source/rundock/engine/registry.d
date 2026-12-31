@@ -3198,12 +3198,39 @@ final class Registry
 					continue;
 				if (c.pid > 0)
 					activePids[c.pid] = true;
-				if (auto h = c.key in procs)
-					foreach (tp; h.treePids())
-						if (tp > 0)
-							activePids[tp] = true;
 				if (c.port > 0)
 					activePorts[c.port] = true;
+			}
+			// Only expand full process trees (which may invoke CreateToolhelp32Snapshot
+			// on observed cards without a Job Object) when an unmatched non-excluded
+			// candidate or open pending prompt actually needs descendant matching.
+			bool needTreeExpansion = pendingDiscoveries.length > 0;
+			if (!needTreeExpansion)
+			{
+				foreach (op; combined)
+				{
+					bool unmatched = (op.pid > 0 && op.pid !in activePids)
+						&& (op.port == 0 || op.port !in activePorts);
+					if (!unmatched)
+						continue;
+					if (op.isBinary || (op.cwd.length && evaluateDiscoveryPath(cfg, op.exePath, op.cwd, op.port) != PathVerdict.excluded))
+					{
+						needTreeExpansion = true;
+						break;
+					}
+				}
+			}
+			if (needTreeExpansion)
+			{
+				foreach (c; cards)
+				{
+					if (!c.live)
+						continue;
+					if (auto h = c.key in procs)
+						foreach (tp; h.treePids())
+							if (tp > 0)
+								activePids[tp] = true;
+				}
 			}
 
 			bool pendingChanged;

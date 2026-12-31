@@ -1428,6 +1428,13 @@ version (Windows)
 		return false;
 	}
 
+	private size_t winProcCacheLength()
+	{
+		auto m = getWinProcCacheMtx();
+		synchronized (m)
+			return winProcCache.length;
+	}
+
 	private void storeCachedWinProc(DWORD pid, CachedWinProc cp)
 	{
 		auto m = getWinProcCacheMtx();
@@ -1501,7 +1508,17 @@ version (Windows)
 			scanFamily(AF_INET6_, MIB_TCP6ROW_OWNER_PID.sizeof);
 		}
 
-		auto procMap = snapshotProcessMap();
+		bool procMapLoaded;
+		ProcEntry[DWORD] procMap;
+		ref ProcEntry[DWORD] getProcMap()
+		{
+			if (!procMapLoaded)
+			{
+				procMap = snapshotProcessMap();
+				procMapLoaded = true;
+			}
+			return procMap;
+		}
 		bool winTitlesLoaded;
 		string[DWORD] winTitles;
 		const(string[DWORD]) getWinTitles()
@@ -1521,13 +1538,6 @@ version (Windows)
 			{
 				if (port < cfg.minPort || port > cfg.maxPort || cfg.excludePorts.canFind(port))
 					continue;
-				int fallbackPpid;
-				if (auto pe = pid in procMap)
-				{
-					fallbackPpid = cast(int) pe.ppid;
-					if (isExcludedServerExeName(cfg, pe.exeName))
-						continue;
-				}
 
 				auto hLim = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION_, FALSE, pid);
 				if (hLim is null)
@@ -1536,24 +1546,45 @@ version (Windows)
 				long startEpochMs;
 				bool haveTime = queryProcessCreateTime(hLim, rawCreate, startEpochMs);
 				CachedWinProc cp;
-				bool hit = haveTime && lookupCachedWinProc(pid, rawCreate, cp) && cp.pebProbed;
-				if (!hit)
+				bool cacheHit = haveTime && lookupCachedWinProc(pid, rawCreate, cp);
+				if (cacheHit)
+				{
+					CloseHandle(hLim);
+					if (cp.exePath.length && isExcludedServerExeName(cfg, cp.exePath))
+						continue;
+					if (cp.pebProbed)
+					{
+						if (cp.pebDenied || !cp.exePath.length)
+							continue;
+						rawServers ~= cachedToObserved(pid, cp, port, false, false);
+						continue;
+					}
+				}
+				else
 				{
 					cp.createTime = rawCreate;
 					cp.startEpochMs = startEpochMs;
-					cp.parentPid = fallbackPpid;
 					cp.exePath = queryExePathFromHandle(hLim);
+					CloseHandle(hLim);
+					if (!cp.exePath.length)
+						continue;
+					if (isExcludedServerExeName(cfg, cp.exePath))
+					{
+						if (cp.createTime != 0)
+							storeCachedWinProc(pid, cp);
+						continue;
+					}
 				}
-				CloseHandle(hLim);
 
 				if (!cp.exePath.length || isExcludedServerExeName(cfg, cp.exePath))
 					continue;
-				if (!hit)
-				{
-					populatePebFields(pid, cp, fallbackPpid, procMap, &getWinTitles);
-					if (cp.createTime != 0)
-						storeCachedWinProc(pid, cp);
-				}
+
+				int fallbackPpid = cp.parentPid;
+				if (auto pe = pid in getProcMap())
+					fallbackPpid = cast(int) pe.ppid;
+				populatePebFields(pid, cp, fallbackPpid, getProcMap(), &getWinTitles);
+				if (cp.createTime != 0)
+					storeCachedWinProc(pid, cp);
 				if (cp.pebDenied || !cp.exePath.length)
 					continue;
 				rawServers ~= cachedToObserved(pid, cp, port, false, false);
@@ -1566,7 +1597,7 @@ version (Windows)
 			const rulesFp = binaryRulesFingerprint(cfg);
 			auto selfPid = cast(int) thisProcessID;
 			ObservedProcess[] rawBinaries;
-			foreach (pid, entry; procMap)
+			foreach (pid, entry; getProcMap())
 			{
 				if (pid <= 4 || cast(int) pid == selfPid)
 					continue;
@@ -1620,7 +1651,7 @@ version (Windows)
 				}
 
 				if (!cp.pebProbed)
-					populatePebFields(pid, cp, cast(int) entry.ppid, procMap, &getWinTitles);
+					populatePebFields(pid, cp, cast(int) entry.ppid, getProcMap(), &getWinTitles);
 
 				const included = !cp.pebDenied && evaluateBinaryDiscoveryPath(cfg, cp.exePath, cp.cwd) == PathVerdict.included;
 				cp.binaryPathChecked = true;
@@ -1637,7 +1668,8 @@ version (Windows)
 			binaries = collapseChildBinaries(rawBinaries);
 		}
 
-		pruneWinProcCache(procMap);
+		if (procMapLoaded || winProcCacheLength() > 256)
+			pruneWinProcCache(getProcMap());
 	}
 
 	/// Probe both listening TCP servers and (when enabled) included-path binaries

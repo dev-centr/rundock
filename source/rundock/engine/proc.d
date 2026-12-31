@@ -486,10 +486,16 @@ version (Windows)
 				out_ ~= cast(int) id;
 			}
 			add(pid_);
-			foreach (id; jobPids())
-				add(id);
-			foreach (id; collectProcessTreePids(pid_))
-				add(id);
+			if (hJob !is null)
+			{
+				foreach (id; jobPids())
+					add(id);
+			}
+			else
+			{
+				foreach (id; collectProcessTreePids(pid_))
+					add(id);
+			}
 			return out_;
 		}
 
