@@ -4,6 +4,7 @@ import { Button } from "~/components/ui/button";
 import { Card as Panel, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Separator } from "~/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import {
   autostartStatus,
   openPath,
@@ -178,14 +179,17 @@ export default function SettingsPage(props: {
               >
                 Hide to background
               </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                title="Exit the persistent desktop app; detached services keep running in the engine"
-                onClick={() => void quitApp().catch((e) => props.onError(String(e)))}
-              >
-                Quit Rundock
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  as={Button}
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => void quitApp().catch((e) => props.onError(String(e)))}
+                >
+                  Quit Rundock
+                </TooltipTrigger>
+                <TooltipContent>Exit the persistent desktop app; detached services keep running in the engine</TooltipContent>
+              </Tooltip>
             </div>
           </CardContent>
         </Panel>
@@ -261,9 +265,12 @@ export default function SettingsPage(props: {
                         >
                           {r.action}
                         </Badge>
-                        <span class="truncate font-mono" title={r.expandedPath || r.path}>
-                          {r.path}
-                        </span>
+                        <Tooltip>
+                          <TooltipTrigger as="span" class="truncate font-mono">
+                            {r.path}
+                          </TooltipTrigger>
+                          <TooltipContent class="max-w-md break-all font-mono">{r.expandedPath || r.path}</TooltipContent>
+                        </Tooltip>
                       </div>
                       <Button
                         size="xs"

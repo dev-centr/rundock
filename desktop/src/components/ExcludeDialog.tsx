@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { Card, decideDiscovery } from "../api";
 import { verdictForPrefix, type PrefixVerdict } from "~/lib/discovery-prefix";
 import { discovery, refresh } from "../store";
@@ -153,26 +154,29 @@ export default function ExcludeDialog(props: {
                     return "border-border-strong text-foreground";
                   };
                   return (
-                    <button
-                      type="button"
-                      aria-pressed={inSelection()}
-                      title={
-                        verdict().action === "exclude"
+                    <Tooltip>
+                      <TooltipTrigger
+                        as="button"
+                        type="button"
+                        aria-pressed={inSelection()}
+                        class={cn(
+                          "m-0 rounded-none border px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          i() > 0 && "-ml-px",
+                          inSelection() ? "z-10 bg-surface-2 font-bold" : "bg-surface-0 font-normal",
+                          tone(),
+                        )}
+                        onClick={() => setSelectedIdx(i())}
+                      >
+                        {seg}
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {verdict().action === "exclude"
                           ? `Already excluded by ${verdict().rulePath}`
                           : verdict().action === "include"
                             ? `Included by ${verdict().rulePath}`
-                            : "No rule"
-                      }
-                      class={cn(
-                        "m-0 rounded-none border px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        i() > 0 && "-ml-px",
-                        inSelection() ? "z-10 bg-surface-2 font-bold" : "bg-surface-0 font-normal",
-                        tone(),
-                      )}
-                      onClick={() => setSelectedIdx(i())}
-                    >
-                      {seg}
-                    </button>
+                            : "No rule"}
+                      </TooltipContent>
+                    </Tooltip>
                   );
                 }}
               </For>

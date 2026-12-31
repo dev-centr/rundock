@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { PendingDiscovery, decideDiscovery } from "../api";
 import { verdictForPrefix, type PrefixVerdict } from "~/lib/discovery-prefix";
 import { discovery, pendingDiscoveries, refresh, refreshDiscovery } from "../store";
@@ -284,20 +285,23 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                               ? `Included by ${verdict().rulePath}`
                               : "Unaccounted";
                         return (
-                          <button
-                            type="button"
-                            aria-pressed={inSelection()}
-                            title={status()}
-                            class={cn(
-                              "m-0 rounded-none border px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                              i() > 0 && "-ml-px",
-                              inSelection() ? "z-10 bg-surface-2 font-bold" : "bg-surface-0 font-normal",
-                              tone(),
-                            )}
-                            onClick={() => setSelectedIdx(i())}
-                          >
-                            {seg}
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              as="button"
+                              type="button"
+                              aria-pressed={inSelection()}
+                              class={cn(
+                                "m-0 rounded-none border px-3 py-2 font-mono text-xs leading-none transition-colors hover:bg-surface-2 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                i() > 0 && "-ml-px",
+                                inSelection() ? "z-10 bg-surface-2 font-bold" : "bg-surface-0 font-normal",
+                                tone(),
+                              )}
+                              onClick={() => setSelectedIdx(i())}
+                            >
+                              {seg}
+                            </TooltipTrigger>
+                            <TooltipContent>{status()}</TooltipContent>
+                          </Tooltip>
                         );
                       }}
                     </For>
@@ -324,46 +328,54 @@ export default function DiscoveryDialog(props: { onError: (m: string) => void })
                   Ignore once
                 </Button>
                 <div class="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!canDecide()}
-                    title={
+                  <Tip
+                    text={
                       selectedIdx() === null
                         ? "Select a folder segment above first"
                         : selectedVerdict()?.action
                           ? `Already ${selectedVerdict()!.action}d by ${selectedVerdict()!.rulePath}`
                           : `Auto-detect services under ${selectedPath()}`
                     }
-                    class={cn(
-                      "inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                      canDecide()
-                        ? "border-emerald-700/40 bg-emerald-600 text-white hover:bg-emerald-700"
-                        : "cursor-not-allowed border-emerald-600/25 bg-emerald-600/15 text-emerald-700/60 dark:text-emerald-300/50",
-                    )}
-                    onClick={() => void decide("include")}
+                    class={cn("inline-flex", !canDecide() && "cursor-not-allowed")}
                   >
-                    Include
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canDecide()}
-                    title={
+                    <button
+                      type="button"
+                      disabled={!canDecide()}
+                      class={cn(
+                        "inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                        canDecide()
+                          ? "border-emerald-700/40 bg-emerald-600 text-white hover:bg-emerald-700"
+                          : "pointer-events-none border-emerald-600/25 bg-emerald-600/15 text-emerald-700/60 dark:text-emerald-300/50",
+                      )}
+                      onClick={() => void decide("include")}
+                    >
+                      Include
+                    </button>
+                  </Tip>
+                  <Tip
+                    text={
                       selectedIdx() === null
                         ? "Select a folder segment above first"
                         : selectedVerdict()?.action
                           ? `Already ${selectedVerdict()!.action}d by ${selectedVerdict()!.rulePath}`
                           : `Never auto-detect services under ${selectedPath()}`
                     }
-                    class={cn(
-                      "inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                      canDecide()
-                        ? "border-red-700/40 bg-red-600 text-white hover:bg-red-700"
-                        : "cursor-not-allowed border-red-600/25 bg-red-600/15 text-red-700/60 dark:text-red-300/50",
-                    )}
-                    onClick={() => void decide("exclude")}
+                    class={cn("inline-flex", !canDecide() && "cursor-not-allowed")}
                   >
-                    Exclude
-                  </button>
+                    <button
+                      type="button"
+                      disabled={!canDecide()}
+                      class={cn(
+                        "inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                        canDecide()
+                          ? "border-red-700/40 bg-red-600 text-white hover:bg-red-700"
+                          : "pointer-events-none border-red-600/25 bg-red-600/15 text-red-700/60 dark:text-red-300/50",
+                      )}
+                      onClick={() => void decide("exclude")}
+                    >
+                      Exclude
+                    </button>
+                  </Tip>
                 </div>
               </DialogFooter>
             </>

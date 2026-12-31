@@ -1,4 +1,4 @@
-import { JSX, Show, createSignal, createUniqueId, onCleanup, splitProps } from "solid-js";
+import { ComponentProps, JSX, Show, createSignal, createUniqueId, onCleanup, splitProps } from "solid-js";
 import { Button, type ButtonProps } from "~/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -8,6 +8,7 @@ type Props = Omit<ButtonProps, "onClick"> & {
   reason?: string | null | false;
   /** Tooltip for an available action. */
   tip?: string;
+  placement?: ComponentProps<typeof Tooltip>["placement"];
   onClick?: (e: MouseEvent) => void;
   children?: JSX.Element;
   "aria-label"?: string;
@@ -15,7 +16,7 @@ type Props = Omit<ButtonProps, "onClick"> & {
 
 /** A solid-ui Button that explains itself when it can't act (view-conformance: muted controls). */
 export default function ActionButton(props: Props) {
-  const [local, rest] = splitProps(props, ["reason", "tip", "onClick", "children", "class"]);
+  const [local, rest] = splitProps(props, ["reason", "tip", "placement", "onClick", "children", "class"]);
   const [flash, setFlash] = createSignal<string | null>(null);
   const reasonId = createUniqueId();
   let timer: number | undefined;
@@ -36,7 +37,7 @@ export default function ActionButton(props: Props) {
 
   return (
     <span class="relative inline-flex">
-      <Tooltip>
+      <Tooltip disabled={!tipText()} placement={local.placement}>
         <TooltipTrigger
           as={Button}
           {...(rest as any)}

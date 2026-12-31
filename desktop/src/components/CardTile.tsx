@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Card as CardBox } from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { Card, cardAction, fmtDuration, isBattery, isLive, isRun, openPath, openUrl } from "../api";
 import { acknowledgeCardGlow, cardGlowState, liveElapsed, queueRefresh, retainArchived } from "../store";
 import { cn } from "~/lib/utils";
@@ -205,15 +206,21 @@ export default function CardTile(props: {
           </div>
 
           {/* Project name */}
-          <div class="w-full truncate font-display text-base font-semibold leading-tight text-foreground" title={c().key}>
-            {c().project}
-          </div>
+          <Tooltip>
+            <TooltipTrigger as="div" class="w-full truncate font-display text-base font-semibold leading-tight text-foreground">
+              {c().project}
+            </TooltipTrigger>
+            <TooltipContent>{c().key}</TooltipContent>
+          </Tooltip>
 
           {/* Worktree / instance label */}
           <Show when={worktreeLine()}>
-            <div class="w-full truncate text-xs text-muted-foreground" title={worktreeLine()}>
-              {worktreeLine()}
-            </div>
+            <Tooltip>
+              <TooltipTrigger as="div" class="w-full truncate text-xs text-muted-foreground">
+                {worktreeLine()}
+              </TooltipTrigger>
+              <TooltipContent>{worktreeLine()}</TooltipContent>
+            </Tooltip>
           </Show>
 
           {/* Status badges + elapsed */}
@@ -232,12 +239,12 @@ export default function CardTile(props: {
                 Archived
               </Badge>
             </Show>
-            <span
-              class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground"
-              title="How long it has been running, or how long the last run lasted"
-            >
-              {elapsedLabel()}
-            </span>
+            <Tooltip>
+              <TooltipTrigger as="span" class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
+                {elapsedLabel()}
+              </TooltipTrigger>
+              <TooltipContent>How long it has been running, or how long the last run lasted</TooltipContent>
+            </Tooltip>
           </div>
 
           {/* Optional battery step progress bar */}
@@ -245,10 +252,10 @@ export default function CardTile(props: {
             <div class="flex w-full gap-1 pt-0.5" aria-label="Battery step progress">
               <For each={c().steps}>
                 {(st) => (
-                  <span
-                    class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))}
-                    title={`${st.index + 1}. ${st.label}: ${st.status}`}
-                  />
+                  <Tooltip>
+                    <TooltipTrigger as="span" class={cn("h-1.5 flex-1 rounded-full transition-colors", stepColor(st.status))} />
+                    <TooltipContent>{`${st.index + 1}. ${st.label}: ${st.status}`}</TooltipContent>
+                  </Tooltip>
                 )}
               </For>
             </div>
@@ -311,14 +318,17 @@ export default function CardTile(props: {
         {/* Reserved footer slot keeps icons & Open|Folder buttons aligned across Detected & managed cards */}
         <div class={cn("relative z-[1] flex h-6 shrink-0 items-center justify-center", selecting() && "pointer-events-none")}>
           <Show when={c().observed}>
-            <Badge
-              round
-              variant="outline"
-              class="shrink-0 font-medium"
-              title="Rundock found this process already running outside of Rundock."
-            >
-              Detected
-            </Badge>
+            <Tooltip>
+              <TooltipTrigger
+                as={Badge}
+                round
+                variant="outline"
+                class="shrink-0 font-medium"
+              >
+                Detected
+              </TooltipTrigger>
+              <TooltipContent>Rundock found this process already running outside of Rundock.</TooltipContent>
+            </Tooltip>
           </Show>
         </div>
       </CardBox>

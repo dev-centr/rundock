@@ -316,15 +316,18 @@ export default function ContextToolbars(props: {
           </Show>
           <Show when={activeStacks().length > 0}>
             <span class="flex-1" />
-            <div class="flex flex-wrap items-center gap-1" title="Detected project profiles for this run">
-              <For each={activeStacks().slice(0, 4)}>
-                {(stack) => (
-                  <Badge round variant="subtle" class="border-toolbar-3-border/80 bg-surface-1/60 text-[10px] font-medium text-muted-foreground">
-                    {stack}
-                  </Badge>
-                )}
-              </For>
-            </div>
+            <Tooltip>
+              <TooltipTrigger as="div" class="flex flex-wrap items-center gap-1">
+                <For each={activeStacks().slice(0, 4)}>
+                  {(stack) => (
+                    <Badge round variant="subtle" class="border-toolbar-3-border/80 bg-surface-1/60 text-[10px] font-medium text-muted-foreground">
+                      {stack}
+                    </Badge>
+                  )}
+                </For>
+              </TooltipTrigger>
+              <TooltipContent>Detected project profiles for this run</TooltipContent>
+            </Tooltip>
           </Show>
         </Show>
       </div>

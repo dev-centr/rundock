@@ -16,6 +16,7 @@ import {
 } from "~/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { TextField, TextFieldDescription, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
+import { Tip } from "~/components/ui/tooltip";
 import { Card, Kind, ensureCard, splitCommand } from "../api";
 import { retainArchived } from "../store";
 
@@ -251,17 +252,19 @@ export default function DockModal(props: { open: boolean; onOpenChange: (o: bool
                               <TextFieldLabel class="sr-only">Step {idx() + 1} subfolder</TextFieldLabel>
                               <TextFieldInput class="h-8 font-mono text-xs" spellcheck={false} placeholder="subfolder (opt)" />
                             </TextField>
-                            <Button
-                              type="button"
-                              variant="quiet"
-                              size="xs"
-                              class="h-8 px-2"
-                              disabled={steps().length <= 1}
-                              title="Remove step"
-                              onClick={() => removeStep(st.id)}
-                            >
-                              ×
-                            </Button>
+                            <Tip text="Remove step">
+                              <Button
+                                type="button"
+                                variant="quiet"
+                                size="xs"
+                                class="h-8 px-2"
+                                aria-label="Remove step"
+                                disabled={steps().length <= 1}
+                                onClick={() => removeStep(st.id)}
+                              >
+                                ×
+                              </Button>
+                            </Tip>
                           </div>
                         )}
                       </For>

@@ -6,6 +6,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Separator } from "~/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { ShellLines } from "~/components/ShellOutput";
 import {
   Card,
@@ -112,33 +113,34 @@ function TrashIcon() {
 
 function FolderLink(props: { path: string; onOpen: (path: string) => void }) {
   return (
-    <a
-      href="#"
-      class="break-all underline decoration-current/40 underline-offset-2"
-      title="Open folder"
-      onClick={(e) => {
-        e.preventDefault();
-        if (window.getSelection()?.toString()) return;
-        props.onOpen(props.path);
-      }}
-    >
-      {props.path}
-      <svg
-        viewBox="0 0 24 24"
-        class="ml-1 inline size-3.5 align-[-0.125em]"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
+    <Tip text="Open folder" class="inline">
+      <a
+        href="#"
+        class="break-all underline decoration-current/40 underline-offset-2"
+        onClick={(e) => {
+          e.preventDefault();
+          if (window.getSelection()?.toString()) return;
+          props.onOpen(props.path);
+        }}
       >
-        <path d="M15 3h6v6" />
-        <path d="M10 14 21 3" />
-        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-      </svg>
-      <span class="sr-only"> Open folder</span>
-    </a>
+        {props.path}
+        <svg
+          viewBox="0 0 24 24"
+          class="ml-1 inline size-3.5 align-[-0.125em]"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M15 3h6v6" />
+          <path d="M10 14 21 3" />
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        </svg>
+        <span class="sr-only"> Open folder</span>
+      </a>
+    </Tip>
   );
 }
 
@@ -368,41 +370,53 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             <div class="flex min-w-0 flex-wrap items-center gap-2">
               <h1 class="truncate font-display text-2xl font-semibold leading-tight tracking-tight">{c().project}</h1>
               <Show when={wtBadgeLabel()}>
-                <Badge
-                  round
-                  variant="outline"
-                  class="shrink-0 gap-1 border-border-strong/60 bg-surface-2 font-mono text-xs text-foreground"
-                  title={wt()?.path ? `Worktree: ${wt()!.path}` : `Worktree: ${wtBadgeLabel()}`}
-                >
-                  <svg viewBox="0 0 24 24" class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="6" y1="3" x2="6" y2="15" />
-                    <circle cx="18" cy="6" r="3" />
-                    <circle cx="6" cy="18" r="3" />
-                    <path d="M18 9a9 9 0 0 1-9 9" />
-                  </svg>
-                  {wtBadgeLabel()}
-                </Badge>
+                <Tooltip>
+                  <TooltipTrigger
+                    as={Badge}
+                    round
+                    variant="outline"
+                    class="shrink-0 gap-1 border-border-strong/60 bg-surface-2 font-mono text-xs text-foreground"
+                  >
+                    <svg viewBox="0 0 24 24" class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="6" y1="3" x2="6" y2="15" />
+                      <circle cx="18" cy="6" r="3" />
+                      <circle cx="6" cy="18" r="3" />
+                      <path d="M18 9a9 9 0 0 1-9 9" />
+                    </svg>
+                    {wtBadgeLabel()}
+                  </TooltipTrigger>
+                  <TooltipContent>{wt()?.path ? `Worktree: ${wt()!.path}` : `Worktree: ${wtBadgeLabel()}`}</TooltipContent>
+                </Tooltip>
               </Show>
               <Show when={c().observed}>
-                <Badge round variant="outline" class="shrink-0" title="Rundock found this process already running outside of Rundock.">
-                  Detected
-                </Badge>
+                <Tooltip>
+                  <TooltipTrigger as={Badge} round variant="outline" class="shrink-0">
+                    Detected
+                  </TooltipTrigger>
+                  <TooltipContent>Rundock found this process already running outside of Rundock.</TooltipContent>
+                </Tooltip>
               </Show>
             </div>
           </div>
           <div class="ml-auto flex shrink-0 items-center gap-2">
             <span class="text-xs font-medium text-muted-foreground">Open in</span>
-            <Button variant="outline" class="gap-2" onClick={openDevCentr} title="Open this repository in DevCentr">
-              <DevCentrMark class="size-4" />
-              <span>DevCentr</span>
-            </Button>
+            <Tooltip>
+              <TooltipTrigger as={Button} variant="outline" class="gap-2" onClick={openDevCentr}>
+                <DevCentrMark class="size-4" />
+                <span>DevCentr</span>
+              </TooltipTrigger>
+              <TooltipContent>Open this repository in DevCentr</TooltipContent>
+            </Tooltip>
           </div>
         </div>
         <div class="flex flex-col gap-1.5">
           <div class="flex flex-wrap items-center gap-1.5">
-            <Badge round variant="subtle" title={`Command id. Example: rundock stop "${c().id}"`}>
-              {c().id}
-            </Badge>
+            <Tooltip>
+              <TooltipTrigger as={Badge} round variant="subtle">
+                {c().id}
+              </TooltipTrigger>
+              <TooltipContent>{`Command id. Example: rundock stop "${c().id}"`}</TooltipContent>
+            </Tooltip>
             <StatusBadge card={c()} />
             <SubsBadge card={c()} />
             <Show when={isBattery(c())}>
@@ -419,9 +433,12 @@ export default function Details(props: { card: Card; onBack: () => void; onError
             </Show>
           </div>
           <Show when={commandSummary()}>
-            <p class="break-all font-mono text-xs text-muted-foreground" title={commandSummary()}>
-              {commandSummary()}
-            </p>
+            <Tooltip>
+              <TooltipTrigger as="p" class="break-all font-mono text-xs text-muted-foreground">
+                {commandSummary()}
+              </TooltipTrigger>
+              <TooltipContent class="max-w-md break-all font-mono">{commandSummary()}</TooltipContent>
+            </Tooltip>
           </Show>
           <Show when={c().url}>
             <a
@@ -805,8 +822,10 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                     {(s) => (
                       <TableRow>
                         <TableCell>{s.harness}</TableCell>
-                        <TableCell class="font-mono text-xs" title={s.purpose}>
-                          {s.chatId}
+                        <TableCell class="font-mono text-xs">
+                          <Tip text={s.purpose || undefined} class="inline-block">
+                            {s.chatId}
+                          </Tip>
                         </TableCell>
                         <TableCell>
                           <Badge round variant={s.status === "connected" ? "running" : "stopped"}>
@@ -814,7 +833,11 @@ export default function Details(props: { card: Card; onBack: () => void; onError
                             {s.status}
                           </Badge>
                         </TableCell>
-                        <TableCell title={fmtTime(s.lastActiveAt)}>{fmtAgo(s.lastActiveAt, now())}</TableCell>
+                        <TableCell>
+                          <Tip text={fmtTime(s.lastActiveAt)} class="inline-block">
+                            {fmtAgo(s.lastActiveAt, now())}
+                          </Tip>
+                        </TableCell>
                         <TableCell class="text-right">
                           <Button
                             variant="outline"

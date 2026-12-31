@@ -13,6 +13,7 @@ import {
   StableOptionPanels,
 } from "~/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { Tip } from "~/components/ui/tooltip";
 import { Card, cardAction, joinCommand, sendAgentBusPrompt } from "../api";
 import { queueRefresh } from "../store";
 
@@ -206,18 +207,21 @@ export default function SendToAgentModal(props: {
                     <Button variant="outline" size="sm" onClick={() => void handleCopyPrompt()}>
                       {copied() ? "Copied!" : "Copy prompt"}
                     </Button>
-                    <Button
-                      size="sm"
-                      disabled={busy() || !busTarget()}
-                      title={
+                    <Tip
+                      text={
                         busTarget()
                           ? `Send via agent-bus to ${busTarget()!.harness}:${busTarget()!.chatId}`
                           : "No harness chat detected for agent-bus delivery"
                       }
-                      onClick={() => void handleSendViaBus()}
                     >
-                      {busy() ? "Sending…" : "Send via Agent Bus"}
-                    </Button>
+                      <Button
+                        size="sm"
+                        disabled={busy() || !busTarget()}
+                        onClick={() => void handleSendViaBus()}
+                      >
+                        {busy() ? "Sending…" : "Send via Agent Bus"}
+                      </Button>
+                    </Tip>
                   </div>
                 </div>
               </StableOptionPanel>

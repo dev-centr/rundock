@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 /** Caption buttons for the frameless window. Close hides to the background; the engine keeps running. */
@@ -85,18 +86,21 @@ export default function WindowControls() {
           </svg>
         </Show>
       </button>
-      <button
-        type="button"
-        class={cn(btn, "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f] active:text-white")}
-        aria-label="Hide"
-        title="Hide to the background. Rundock keeps running."
-        onMouseDown={stopDrag}
-        onClick={handleHide}
-      >
-        <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
-          <path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" stroke-width="1.2" />
-        </svg>
-      </button>
+      <Tooltip placement="bottom">
+        <TooltipTrigger
+          as="button"
+          type="button"
+          class={cn(btn, "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f] active:text-white")}
+          aria-label="Hide"
+          onMouseDown={stopDrag}
+          onClick={handleHide}
+        >
+          <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
+            <path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" stroke-width="1.2" />
+          </svg>
+        </TooltipTrigger>
+        <TooltipContent>Hide to the background. Rundock keeps running.</TooltipContent>
+      </Tooltip>
     </div>
   );
 }

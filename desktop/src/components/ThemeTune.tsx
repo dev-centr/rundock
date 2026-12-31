@@ -10,6 +10,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import {
   hasInputOverride,
   hasTokenEdits,
@@ -173,17 +174,20 @@ export default function ThemeTune(props: { id: string | null; onOpenChange: (ope
                   </For>
                 </div>
 
-                <Button
-                  variant="outline"
-                  aria-disabled={!dirty()}
-                  title={dirty() ? undefined : `${theme().name} is already using its own colors`}
-                  onClick={() => {
-                    if (!props.id || !dirty()) return;
-                    resetTheme(props.id);
-                  }}
-                >
-                  Use the theme colors
-                </Button>
+                <Tooltip disabled={dirty()}>
+                  <TooltipTrigger
+                    as={Button}
+                    variant="outline"
+                    aria-disabled={!dirty()}
+                    onClick={() => {
+                      if (!props.id || !dirty()) return;
+                      resetTheme(props.id);
+                    }}
+                  >
+                    Use the theme colors
+                  </TooltipTrigger>
+                  <TooltipContent>{`${theme().name} is already using its own colors`}</TooltipContent>
+                </Tooltip>
               </div>
             </>
           )}

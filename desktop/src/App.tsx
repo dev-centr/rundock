@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { TextField, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { Card, applyUpdate, cardSubtitle, destroyCard, isDockLive, openUrl } from "./api";
 import {
@@ -609,10 +610,13 @@ export default function App() {
                 <span class="truncate font-medium text-foreground">Themes</span>
               </Match>
               <Match when={view().kind === "card" && currentCard()}>
-                <span class="truncate font-medium text-foreground" title={currentCard()!.key}>
-                  {currentCard()!.project}
-                  <span class="text-muted-foreground"> / {cardSubtitle(currentCard()!)}</span>
-                </span>
+                <Tooltip placement="bottom">
+                  <TooltipTrigger as="span" class="truncate font-medium text-foreground">
+                    {currentCard()!.project}
+                    <span class="text-muted-foreground"> / {cardSubtitle(currentCard()!)}</span>
+                  </TooltipTrigger>
+                  <TooltipContent>{currentCard()!.key}</TooltipContent>
+                </Tooltip>
               </Match>
               <Match when={view().kind === "card"}>
                 <span class="truncate font-medium text-muted-foreground">Missing card</span>
@@ -727,15 +731,15 @@ export default function App() {
                               <Button size="sm" onClick={() => setAgentSetupOpen(true)}>
                                 Connect an agent
                               </Button>
-                              <Button
+                              <ActionButton
                                 size="sm"
                                 variant="outline"
-                                aria-disabled={conn() !== "connected" ? "true" : undefined}
-                                title={conn() !== "connected" ? "Waiting for the engine" : "Start a server, folder, GUI app, or CLI run"}
-                                onClick={() => conn() === "connected" && setDockOpen(true)}
+                                reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
+                                tip="Start a server, folder, GUI app, or CLI run"
+                                onClick={() => setDockOpen(true)}
                               >
                                 Dock manually
-                              </Button>
+                              </ActionButton>
                             </div>
                           </div>
                         </div>
@@ -940,34 +944,38 @@ export default function App() {
       >
         <FrameGlassBar edge="bottom" />
         <div class="relative z-10 flex w-full items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-9"
-          title="Connect a coding agent via MCP (Claude Code, Cursor, Codex, Antigravity, VS Code)"
-          onClick={() => setAgentSetupOpen(true)}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+        <Tooltip placement="top">
+          <TooltipTrigger
+            as={Button}
+            variant="outline"
+            size="sm"
+            class="h-9"
+            onClick={() => setAgentSetupOpen(true)}
           >
-            <path d="M12 22v-5" />
-            <path d="M9 8V2" />
-            <path d="M15 8V2" />
-            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
-          </svg>
-          Connect agent
-        </Button>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 22v-5" />
+              <path d="M9 8V2" />
+              <path d="M15 8V2" />
+              <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+            </svg>
+            Connect agent
+          </TooltipTrigger>
+          <TooltipContent>Connect a coding agent via MCP (Claude Code, Cursor, Codex, Antigravity, VS Code)</TooltipContent>
+        </Tooltip>
         <ActionButton
           size="icon"
           variant="outline"
           class="size-9 shrink-0 p-0"
           aria-label="Start a run"
+          placement="top"
           reason={conn() !== "connected" ? "Waiting for the engine" : undefined}
           tip="Start a server, folder, GUI app, or CLI run"
           onClick={() => setDockOpen(true)}
@@ -978,60 +986,70 @@ export default function App() {
         </ActionButton>
         <div class="flex-1" />
         <Show when={updateNotice()?.updateAvailable}>
-          <Button
-            size="sm"
-            class="h-9 shrink-0"
-            title={updateNotice()!.message}
-            disabled={updating()}
-            onClick={() => (updateNotice()!.canApply ? void installUpdate() : showError(updateNotice()!.message))}
-          >
-            {updating() ? "Installing…" : "Update"}
-          </Button>
+          <Tip placement="top" text={updateNotice()!.message} class="inline-flex shrink-0">
+            <Button
+              size="sm"
+              class="h-9 shrink-0"
+              disabled={updating()}
+              onClick={() => (updateNotice()!.canApply ? void installUpdate() : showError(updateNotice()!.message))}
+            >
+              {updating() ? "Installing…" : "Update"}
+            </Button>
+          </Tip>
         </Show>
-        <Button
-          variant="quiet"
-          size="icon"
-          class="size-9 shrink-0 p-0"
-          aria-label="Archived runs"
-          title="Show archived runs"
-          onClick={openArchive}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="20" height="5" rx="1" />
-            <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
-            <path d="M10 12h4" />
-          </svg>
-        </Button>
-        <Button
-          variant="quiet"
-          size="icon"
-          class="size-9 shrink-0 p-0"
-          aria-label="Themes"
-          aria-current={view().kind === "themes" ? "page" : undefined}
-          title="Themes"
-          onClick={openThemes}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
-            <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
-            <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
-            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
-          </svg>
-        </Button>
-        <Button
-          variant="quiet"
-          size="icon"
-          class="size-9 shrink-0 p-0"
-          aria-label="Settings"
-          aria-current={view().kind === "settings" ? "page" : undefined}
-          title="Settings"
-          onClick={openSettings}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        </Button>
+        <Tooltip placement="top">
+          <TooltipTrigger
+            as={Button}
+            variant="quiet"
+            size="icon"
+            class="size-9 shrink-0 p-0"
+            aria-label="Archived runs"
+            onClick={openArchive}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="5" rx="1" />
+              <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+              <path d="M10 12h4" />
+            </svg>
+          </TooltipTrigger>
+          <TooltipContent>Show archived runs</TooltipContent>
+        </Tooltip>
+        <Tooltip placement="top">
+          <TooltipTrigger
+            as={Button}
+            variant="quiet"
+            size="icon"
+            class="size-9 shrink-0 p-0"
+            aria-label="Themes"
+            aria-current={view().kind === "themes" ? "page" : undefined}
+            onClick={openThemes}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+            </svg>
+          </TooltipTrigger>
+          <TooltipContent>Themes</TooltipContent>
+        </Tooltip>
+        <Tooltip placement="top">
+          <TooltipTrigger
+            as={Button}
+            variant="quiet"
+            size="icon"
+            class="size-9 shrink-0 p-0"
+            aria-label="Settings"
+            aria-current={view().kind === "settings" ? "page" : undefined}
+            onClick={openSettings}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </TooltipTrigger>
+          <TooltipContent>Settings</TooltipContent>
+        </Tooltip>
         <ThemeToggle />
         </div>
       </footer>

@@ -1,5 +1,6 @@
 import { createMemo } from "solid-js";
 import { Checkbox } from "~/components/ui/checkbox";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { resolveListeningStatus } from "~/lib/listen-status";
 import { cn } from "~/lib/utils";
 import {
@@ -67,19 +68,22 @@ export default function ListenMiniBar(props: {
       role="region"
       aria-label="Discovery listening controls"
     >
-      <button
-        type="button"
-        data-testid="listening-status-button"
-        class={cn(
-          "inline-flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          "border-border-subtle bg-surface-0/75 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2/85 hover:text-foreground dark:bg-surface-1/75",
-        )}
-        title={titleText()}
-        onClick={props.onOpenEngineStatus}
-      >
-        <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
-        {status().label}
-      </button>
+      <Tooltip placement="bottom">
+        <TooltipTrigger
+          as="button"
+          type="button"
+          data-testid="listening-status-button"
+          class={cn(
+            "inline-flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            "border-border-subtle bg-surface-0/75 text-muted-foreground hover:border-border-strong/70 hover:bg-surface-2/85 hover:text-foreground dark:bg-surface-1/75",
+          )}
+          onClick={props.onOpenEngineStatus}
+        >
+          <span class={cn("size-2 rounded-full", dotClass())} aria-hidden="true" />
+          {status().label}
+        </TooltipTrigger>
+        <TooltipContent>{titleText()}</TooltipContent>
+      </Tooltip>
 
       <span class="h-4 w-px shrink-0 bg-border-subtle/80" aria-hidden="true" />
 
