@@ -14,10 +14,14 @@ import std.process : environment, thisProcessID;
 import std.string : indexOf, replace, strip, toLower;
 
 import app_essentials.updater : downloadAndVerifyArtifact, FeedProbeAttempt, fetchBestUpdateFeed,
-	managedUpgradeCommand, requiresElevationForTarget, selectBestArtifact, UpdateArtifact,
-	UpdateFeed, UpdateStatus;
+	githubReleasesAtomUrl, homebrewCommitsAtomUrl, loadUpdateWatchState, managedUpgradeCommand,
+	persistLastKnownGoodRepoUrl, probeAtomFeedConditional, requiresElevationForTarget,
+	resolveLastKnownGoodRepoUrl, saveUpdateWatchState, selectBestArtifact, tryTorrentDownload,
+	tryWingetUpgrade, UpdateArtifact, UpdateCascadeStep, UpdateFeed, UpdateSourceKind,
+	UpdateStatus, UpdateWatchState, WatchProbeOutcome, wingetCommitsAtomUrl;
 import app_essentials.versioning : currentTriplet, detectInstallChannel, InstallChannel,
-	isNewerVersion, readUpdatePolicy, UpdatePolicy;
+	isNewerVersion, isStorefrontChannel, readStoreManagedOverride, readUpdatePolicy,
+	storefrontDisplayName, UpdatePolicy;
 
 import rundock.client.protocol : rundockVersion;
 import rundock.engine.model : iso, nowMs;
@@ -243,7 +247,43 @@ final class EngineUpdater
 	private bool hasPendingArtifact;
 	private UpdateArtifact pendingArtifact;
 	private string[] probeLogSummary;
+	private string[] cascadeTrace;
+	private string watchStatus = "idle";
+	private string wingetPublishedVersion;
 	private string lastNotifiedVersion;
+	private bool hasCheckedOnce;
+
+	private static string formatCascadeStep(in UpdateCascadeStep step) @safe pure
+	{
+		string stateStr = !step.attempted ? "skipped" : (step.succeeded ? "ok" : "failed");
+		string s = cast(string) step.source ~ ": " ~ stateStr;
+		if (step.detail.length)
+			s ~= " (" ~ step.detail ~ ")";
+		return s;
+	}
+
+	private static string activePackageManagerAtomUrl() @safe pure
+	{
+		version (Windows)
+			return wingetCommitsAtomUrl(rundockWingetId);
+		else version (OSX)
+			return homebrewCommitsAtomUrl(rundockHomebrewCask);
+		else
+			return "";
+	}
+
+	private bool isStoreManaged(string callerExe = "") @safe
+	{
+		auto ch = effectiveChannel(engineExe, callerExe);
+		return isStorefrontChannel(ch) || readStoreManagedOverride("rundock");
+	}
+
+	private string resolveStorefrontName(InstallChannel ch, bool storeManaged) @safe pure
+	{
+		if (!storeManaged)
+			return "";
+		return storefrontDisplayName(ch, isStorefrontChannel(ch) ? "" : "Store");
+	}
 
 	this(string stateDir, string engineExe, string currentVersion = rundockVersion, string feedOverrideUrl = "")
 	{
@@ -259,20 +299,24 @@ final class EngineUpdater
 		this.triplet = trip;
 		this.feedOverrideUrl = feedOverrideUrl.length
 			? feedOverrideUrl : environment.get("RUNDOCK_UPDATE_FEED", "");
+		auto ch = effectiveChannel(engineExe);
+		auto sm = isStorefrontChannel(ch) || readStoreManagedOverride("rundock");
 		auto policy = readUpdatePolicy("rundock");
-		if (policy == UpdatePolicy.disabled)
+		if (sm)
+		{
+			auto sf = resolveStorefrontName(ch, true);
+			state = UpdateStatus.managedExternally;
+			message = "Updates are managed automatically by " ~ sf ~ ".";
+		}
+		else if (policy == UpdatePolicy.disabled)
 		{
 			state = UpdateStatus.disabledByPolicy;
 			message = "Updates disabled by policy.";
 		}
-		else
+		else if (ch != InstallChannel.direct)
 		{
-			auto ch = effectiveChannel(engineExe);
-			if (ch != InstallChannel.direct)
-			{
-				state = UpdateStatus.managedExternally;
-				message = "Managed by " ~ cast(string) ch ~ ". Check still reports newer releases.";
-			}
+			state = UpdateStatus.managedExternally;
+			message = "Managed by " ~ cast(string) ch ~ ". Check still reports newer releases.";
 		}
 	}
 
@@ -288,21 +332,29 @@ final class EngineUpdater
 	{
 		auto policy = readUpdatePolicy("rundock");
 		auto ch = effectiveChannel(engineExe, callerExe);
+		auto sm = isStorefrontChannel(ch) || readStoreManagedOverride("rundock");
+		auto sf = resolveStorefrontName(ch, sm);
 		auto managedCmd = managedUpgradeCommand(ch, rundockRepoSlug, rundockWingetId, "", rundockHomebrewCask);
 
 		synchronized (mtx)
 		{
-			auto newer = latestVersion.length > 0 && isNewerVersion(latestVersion, currentVersion);
-			auto canApply = policy == UpdatePolicy.auto_
+			auto newer = !sm && latestVersion.length > 0 && isNewerVersion(latestVersion, currentVersion);
+			auto canApply = !sm
+				&& policy == UpdatePolicy.auto_
 				&& ch == InstallChannel.direct
 				&& newer
 				&& hasPendingArtifact
 				&& pendingArtifact.sha256.length == 64;
+			auto lkgRepoUrl = resolveLastKnownGoodRepoUrl(stateDir, rundockRepoSlug, "", releaseNotesUrl);
+			auto relAtomUrl = githubReleasesAtomUrl(rundockRepoSlug);
+			auto pmAtomUrl = activePackageManagerAtomUrl();
 
 			JSONValue o = JSONValue.emptyObject;
 			o["policy"] = cast(string) policy;
 			o["updatePolicy"] = cast(string) policy;
 			o["installChannel"] = cast(string) ch;
+			o["storeManaged"] = sm;
+			o["storefrontName"] = sf.length ? JSONValue(sf) : JSONValue(null);
 			o["currentVersion"] = currentVersion;
 			o["latestVersion"] = latestVersion.length ? JSONValue(latestVersion) : JSONValue(null);
 			o["notesUrl"] = releaseNotesUrl.length ? JSONValue(releaseNotesUrl) : JSONValue(null);
@@ -315,20 +367,45 @@ final class EngineUpdater
 			o["statusMessage"] = message;
 			o["feedUrl"] = feedOverrideUrl.length ? feedOverrideUrl : rundockFeedUrl;
 			o["lastCheckedAt"] = lastCheckedAt.length ? JSONValue(lastCheckedAt) : JSONValue(null);
-			o["autoCheckEnabled"] = autoCheckEnabled;
+			o["autoCheckEnabled"] = sm ? false : autoCheckEnabled;
 			o["managedCommand"] = managedCmd.length ? JSONValue(managedCmd) : JSONValue(null);
+			o["lastKnownGoodRepoUrl"] = lkgRepoUrl.length ? JSONValue(lkgRepoUrl) : JSONValue(null);
+			o["watchFeedUrl"] = relAtomUrl.length ? JSONValue(relAtomUrl) : JSONValue(null);
+			o["packageManagerFeedUrl"] = pmAtomUrl.length ? JSONValue(pmAtomUrl) : JSONValue(null);
+			o["wingetPublishedVersion"] = wingetPublishedVersion.length ? JSONValue(wingetPublishedVersion) : JSONValue(null);
+			o["watchStatus"] = watchStatus;
 			JSONValue[] probes;
 			foreach (p; probeLogSummary)
 				probes ~= JSONValue(p);
 			o["probeLogSummary"] = JSONValue(probes);
+			JSONValue[] trace;
+			foreach (t; cascadeTrace)
+				trace ~= JSONValue(t);
+			o["cascadeTrace"] = JSONValue(trace);
 			return o;
 		}
 	}
 
 	/// Check the release feed (performs network I/O outside any Registry lock).
-	CheckResult checkNow(bool autoCheckEnabled)
+	/// Periodic checks (`forceFull == false`) probe GitHub `releases.atom` + package-manager `.atom`
+	/// with conditional ETag/If-Modified-Since headers first and short-circuit on 304 Not Modified.
+	CheckResult checkNow(bool autoCheckEnabled, bool forceFull = true)
 	{
 		CheckResult res;
+		auto ch = effectiveChannel(engineExe);
+		if (isStorefrontChannel(ch) || readStoreManagedOverride("rundock"))
+		{
+			auto sf = resolveStorefrontName(ch, true);
+			synchronized (mtx)
+			{
+				state = UpdateStatus.managedExternally;
+				message = "Updates are managed automatically by " ~ sf ~ ".";
+				watchStatus = "store-managed";
+			}
+			res.status = statusJson(false);
+			return res;
+		}
+
 		auto policy = readUpdatePolicy("rundock");
 		if (policy == UpdatePolicy.disabled)
 		{
@@ -345,14 +422,95 @@ final class EngineUpdater
 		string curVer;
 		string os;
 		string arch;
+		UpdateStatus prevState;
+		bool hadPrior;
 		synchronized (mtx)
 		{
+			prevState = state;
+			hadPrior = hasCheckedOnce;
+			hasCheckedOnce = true;
 			state = UpdateStatus.checking;
 			message = "Checking for updates…";
 			overrideUrl = feedOverrideUrl;
 			curVer = currentVersion;
 			os = osName;
 			arch = archName;
+		}
+
+		auto relAtomUrl = githubReleasesAtomUrl(rundockRepoSlug);
+		auto pmAtomUrl = activePackageManagerAtomUrl();
+		auto watchState = loadUpdateWatchState(stateDir);
+		bool hasSavedRelBaseline = false;
+		if (relAtomUrl.length)
+		{
+			if (auto saved = relAtomUrl in watchState.feeds)
+			{
+				if (saved.lastVersion.length && !isNewerVersion(saved.lastVersion, curVer))
+					hasSavedRelBaseline = true;
+			}
+		}
+
+		if (!forceFull && !overrideUrl.length && relAtomUrl.length && (hadPrior || hasSavedRelBaseline))
+		{
+			auto relProbe = probeAtomFeedConditional("releases", relAtomUrl, watchState);
+			bool pmChangedNewer = false;
+			string wgPubVer;
+			if (pmAtomUrl.length)
+			{
+				auto pmProbe = probeAtomFeedConditional("package_manager", pmAtomUrl, watchState);
+				if (pmProbe.latestVersion.length)
+					wgPubVer = pmProbe.latestVersion;
+				if (pmProbe.outcome == WatchProbeOutcome.changed
+					&& pmProbe.latestVersion.length
+					&& isNewerVersion(pmProbe.latestVersion, curVer))
+				{
+					pmChangedNewer = true;
+				}
+			}
+			saveUpdateWatchState(stateDir, watchState);
+
+			bool relHasUnseenNewer = relProbe.outcome == WatchProbeOutcome.changed
+				&& relProbe.latestVersion.length
+				&& isNewerVersion(relProbe.latestVersion, curVer);
+			if (relProbe.outcome == WatchProbeOutcome.unchanged304
+				&& !relHasUnseenNewer && !pmChangedNewer
+				&& (prevState == UpdateStatus.upToDate || (prevState == UpdateStatus.idle && hasSavedRelBaseline)))
+			{
+				synchronized (mtx)
+				{
+					lastCheckedAt = iso(nowMs());
+					state = UpdateStatus.upToDate;
+					message = "Up to date (" ~ curVer ~ ", verified via Atom 304).";
+					watchStatus = "304 not modified";
+					if (wgPubVer.length)
+						wingetPublishedVersion = wgPubVer;
+				}
+				res.status = statusJson(autoCheckEnabled);
+				return res;
+			}
+			synchronized (mtx)
+			{
+				watchStatus = relProbe.outcome == WatchProbeOutcome.unchanged304 ? "304 not modified" : "changed";
+				if (wgPubVer.length)
+					wingetPublishedVersion = wgPubVer;
+			}
+		}
+		else
+		{
+			if (!overrideUrl.length && relAtomUrl.length)
+			{
+				probeAtomFeedConditional("releases", relAtomUrl, watchState);
+				if (pmAtomUrl.length)
+				{
+					auto pmProbe = probeAtomFeedConditional("package_manager", pmAtomUrl, watchState);
+					if (pmProbe.latestVersion.length)
+						synchronized (mtx)
+							wingetPublishedVersion = pmProbe.latestVersion;
+				}
+				saveUpdateWatchState(stateDir, watchState);
+			}
+			synchronized (mtx)
+				watchStatus = forceFull ? "manual" : "initial";
 		}
 
 		UpdateFeed feed;
@@ -367,12 +525,16 @@ final class EngineUpdater
 
 		if (!ok)
 		{
+			auto repoUrl = resolveLastKnownGoodRepoUrl(stateDir, rundockRepoSlug, "", releaseNotesUrl);
+			auto fb = formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.fallbackRepo, false, false, repoUrl));
 			synchronized (mtx)
 			{
 				lastCheckedAt = iso(nowMs());
 				probeLogSummary = summary;
+				cascadeTrace = [fb];
 				state = UpdateStatus.error;
-				message = errMsg.length ? errMsg : "Could not reach the update feed.";
+				message = (errMsg.length ? errMsg : "Could not reach the update feed.")
+					~ (repoUrl.length ? (" Visit " ~ repoUrl ~ " for the latest release.") : "");
 			}
 			res.status = statusJson(autoCheckEnabled);
 			return res;
@@ -380,10 +542,10 @@ final class EngineUpdater
 
 		UpdateArtifact picked;
 		const hasArt = selectBestArtifact(feed.artifacts, os, arch, picked);
-		auto ch = effectiveChannel(engineExe);
 		auto notes = feed.releaseNotesUrl.length
 			? feed.releaseNotesUrl
 			: (feed.notes.length ? feed.notes : "https://github.com/" ~ rundockRepoSlug ~ "/releases/tag/v" ~ feed.version_);
+		persistLastKnownGoodRepoUrl(stateDir, "https://github.com/" ~ rundockRepoSlug ~ "/releases");
 		auto newer = isNewerVersion(feed.version_, curVer);
 		auto managedCmd = managedUpgradeCommand(ch, rundockRepoSlug, rundockWingetId, "", rundockHomebrewCask);
 
@@ -439,24 +601,31 @@ final class EngineUpdater
 		return res;
 	}
 
-	/// Download, verify SHA-256, stage the quit-first installer, and ask the engine to stop cleanly.
+	/// Apply an available update using the cascade: winget -> torrent -> git -> last-known-good repo.
 	JSONValue applyNow(int callerPid, string callerExe, bool autoCheckEnabled,
 		void delegate() onReadyToStop, bool spawnHelper = true)
 	{
+		auto ch = effectiveChannel(engineExe, callerExe);
+		if (isStorefrontChannel(ch) || readStoreManagedOverride("rundock"))
+		{
+			auto sf = resolveStorefrontName(ch, true);
+			throw new Exception("Updates are managed automatically by " ~ sf ~ ".");
+		}
+
 		bool needsCheck;
 		synchronized (mtx)
 			needsCheck = latestVersion.length == 0;
 		if (needsCheck)
-			checkNow(autoCheckEnabled);
+			checkNow(autoCheckEnabled, true);
 
 		auto policy = readUpdatePolicy("rundock");
 		if (policy != UpdatePolicy.auto_)
 			throw new Exception("Automatic updates are disabled by policy.");
 
-		auto ch = effectiveChannel(engineExe, callerExe);
 		UpdateArtifact art;
 		string ver;
 		string msg;
+		string notes;
 		bool newer;
 		bool hasArt;
 		synchronized (mtx)
@@ -465,35 +634,113 @@ final class EngineUpdater
 			art = pendingArtifact;
 			hasArt = hasPendingArtifact;
 			msg = message;
+			notes = releaseNotesUrl;
 			newer = ver.length > 0 && isNewerVersion(ver, currentVersion);
 		}
 		if (!newer)
 			throw new Exception(msg.length ? msg : "Already up to date.");
-		if (ch != InstallChannel.direct)
+		if (ch != InstallChannel.direct && ch != InstallChannel.winget)
 			throw new Exception("This build (" ~ cast(string) ch ~ ") cannot replace itself in place.");
-		if (!hasArt || art.sha256.length != 64)
-			throw new Exception("The update feed has no SHA-256 verified installer for " ~ triplet ~ ".");
 
+		auto repoUrl = resolveLastKnownGoodRepoUrl(stateDir, rundockRepoSlug, "", notes);
+		string[] trace;
 		synchronized (mtx)
 		{
+			cascadeTrace = null;
 			state = UpdateStatus.downloading;
-			message = "Downloading " ~ (art.name.length ? art.name : art.url) ~ "…";
+			message = "Installing update " ~ ver ~ "…";
+		}
+
+		// 1. Prioritized source: WinGet on Windows (gated by fast winget-pkgs HTTP HEAD probe).
+		version (Windows)
+		{
+			if (rundockWingetId.length && (ch == InstallChannel.winget || ch == InstallChannel.direct))
+			{
+				string wgDetail;
+				if (tryWingetUpgrade(rundockWingetId, wgDetail, ver))
+				{
+					trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.winget, true, true, wgDetail));
+					synchronized (mtx)
+					{
+						cascadeTrace = trace;
+						state = UpdateStatus.upToDate;
+						message = "Updated via WinGet (" ~ rundockWingetId ~ "). Restart to use v" ~ ver ~ ".";
+					}
+					auto wr = statusJson(autoCheckEnabled, callerExe);
+					wr["applying"] = false;
+					wr["source"] = "winget";
+					return wr;
+				}
+				trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.winget, true, false, wgDetail));
+			}
 		}
 
 		auto stagingDir = buildPath(stateDir, "updates", ver);
 		string stagedPath;
-		try
+		string usedSource = "git";
+
+		// 2. Second priority: torrent / magnet (when provided by the feed).
+		if (hasArt && (art.torrentUrl.length || art.magnetUri.length))
 		{
-			stagedPath = downloadAndVerifyArtifact(art, stagingDir);
+			string tStaged, tDetail;
+			if (tryTorrentDownload(art, stagingDir, tStaged, tDetail))
+			{
+				stagedPath = tStaged;
+				trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.torrent, true, true, tDetail));
+				usedSource = "torrent";
+			}
+			else
+			{
+				trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.torrent, true, false, tDetail));
+			}
 		}
-		catch (Exception e)
+		else if (hasArt)
 		{
+			trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.torrent, false, false, "no torrent/magnet URL in feed"));
+		}
+
+		// 3. Third priority: direct download from GitHub Releases artifact URL.
+		if (!stagedPath.length)
+		{
+			if (ch != InstallChannel.direct)
+			{
+				trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.git, false, false, "managed channel: " ~ cast(string) ch));
+			}
+			else if (!hasArt || art.sha256.length != 64 || !art.url.length)
+			{
+				trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.git, false, false, "no verified direct-install artifact available"));
+			}
+			else
+			{
+				synchronized (mtx)
+				{
+					state = UpdateStatus.downloading;
+					message = "Downloading " ~ (art.name.length ? art.name : art.url) ~ "…";
+				}
+				try
+				{
+					stagedPath = downloadAndVerifyArtifact(art, stagingDir);
+					trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.git, true, true, "verified " ~ art.name));
+					usedSource = "git";
+				}
+				catch (Exception e)
+				{
+					trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.git, true, false, e.msg));
+				}
+			}
+		}
+
+		// 4. Terminal fallback: surface last known good repository URL.
+		if (!stagedPath.length)
+		{
+			trace ~= formatCascadeStep(UpdateCascadeStep(UpdateSourceKind.fallbackRepo, false, false, repoUrl));
 			synchronized (mtx)
 			{
+				cascadeTrace = trace;
 				state = UpdateStatus.error;
-				message = "Update failed: " ~ e.msg;
+				message = "Autoupdate failed across all sources. Download the latest release from: " ~ repoUrl;
 			}
-			throw e;
+			throw new Exception("Autoupdate failed across all sources. Download the latest release from: " ~ repoUrl);
 		}
 
 		auto relaunchExe = resolveDesktopExe(engineExe, callerExe);
@@ -502,8 +749,9 @@ final class EngineUpdater
 
 		synchronized (mtx)
 		{
+			cascadeTrace = trace;
 			state = UpdateStatus.readyToApply;
-			message = "Verified SHA-256 and staged update " ~ ver ~ ". Restarting to apply…";
+			message = "Verified SHA-256 and staged update " ~ ver ~ " via " ~ usedSource ~ ". Restarting to apply…";
 		}
 
 		if (onReadyToStop !is null)
@@ -511,6 +759,7 @@ final class EngineUpdater
 
 		auto r = statusJson(autoCheckEnabled, callerExe);
 		r["applying"] = true;
+		r["source"] = usedSource;
 		r["installer"] = stagedPath;
 		r["relaunch"] = relaunchExe;
 		return r;
@@ -594,4 +843,16 @@ unittest
 	auto r2 = u.checkNow(true);
 	assert(r2.status["updateAvailable"].boolean);
 	assert(!r2.newlyAvailable, "repeated check for same version does not re-notify");
+	assert(r2.status["storeManaged"].boolean == false);
+	assert(r2.status["lastKnownGoodRepoUrl"].str == "https://github.com/dev-centr/rundock/releases");
+
+	// Verify storefront-managed builds skip update checks and self-update.
+	auto storeU = new EngineUpdater(dir, `C:\Program Files\WindowsApps\DevCentr.Rundock\engine\rundock.exe`, "0.1.32", toFileUrl(feedPath));
+	auto sRes = storeU.checkNow(true);
+	assert(sRes.status["storeManaged"].boolean);
+	assert(sRes.status["storefrontName"].str == "Microsoft Store");
+	assert(!sRes.status["updateAvailable"].boolean);
+	assert(!sRes.status["canApply"].boolean);
+	assert(!sRes.status["autoCheckEnabled"].boolean);
+	assert(!sRes.newlyAvailable);
 }

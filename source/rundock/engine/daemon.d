@@ -166,7 +166,7 @@ int runEngine()
 						scope (exit)
 							atomicStore(updateCheckInFlight, false);
 						try
-							reg.checkForUpdates();
+							reg.checkForUpdates(false);
 						catch (Exception e)
 							log(dir, "update check: " ~ e.msg);
 					});

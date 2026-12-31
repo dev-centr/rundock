@@ -130,6 +130,7 @@ let lastNotifiedUpdateVersion: string | null = null;
 function applyUpdateNotice(status: UpdateStatus | null) {
   if (!status) return;
   setUpdateNotice(status);
+  if (status.storeManaged) return;
   if (shouldNotifyUpdateToast(status, lastNotifiedUpdateVersion)) {
     lastNotifiedUpdateVersion = status.latestVersion ?? null;
     if (notifyToast()) {

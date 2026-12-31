@@ -409,7 +409,15 @@ export interface UpdateStatus {
   lastCheckedAt?: string | null;
   autoCheckEnabled?: boolean;
   managedCommand?: string | null;
+  storeManaged?: boolean;
+  storefrontName?: string | null;
+  lastKnownGoodRepoUrl?: string | null;
+  watchFeedUrl?: string | null;
+  packageManagerFeedUrl?: string | null;
+  wingetPublishedVersion?: string | null;
+  watchStatus?: string;
   probeLogSummary?: string[];
+  cascadeTrace?: string[];
 }
 export const clientIdentity = () => invoke<{ pid: number; exePath: string }>("client_identity");
 export const getUpdateStatus = () => api<UpdateStatus>("GET", "/v1/updates");

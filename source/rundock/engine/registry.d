@@ -1609,9 +1609,9 @@ final class Registry
 	}
 
 	/// Check the release feed outside `mtx`, then broadcast SSE update events.
-	JSONValue checkForUpdates()
+	JSONValue checkForUpdates(bool forceFull = true)
 	{
-		auto res = updater.checkNow(autoCheckUpdatesEnabled());
+		auto res = updater.checkNow(autoCheckUpdatesEnabled(), forceFull);
 		synchronized (mtx)
 		{
 			if (res.newlyAvailable)

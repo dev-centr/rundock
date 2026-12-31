@@ -21,8 +21,17 @@ function mergeUpdate(
     lastCheckedAt: upd.lastCheckedAt ?? base.lastCheckedAt,
     releaseNotesUrl: upd.releaseNotesUrl ?? upd.notesUrl ?? base.releaseNotesUrl,
     managedCommand: upd.managedCommand ?? base.managedCommand,
-    canApply: upd.canApply,
-    autoCheckEnabled: upd.autoCheckEnabled ?? base.autoCheckEnabled,
+    canApply: upd.storeManaged ? false : upd.canApply,
+    autoCheckEnabled: upd.storeManaged ? false : (upd.autoCheckEnabled ?? base.autoCheckEnabled),
+    storeManaged: upd.storeManaged ?? base.storeManaged,
+    storefrontName: upd.storefrontName ?? base.storefrontName,
+    watchFeedUrl: upd.watchFeedUrl ?? base.watchFeedUrl,
+    packageManagerFeedUrl: upd.packageManagerFeedUrl ?? base.packageManagerFeedUrl,
+    wingetPublishedVersion: upd.wingetPublishedVersion ?? base.wingetPublishedVersion,
+    watchStatus: upd.watchStatus ?? base.watchStatus,
+    lastKnownGoodRepoUrl: upd.lastKnownGoodRepoUrl ?? base.lastKnownGoodRepoUrl,
+    cascadeTrace: upd.cascadeTrace ?? base.cascadeTrace,
+    probeLogSummary: upd.probeLogSummary ?? base.probeLogSummary,
   };
 }
 

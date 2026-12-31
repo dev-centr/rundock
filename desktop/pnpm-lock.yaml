@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@devcentr/app-essentials':
-        specifier: github:dev-centr/app-essentials#b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
-        version: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa
+        specifier: github:dev-centr/app-essentials#5139c380c3de1af495e0ffd4664adc155f89bc7d
+        version: https://codeload.github.com/dev-centr/app-essentials/tar.gz/5139c380c3de1af495e0ffd4664adc155f89bc7d
       '@devcentr/configui-web':
-        specifier: github:dev-centr/configui-binders#262356c5d1caec5b89eda020bc72f90868f709c4&path:/web
-        version: https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web(solid-js@1.9.20)
+        specifier: github:dev-centr/configui-binders#f0a56c4f60139f4b248fe6a0652138b77fd5a6a4&path:/web
+        version: https://codeload.github.com/dev-centr/configui-binders/tar.gz/f0a56c4f60139f4b248fe6a0652138b77fd5a6a4#path:/web(solid-js@1.9.20)
       '@devcentr/theme-engine':
         specifier: github:dev-centr/theme-engine#affb23f73d73925fdf63c7309b0c3ed556bae09f
         version: https://codeload.github.com/dev-centr/theme-engine/tar.gz/affb23f73d73925fdf63c7309b0c3ed556bae09f
@@ -156,13 +156,13 @@ packages:
     peerDependencies:
       solid-js: ^1.8
 
-  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa':
-    resolution: {gitHosted: true, tarball: https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa}
-    version: 0.1.0
+  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/5139c380c3de1af495e0ffd4664adc155f89bc7d':
+    resolution: {gitHosted: true, integrity: sha512-+zDKSjlZzZfHDu/4upHPqZRKtnt61Kb8GgqXfR5l0EBe+t6LdAiUkPKD4CIfswyUBbo7xlU7sZRIkmmXtQ6/dA==, tarball: https://codeload.github.com/dev-centr/app-essentials/tar.gz/5139c380c3de1af495e0ffd4664adc155f89bc7d}
+    version: 0.3.0
     engines: {node: '>=20'}
 
-  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web':
-    resolution: {gitHosted: true, path: /web, tarball: https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4}
+  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/f0a56c4f60139f4b248fe6a0652138b77fd5a6a4#path:/web':
+    resolution: {gitHosted: true, integrity: sha512-DraK9LqEeLaX3Ubn7nVnK7l/A28ZVIavSjbbui/N0k9ojrKjUAEUP4Wes0/kagMEMx3OxxN8rPrkeMU7X6KTZg==, path: /web, tarball: https://codeload.github.com/dev-centr/configui-binders/tar.gz/f0a56c4f60139f4b248fe6a0652138b77fd5a6a4}
     version: 0.2.0
     peerDependencies:
       solid-js: '>=1.9.0 <3.0.0'
@@ -1227,9 +1227,9 @@ snapshots:
       '@floating-ui/dom': 1.8.0
       solid-js: 1.9.20
 
-  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/b2efb6c4157d5a69f3e7a8de5c2042338f1320aa': {}
+  '@devcentr/app-essentials@https://codeload.github.com/dev-centr/app-essentials/tar.gz/5139c380c3de1af495e0ffd4664adc155f89bc7d': {}
 
-  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/262356c5d1caec5b89eda020bc72f90868f709c4#path:/web(solid-js@1.9.20)':
+  '@devcentr/configui-web@https://codeload.github.com/dev-centr/configui-binders/tar.gz/f0a56c4f60139f4b248fe6a0652138b77fd5a6a4#path:/web(solid-js@1.9.20)':
     dependencies:
       solid-js: 1.9.20
 

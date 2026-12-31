@@ -146,7 +146,7 @@ final class Dispatcher
 		case "updates.status":
 			return reg.updateStatus();
 		case "updates.check":
-			return reg.checkForUpdates();
+			return reg.checkForUpdates(true);
 		case "updates.apply":
 			auto callerPid = cast(int) getLong(params, "callerPid");
 			auto callerExe = getStr(params, "callerExe");

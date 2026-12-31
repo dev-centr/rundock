@@ -570,7 +570,7 @@ export default function App() {
         }}
       >
         <div class={cn("min-h-full pb-20", view().kind === "home" ? "pt-[60px]" : "pt-[68px]")}>
-        <Show when={updateNotice()?.updateAvailable}>
+        <Show when={updateNotice()?.updateAvailable && !updateNotice()?.storeManaged}>
           <div
             role="status"
             data-testid="update-banner"
@@ -985,7 +985,7 @@ export default function App() {
           </svg>
         </ActionButton>
         <div class="flex-1" />
-        <Show when={updateNotice()?.updateAvailable}>
+        <Show when={updateNotice()?.updateAvailable && !updateNotice()?.storeManaged}>
           <Tip placement="top" text={updateNotice()!.message} class="inline-flex shrink-0">
             <Button
               size="sm"
