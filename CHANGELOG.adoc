@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.35 (2026-12-31)
+
+=== Unified desktop tooltips
+
+* Replaced all native browser/WebView2 `title` attribute tooltips across the desktop UI with the styled Kobalte `Tooltip` component (`desktop/src/components/ui/tooltip.tsx`), adding a `Tip` wrapper helper for disabled controls, links, and table cells.
+* Fixed `TooltipContent` stacking (`z-[100]` above the `z-[60]` titlebar, dialogs, and context menus), fixed its transform-origin CSS variable (`--kb-tooltip-content-transform-origin`), added `pointer-events-none select-none`, and enabled `ignoreSafeArea` with snappier `closeDelay={80}` for smoother gliding across adjacent controls.
+* Updated `ActionButton` to support `placement` and skip activating tooltip state when no tooltip text is set; ensured disabled buttons (`Update`, `Include`, `Exclude`, `Remove step`, `Send via Agent Bus`) still display their styled tooltip on hover.
+
 == 0.1.34 (2026-12-30)
 
 === Engine-owned D auto-updater
