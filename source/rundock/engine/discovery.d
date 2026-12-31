@@ -10,6 +10,7 @@
 /// (`CurrentDirectory` + `CommandLine`).
 module rundock.engine.discovery;
 
+import core.sync.mutex : Mutex;
 import std.algorithm.searching : canFind, endsWith, startsWith;
 import std.algorithm.sorting : sort;
 import std.array : array, join, replace, split;
@@ -350,7 +351,7 @@ private bool isExcludedBinarySubpath(string exePath)
 	return false;
 }
 
-private bool isExcludedBinaryExeName(const DiscoveryConfig cfg, string exePathOrName)
+private bool isExcludedServerExeName(const DiscoveryConfig cfg, string exePathOrName)
 {
 	auto exeBase = exeFileName(exePathOrName);
 	if (!exeBase.length)
@@ -358,10 +359,32 @@ private bool isExcludedBinaryExeName(const DiscoveryConfig cfg, string exePathOr
 	foreach (ex; cfg.excludeExes)
 		if (ex.toLower == exeBase)
 			return true;
+	return false;
+}
+
+private bool isExcludedBinaryExeName(const DiscoveryConfig cfg, string exePathOrName)
+{
+	if (isExcludedServerExeName(cfg, exePathOrName))
+		return true;
+	auto exeBase = exeFileName(exePathOrName);
 	foreach (ex; cfg.excludeBinaryExes)
 		if (ex.toLower == exeBase)
 			return true;
 	return false;
+}
+
+private string binaryRulesFingerprint(const DiscoveryConfig cfg)
+{
+	auto ex = cfg.excludeExes.dup;
+	ex.sort();
+	auto ebx = cfg.excludeBinaryExes.dup;
+	ebx.sort();
+	string[] rules;
+	rules.reserve(cfg.pathRules.length);
+	foreach (r; cfg.pathRules)
+		rules ~= r.action ~ ":" ~ canonicalForMatch(r.expandedPath);
+	rules.sort();
+	return "ex:" ~ ex.join(",") ~ "|ebx:" ~ ebx.join(",") ~ "|r:" ~ rules.join(";");
 }
 
 /// Evaluate a non-listening binary process against `cfg`.
@@ -1216,266 +1239,445 @@ version (Windows)
 		return now > up ? now - up : 0;
 	}
 
-	/// Interrogate all same-user processes currently listening on a TCP port.
-	ObservedProcess[] probeListeningProcesses()
+	private struct CachedWinProc
 	{
-		loadWinApis();
-		if (fnGetExtendedTcpTable is null || fnQueryFullProcessImageNameW is null)
-			return null;
+		ulong createTime;
+		long startEpochMs;
+		int parentPid;
+		string exePath;
+		string cwd;
+		string cmdLine;
+		string starterHarness;
+		string starterChatId;
+		string starterExePath;
+		string starterName;
+		bool pebProbed;
+		bool pebDenied;
+		bool binaryPathChecked;
+		bool binaryIncluded;
+		string binaryRulesFp;
+	}
 
-		ushort[DWORD] portByPid;
+	private __gshared Mutex winProcCacheMtx;
+	private __gshared CachedWinProc[DWORD] winProcCache;
 
-		void scanFamily(ULONG af, size_t rowSize)
+	private Mutex getWinProcCacheMtx()
+	{
+		if (winProcCacheMtx is null)
 		{
-			DWORD sz = 0;
-			auto rc = fnGetExtendedTcpTable(null, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
-			if (rc != ERROR_INSUFFICIENT_BUFFER_ || sz < 4)
-				return;
-			auto buf = new ubyte[sz + 4096];
-			sz = cast(DWORD) buf.length;
-			rc = fnGetExtendedTcpTable(buf.ptr, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
-			if (rc != 0)
-				return;
-			auto count = *cast(DWORD*) buf.ptr;
-			auto basePtr = buf.ptr + 4;
-			foreach (i; 0 .. count)
+			synchronized
 			{
-				auto off = i * rowSize;
-				if (4 + off + rowSize > buf.length)
-					break;
-				DWORD pid;
-				ushort port;
-				if (af == AF_INET_)
-				{
-					auto row = cast(const(MIB_TCPROW_OWNER_PID)*)(basePtr + off);
-					pid = row.dwOwningPid;
-					port = ntohs16(row.dwLocalPort);
-				}
-				else
-				{
-					auto row = cast(const(MIB_TCP6ROW_OWNER_PID)*)(basePtr + off);
-					pid = row.dwOwningPid;
-					port = ntohs16(row.dwLocalPort);
-				}
-				if (pid <= 4 || port == 0)
-					continue;
-				// Prefer the lowest listening port per PID (usually the primary HTTP port).
-				if (auto existing = pid in portByPid)
-				{
-					if (port < *existing)
-						*existing = port;
-				}
-				else
-					portByPid[pid] = port;
+				if (winProcCacheMtx is null)
+					winProcCacheMtx = new Mutex();
 			}
 		}
+		return winProcCacheMtx;
+	}
 
-		scanFamily(AF_INET_, MIB_TCPROW_OWNER_PID.sizeof);
-		scanFamily(AF_INET6_, MIB_TCP6ROW_OWNER_PID.sizeof);
+	/// Clear cached Windows process metadata (used on rule changes and in tests).
+	void clearDiscoveryProbeCache()
+	{
+		auto m = getWinProcCacheMtx();
+		synchronized (m)
+			winProcCache.clear();
+	}
 
-		auto procMap = snapshotProcessMap();
-		auto winTitles = snapshotWindowTitles();
+	private bool queryProcessCreateTime(HANDLE hProc, out ulong rawCreate, out long startEpochMs)
+	{
+		FILETIME c, e, k, u;
+		if (!GetProcessTimes(hProc, &c, &e, &k, &u))
+			return false;
+		rawCreate = (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
+		enum long winEpochDiff = 116_444_736_000_000_000L; // 1601 -> 1970 in 100ns ticks
+		if (cast(long) rawCreate > winEpochDiff)
+			startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
+		return true;
+	}
 
-		ObservedProcess[] out_;
-		foreach (pid, port; portByPid)
+	private string queryExePathFromHandle(HANDLE hProc)
+	{
+		wchar[1024] exeBuf;
+		DWORD exeLen = cast(DWORD) exeBuf.length;
+		if (!fnQueryFullProcessImageNameW(hProc, 0, exeBuf.ptr, &exeLen) || exeLen == 0)
+			return "";
+		try
+			return normPath(toUTF8(exeBuf[0 .. exeLen]));
+		catch (Exception)
+			return "";
+	}
+
+	private bool populatePebFields(DWORD pid, ref CachedWinProc cp, int fallbackPpid,
+		const ProcEntry[DWORD] procMap, scope const(string[DWORD]) delegate() getWinTitles)
+	{
+		// Open with VM_READ only on cache miss for PEB CWD/CommandLine/env block.
+		auto hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+		if (hProc is null)
 		{
-			// Open with VM_READ for PEB CWD/CommandLine; if denied (e.g. elevated/system process), skip cleanly.
-			auto hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-			bool hasVmRead = hProc !is null;
-			if (!hasVmRead)
-				continue; // System / other-user processes are inaccessible without admin -> naturally skipped!
-			scope (exit)
-				CloseHandle(hProc);
+			cp.pebProbed = true;
+			cp.pebDenied = true;
+			return false;
+		}
+		scope (exit)
+			CloseHandle(hProc);
 
-			wchar[1024] exeBuf;
-			DWORD exeLen = cast(DWORD) exeBuf.length;
-			if (!fnQueryFullProcessImageNameW(hProc, 0, exeBuf.ptr, &exeLen) || exeLen == 0)
-				continue;
-			string exePath;
-			try
-				exePath = normPath(toUTF8(exeBuf[0 .. exeLen]));
-			catch (Exception)
-				continue;
+		if (!cp.exePath.length)
+			cp.exePath = queryExePathFromHandle(hProc);
+		if (cp.createTime == 0)
+			queryProcessCreateTime(hProc, cp.createTime, cp.startEpochMs);
 
-			ulong rawCreate;
-			long startEpochMs;
-			FILETIME c, e, k, u;
-			if (GetProcessTimes(hProc, &c, &e, &k, &u))
+		int parentPid = fallbackPpid;
+		string cwd;
+		string cmdLine;
+		string starterHarness;
+		string starterChatId;
+		static if (size_t.sizeof == 8)
+		{
+			if (fnNtQueryInformationProcess !is null)
 			{
-				rawCreate = (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
-				enum long winEpochDiff = 116_444_736_000_000_000L; // 1601 -> 1970 in 100ns ticks
-				if (cast(long) rawCreate > winEpochDiff)
-					startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
-			}
-
-			int parentPid;
-			if (auto pe = pid in procMap)
-				parentPid = cast(int) pe.ppid;
-			string cwd;
-			string cmdLine;
-			string starterHarness;
-			string starterChatId;
-			static if (size_t.sizeof == 8)
-			{
-				if (fnNtQueryInformationProcess !is null)
+				PROCESS_BASIC_INFORMATION pbi;
+				ULONG retLen;
+				if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
+						&& pbi.PebBaseAddress !is null)
 				{
-					PROCESS_BASIC_INFORMATION pbi;
-					ULONG retLen;
-					if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
-							&& pbi.PebBaseAddress !is null)
+					auto inherited = cast(int) cast(size_t) pbi.Reserved3;
+					if (inherited > 0)
+						parentPid = inherited;
+					ulong procParams = 0;
+					size_t rd;
+					auto pebAddr = cast(ulong) pbi.PebBaseAddress;
+					// PEB.ProcessParameters is at offset 0x20 on x64 Windows.
+					if (ReadProcessMemory(hProc, cast(const(void)*)(pebAddr + 0x20), &procParams, 8, &rd)
+							&& rd == 8 && procParams != 0)
 					{
-						auto inherited = cast(int) cast(size_t) pbi.Reserved3;
-						if (inherited > 0)
-							parentPid = inherited;
-						ulong procParams = 0;
-						size_t rd;
-						auto pebAddr = cast(ulong) pbi.PebBaseAddress;
-						// PEB.ProcessParameters is at offset 0x20 on x64 Windows.
-						if (ReadProcessMemory(hProc, cast(const(void)*)(pebAddr + 0x20), &procParams, 8, &rd)
-								&& rd == 8 && procParams != 0)
-						{
-							// RTL_USER_PROCESS_PARAMETERS: CurrentDirectory.DosPath at +0x38, CommandLine at +0x70.
-							cwd = readRemoteUnicodeString(hProc, procParams + 0x38);
-							if (cwd.length)
-								cwd = normPath(cwd);
-							cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
-							extractHarnessFromEnvBlock(hProc, procParams, starterHarness, starterChatId);
-						}
+						// RTL_USER_PROCESS_PARAMETERS: CurrentDirectory.DosPath at +0x38, CommandLine at +0x70.
+						cwd = readRemoteUnicodeString(hProc, procParams + 0x38);
+						if (cwd.length)
+							cwd = normPath(cwd);
+						cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
+						extractHarnessFromEnvBlock(hProc, procParams, starterHarness, starterChatId);
 					}
 				}
 			}
-
-			ObservedProcess op;
-			op.pid = cast(int) pid;
-			op.parentPid = parentPid;
-			op.processCreateTime = rawCreate;
-			op.processStartEpochMs = startEpochMs;
-			op.port = port;
-			op.exePath = exePath;
-			op.exeName = baseName(exePath);
-			op.cwd = cwd;
-			op.commandLine = cmdLine;
-			op.command = cmdLine.length ? splitCommandLine(cmdLine) : [exePath];
-			op.starterHarness = starterHarness;
-			op.starterChatId = starterChatId;
-			resolveStarterInfo(parentPid > 0 ? cast(DWORD) parentPid : 0, procMap, winTitles, op);
-			out_ ~= op;
 		}
-		return collapseChildListeners(out_);
+
+		cp.parentPid = parentPid;
+		cp.cwd = cwd;
+		cp.cmdLine = cmdLine;
+		cp.starterHarness = starterHarness;
+		cp.starterChatId = starterChatId;
+		ObservedProcess tmp;
+		resolveStarterInfo(parentPid > 0 ? cast(DWORD) parentPid : 0, procMap, getWinTitles(), tmp);
+		cp.starterExePath = tmp.starterExePath;
+		cp.starterName = tmp.starterName;
+		cp.pebProbed = true;
+		cp.pebDenied = false;
+		return true;
+	}
+
+	private ObservedProcess cachedToObserved(DWORD pid, const ref CachedWinProc cp, ushort port, bool isBinary, bool hasWindow)
+	{
+		ObservedProcess op;
+		op.pid = cast(int) pid;
+		op.parentPid = cp.parentPid;
+		op.processCreateTime = cp.createTime;
+		op.processStartEpochMs = cp.startEpochMs;
+		op.port = port;
+		op.isBinary = isBinary;
+		op.hasWindow = hasWindow;
+		op.exePath = cp.exePath;
+		op.exeName = baseName(cp.exePath);
+		op.cwd = cp.cwd;
+		op.commandLine = cp.cmdLine;
+		string exe = cp.exePath;
+		op.command = cp.cmdLine.length ? splitCommandLine(cp.cmdLine) : [exe];
+		op.starterHarness = cp.starterHarness;
+		op.starterChatId = cp.starterChatId;
+		op.starterExePath = cp.starterExePath;
+		op.starterName = cp.starterName;
+		return op;
+	}
+
+	private void pruneWinProcCache(const ProcEntry[DWORD] procMap)
+	{
+		auto m = getWinProcCacheMtx();
+		synchronized (m)
+		{
+			DWORD[] stale;
+			foreach (pid, _; winProcCache)
+				if (pid !in procMap)
+					stale ~= pid;
+			foreach (pid; stale)
+				winProcCache.remove(pid);
+		}
+	}
+
+	private bool lookupCachedWinProc(DWORD pid, ulong createTime, out CachedWinProc cp)
+	{
+		auto m = getWinProcCacheMtx();
+		synchronized (m)
+		{
+			if (auto p = pid in winProcCache)
+			{
+				if (p.createTime == createTime)
+				{
+					cp = *p;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private void storeCachedWinProc(DWORD pid, CachedWinProc cp)
+	{
+		auto m = getWinProcCacheMtx();
+		synchronized (m)
+			winProcCache[pid] = cp;
+	}
+
+	private void probeDiscoveredProcessesImpl(const DiscoveryConfig cfg, const bool[int] extraSkipBinaryPids,
+		bool scanServers, bool scanBinaries, out ObservedProcess[] servers, out ObservedProcess[] binaries)
+	{
+		loadWinApis();
+		if (fnQueryFullProcessImageNameW is null)
+			return;
+		if (!scanServers && !scanBinaries)
+			return;
+
+		ushort[DWORD] portByPid;
+		bool[int] serverPids;
+		foreach (k, v; extraSkipBinaryPids)
+			serverPids[k] = v;
+
+		if (fnGetExtendedTcpTable !is null && (scanServers || scanBinaries))
+		{
+			void scanFamily(ULONG af, size_t rowSize)
+			{
+				DWORD sz = 0;
+				auto rc = fnGetExtendedTcpTable(null, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
+				if (rc != ERROR_INSUFFICIENT_BUFFER_ || sz < 4)
+					return;
+				auto buf = new ubyte[sz + 4096];
+				sz = cast(DWORD) buf.length;
+				rc = fnGetExtendedTcpTable(buf.ptr, &sz, FALSE, af, TCP_TABLE_OWNER_PID_LISTENER_, 0);
+				if (rc != 0)
+					return;
+				auto count = *cast(DWORD*) buf.ptr;
+				auto basePtr = buf.ptr + 4;
+				foreach (i; 0 .. count)
+				{
+					auto off = i * rowSize;
+					if (4 + off + rowSize > buf.length)
+						break;
+					DWORD pid;
+					ushort port;
+					if (af == AF_INET_)
+					{
+						auto row = cast(const(MIB_TCPROW_OWNER_PID)*)(basePtr + off);
+						pid = row.dwOwningPid;
+						port = ntohs16(row.dwLocalPort);
+					}
+					else
+					{
+						auto row = cast(const(MIB_TCP6ROW_OWNER_PID)*)(basePtr + off);
+						pid = row.dwOwningPid;
+						port = ntohs16(row.dwLocalPort);
+					}
+					if (pid <= 4 || port == 0)
+						continue;
+					serverPids[cast(int) pid] = true;
+					// Prefer the lowest listening port per PID (usually the primary HTTP port).
+					if (auto existing = pid in portByPid)
+					{
+						if (port < *existing)
+							*existing = port;
+					}
+					else
+						portByPid[pid] = port;
+				}
+			}
+
+			scanFamily(AF_INET_, MIB_TCPROW_OWNER_PID.sizeof);
+			scanFamily(AF_INET6_, MIB_TCP6ROW_OWNER_PID.sizeof);
+		}
+
+		auto procMap = snapshotProcessMap();
+		bool winTitlesLoaded;
+		string[DWORD] winTitles;
+		const(string[DWORD]) getWinTitles()
+		{
+			if (!winTitlesLoaded)
+			{
+				winTitles = snapshotWindowTitles();
+				winTitlesLoaded = true;
+			}
+			return winTitles;
+		}
+
+		if (scanServers)
+		{
+			ObservedProcess[] rawServers;
+			foreach (pid, port; portByPid)
+			{
+				if (port < cfg.minPort || port > cfg.maxPort || cfg.excludePorts.canFind(port))
+					continue;
+				int fallbackPpid;
+				if (auto pe = pid in procMap)
+				{
+					fallbackPpid = cast(int) pe.ppid;
+					if (isExcludedServerExeName(cfg, pe.exeName))
+						continue;
+				}
+
+				auto hLim = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION_, FALSE, pid);
+				if (hLim is null)
+					continue;
+				ulong rawCreate;
+				long startEpochMs;
+				bool haveTime = queryProcessCreateTime(hLim, rawCreate, startEpochMs);
+				CachedWinProc cp;
+				bool hit = haveTime && lookupCachedWinProc(pid, rawCreate, cp) && cp.pebProbed;
+				if (!hit)
+				{
+					cp.createTime = rawCreate;
+					cp.startEpochMs = startEpochMs;
+					cp.parentPid = fallbackPpid;
+					cp.exePath = queryExePathFromHandle(hLim);
+				}
+				CloseHandle(hLim);
+
+				if (!cp.exePath.length || isExcludedServerExeName(cfg, cp.exePath))
+					continue;
+				if (!hit)
+				{
+					populatePebFields(pid, cp, fallbackPpid, procMap, &getWinTitles);
+					if (cp.createTime != 0)
+						storeCachedWinProc(pid, cp);
+				}
+				if (cp.pebDenied || !cp.exePath.length)
+					continue;
+				rawServers ~= cachedToObserved(pid, cp, port, false, false);
+			}
+			servers = collapseChildListeners(rawServers);
+		}
+
+		if (scanBinaries)
+		{
+			const rulesFp = binaryRulesFingerprint(cfg);
+			auto selfPid = cast(int) thisProcessID;
+			ObservedProcess[] rawBinaries;
+			foreach (pid, entry; procMap)
+			{
+				if (pid <= 4 || cast(int) pid == selfPid)
+					continue;
+				if (cast(int) pid in serverPids)
+					continue;
+				if (isExcludedBinaryExeName(cfg, entry.exeName))
+					continue;
+
+				auto hLim = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION_, FALSE, pid);
+				if (hLim is null)
+					continue;
+				ulong rawCreate;
+				long startEpochMs;
+				bool haveTime = queryProcessCreateTime(hLim, rawCreate, startEpochMs);
+				CachedWinProc cp;
+				bool cacheValid = haveTime && lookupCachedWinProc(pid, rawCreate, cp);
+
+				if (cacheValid && cp.binaryPathChecked && cp.binaryRulesFp == rulesFp && !cp.binaryIncluded)
+				{
+					CloseHandle(hLim);
+					continue;
+				}
+				if (cacheValid && cp.binaryPathChecked && cp.binaryRulesFp == rulesFp && cp.binaryIncluded && cp.pebProbed)
+				{
+					CloseHandle(hLim);
+					if (cp.pebDenied || !cp.exePath.length)
+						continue;
+					bool hasWin = (pid in getWinTitles()) !is null;
+					rawBinaries ~= cachedToObserved(pid, cp, 0, true, hasWin);
+					continue;
+				}
+
+				if (!cacheValid)
+				{
+					cp.createTime = rawCreate;
+					cp.startEpochMs = startEpochMs;
+					cp.parentPid = cast(int) entry.ppid;
+				}
+				if (!cp.exePath.length)
+					cp.exePath = queryExePathFromHandle(hLim);
+				CloseHandle(hLim);
+
+				if (!cp.exePath.length || evaluateBinaryDiscoveryPath(cfg, cp.exePath, "") != PathVerdict.included)
+				{
+					cp.binaryPathChecked = true;
+					cp.binaryIncluded = false;
+					cp.binaryRulesFp = rulesFp;
+					if (cp.createTime != 0)
+						storeCachedWinProc(pid, cp);
+					continue;
+				}
+
+				if (!cp.pebProbed)
+					populatePebFields(pid, cp, cast(int) entry.ppid, procMap, &getWinTitles);
+
+				const included = !cp.pebDenied && evaluateBinaryDiscoveryPath(cfg, cp.exePath, cp.cwd) == PathVerdict.included;
+				cp.binaryPathChecked = true;
+				cp.binaryIncluded = included;
+				cp.binaryRulesFp = rulesFp;
+				if (cp.createTime != 0)
+					storeCachedWinProc(pid, cp);
+
+				if (!included)
+					continue;
+				bool hasWin = (pid in getWinTitles()) !is null;
+				rawBinaries ~= cachedToObserved(pid, cp, 0, true, hasWin);
+			}
+			binaries = collapseChildBinaries(rawBinaries);
+		}
+
+		pruneWinProcCache(procMap);
+	}
+
+	/// Probe both listening TCP servers and (when enabled) included-path binaries
+	/// using a single process snapshot and cached per-PID metadata.
+	void probeDiscoveredProcesses(const DiscoveryConfig cfg,
+		out ObservedProcess[] servers, out ObservedProcess[] binaries)
+	{
+		bool[int] emptySkip;
+		probeDiscoveredProcessesImpl(cfg, emptySkip, cfg.listenServers, cfg.listenBinaries, servers, binaries);
+	}
+
+	/// Interrogate all same-user processes currently listening on a TCP port.
+	ObservedProcess[] probeListeningProcesses()
+	{
+		DiscoveryConfig cfg;
+		ObservedProcess[] servers, binaries;
+		bool[int] emptySkip;
+		probeDiscoveredProcessesImpl(cfg, emptySkip, true, false, servers, binaries);
+		return servers;
 	}
 
 	/// Interrogate same-user non-listening binary processes that match included paths.
 	/// Rejects excluded executable names and non-included paths before reading PEB memory.
 	ObservedProcess[] probeBinaryProcesses(const DiscoveryConfig cfg, const bool[int] skipPids)
 	{
-		loadWinApis();
-		if (fnQueryFullProcessImageNameW is null)
-			return null;
-
-		auto procMap = snapshotProcessMap();
-		auto winTitles = snapshotWindowTitles();
-		auto selfPid = cast(int) thisProcessID;
-
-		ObservedProcess[] out_;
-		foreach (pid, entry; procMap)
-		{
-			if (pid <= 4 || cast(int) pid == selfPid)
-				continue;
-			if (cast(int) pid in skipPids)
-				continue;
-			if (isExcludedBinaryExeName(cfg, entry.exeName))
-				continue;
-
-			auto hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-			if (hProc is null)
-				continue;
-			scope (exit)
-				CloseHandle(hProc);
-
-			wchar[1024] exeBuf;
-			DWORD exeLen = cast(DWORD) exeBuf.length;
-			if (!fnQueryFullProcessImageNameW(hProc, 0, exeBuf.ptr, &exeLen) || exeLen == 0)
-				continue;
-			string exePath;
-			try
-				exePath = normPath(toUTF8(exeBuf[0 .. exeLen]));
-			catch (Exception)
-				continue;
-
-			if (evaluateBinaryDiscoveryPath(cfg, exePath, "") != PathVerdict.included)
-				continue;
-
-			ulong rawCreate;
-			long startEpochMs;
-			FILETIME c, e, k, u;
-			if (GetProcessTimes(hProc, &c, &e, &k, &u))
-			{
-				rawCreate = (cast(ulong) c.dwHighDateTime << 32) | cast(ulong) c.dwLowDateTime;
-				enum long winEpochDiff = 116_444_736_000_000_000L;
-				if (cast(long) rawCreate > winEpochDiff)
-					startEpochMs = (cast(long) rawCreate - winEpochDiff) / 10_000;
-			}
-
-			int parentPid = cast(int) entry.ppid;
-			string cwd;
-			string cmdLine;
-			string starterHarness;
-			string starterChatId;
-			static if (size_t.sizeof == 8)
-			{
-				if (fnNtQueryInformationProcess !is null)
-				{
-					PROCESS_BASIC_INFORMATION pbi;
-					ULONG retLen;
-					if (fnNtQueryInformationProcess(hProc, 0, &pbi, cast(ULONG) pbi.sizeof, &retLen) == 0
-							&& pbi.PebBaseAddress !is null)
-					{
-						auto inherited = cast(int) cast(size_t) pbi.Reserved3;
-						if (inherited > 0)
-							parentPid = inherited;
-						ulong procParams = 0;
-						size_t rd;
-						auto pebAddr = cast(ulong) pbi.PebBaseAddress;
-						if (ReadProcessMemory(hProc, cast(const(void)*)(pebAddr + 0x20), &procParams, 8, &rd)
-								&& rd == 8 && procParams != 0)
-						{
-							cwd = readRemoteUnicodeString(hProc, procParams + 0x38);
-							if (cwd.length)
-								cwd = normPath(cwd);
-							cmdLine = readRemoteUnicodeString(hProc, procParams + 0x70);
-							extractHarnessFromEnvBlock(hProc, procParams, starterHarness, starterChatId);
-						}
-					}
-				}
-			}
-
-			if (evaluateBinaryDiscoveryPath(cfg, exePath, cwd) != PathVerdict.included)
-				continue;
-
-			ObservedProcess op;
-			op.pid = cast(int) pid;
-			op.parentPid = parentPid;
-			op.processCreateTime = rawCreate;
-			op.processStartEpochMs = startEpochMs;
-			op.port = 0;
-			op.isBinary = true;
-			op.hasWindow = (pid in winTitles) !is null;
-			op.exePath = exePath;
-			op.exeName = baseName(exePath);
-			op.cwd = cwd;
-			op.commandLine = cmdLine;
-			op.command = cmdLine.length ? splitCommandLine(cmdLine) : [exePath];
-			op.starterHarness = starterHarness;
-			op.starterChatId = starterChatId;
-			resolveStarterInfo(parentPid > 0 ? cast(DWORD) parentPid : 0, procMap, winTitles, op);
-			out_ ~= op;
-		}
-		return collapseChildBinaries(out_);
+		ObservedProcess[] servers, binaries;
+		probeDiscoveredProcessesImpl(cfg, skipPids, false, true, servers, binaries);
+		return binaries;
 	}
 }
 else
 {
 	long osBootTimeMs() { return 0; }
+	void clearDiscoveryProbeCache() {}
+	void probeDiscoveredProcesses(const DiscoveryConfig cfg,
+		out ObservedProcess[] servers, out ObservedProcess[] binaries)
+	{
+		servers = null;
+		binaries = null;
+	}
 	ObservedProcess[] probeListeningProcesses() { return null; }
 	ObservedProcess[] probeBinaryProcesses(const DiscoveryConfig cfg, const bool[int] skipPids) { return null; }
 }
@@ -2116,4 +2318,33 @@ unittest // listenServers / listenBinaries persistence, binary evaluation, and c
 	assert(collapsed.length == 2);
 	assert(collapsed[0].pid == 100);
 	assert(collapsed[1].pid == 200);
+}
+
+unittest // binaryRulesFingerprint invalidates on rule/exe changes and clearDiscoveryProbeCache works
+{
+	DiscoveryConfig a;
+	a.excludeExes = ["svchost.exe", "chrome.exe"];
+	a.excludeBinaryExes = ["cargo.exe"];
+	a.pathRules = [DiscoveryRuleEntry("include", `Z:\code`, `Z:\code`, "user")];
+
+	DiscoveryConfig b;
+	b.excludeExes = ["chrome.exe", "svchost.exe"]; // reordered, same set
+	b.excludeBinaryExes = ["cargo.exe"];
+	b.pathRules = [DiscoveryRuleEntry("include", `Z:\code`, `Z:\code`, "user")];
+	assert(binaryRulesFingerprint(a) == binaryRulesFingerprint(b));
+
+	b.pathRules ~= DiscoveryRuleEntry("exclude", `Z:\code\tmp`, `Z:\code\tmp`, "user");
+	assert(binaryRulesFingerprint(a) != binaryRulesFingerprint(b));
+
+	clearDiscoveryProbeCache();
+	version (Windows)
+	{
+		CachedWinProc cp;
+		cp.createTime = 12345;
+		storeCachedWinProc(999999, cp);
+		CachedWinProc hit;
+		assert(lookupCachedWinProc(999999, 12345, hit));
+		clearDiscoveryProbeCache();
+		assert(!lookupCachedWinProc(999999, 12345, hit));
+	}
 }

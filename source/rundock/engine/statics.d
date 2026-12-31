@@ -165,6 +165,14 @@ private void serveLiveReload(Socket s, string root)
 	}
 }
 
+// Work around an LDC 1.42 Windows LLVM -O2/-O3 backend ICE (0xC0000005 / 0xC0000374)
+// triggered when optimizing serveOne together with mapPath's exception-handling paths.
+version (LDC)
+{
+	import ldc.attributes : optStrategy;
+}
+
+version (LDC) @optStrategy("none")
 private void serveOne(Socket s, string root, bool liveReload)
 {
 	bool transferred;

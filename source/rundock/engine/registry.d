@@ -2166,9 +2166,21 @@ final class Registry
 							st.endedAt = now;
 							st.pid = 0;
 							st.status = code == 0 ? "succeeded" : "failed";
-							append(c.logPath, "== step " ~ (idx + 1).to!string ~ "/" ~ c.steps.length.to!string ~ " "
-								~ st.status ~ " (exit " ~ code.to!string ~ ")\n");
-							st.logEndOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : st.logOffset;
+							if (c.logPath.length)
+							{
+								try
+								{
+									append(c.logPath, "== step " ~ (idx + 1).to!string ~ "/" ~ c.steps.length.to!string ~ " "
+										~ st.status ~ " (exit " ~ code.to!string ~ ")\n");
+									st.logEndOffset = exists(c.logPath) ? cast(long) getSize(c.logPath) : st.logOffset;
+								}
+								catch (Exception)
+								{
+									st.logEndOffset = st.logOffset;
+								}
+							}
+							else
+								st.logEndOffset = st.logOffset;
 							JSONValue sd = JSONValue.emptyObject;
 							sd["index"] = cast(long) idx;
 							sd["label"] = st.label;
@@ -2194,7 +2206,14 @@ final class Registry
 							c.pid = 0;
 							JSONValue d = JSONValue.emptyObject;
 							d["exitCode"] = c.exitCode;
-							append(c.logPath, "== rundock " ~ iso(now) ~ " exit code " ~ c.exitCode.to!string ~ "\n");
+							if (c.logPath.length)
+							{
+								try
+									append(c.logPath, "== rundock " ~ iso(now) ~ " exit code " ~ c.exitCode.to!string ~ "\n");
+								catch (Exception)
+								{
+								}
+							}
 							if (c.kind == Kind.cliRun)
 							{
 								emitLocked("run.finished", c, d);
@@ -3135,18 +3154,14 @@ final class Registry
 			return;
 		}
 
+		ObservedProcess[] servers;
+		ObservedProcess[] binaries;
+		probeDiscoveredProcesses(cfg, servers, binaries);
 		ObservedProcess[] combined;
-		bool[int] serverPids;
-		auto servers = probeListeningProcesses();
-		foreach (op; servers)
-		{
-			if (op.pid > 0)
-				serverPids[op.pid] = true;
-		}
 		if (cfg.listenServers)
 			combined ~= servers;
 		if (cfg.listenBinaries)
-			combined ~= probeBinaryProcesses(cfg, serverPids);
+			combined ~= binaries;
 
 		processDiscoveredProcesses(combined, osBootTimeMs());
 	}
