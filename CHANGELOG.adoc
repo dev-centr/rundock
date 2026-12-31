@@ -1,6 +1,14 @@
 = Changelog
 :toclevels: 3
 
+== 0.1.36 (2026-12-31)
+
+=== Polyglot update cascade, Atom/ETag watch, and storefront opt-out
+
+* Upgraded Rundock's engine-owned updater (`source/rundock/engine/updater.d`) to `app-essentials` `v0.3.0`: periodic background checks now probe GitHub `releases.atom` and `winget-pkgs`/Homebrew `.atom` feeds conditionally with ETag/`If-Modified-Since` (short-circuiting on `304 Not Modified`), while manual checks run the full anti-stale-mirror probe.
+* Enabled the full install cascade (`winget -> torrent -> git -> last-known-good-repo`) gated by fast HTTP `HEAD` verification against `microsoft/winget-pkgs` before ever spawning `winget.exe`.
+* Added storefront auto-detection and manual opt-out (`storeManaged` / `storefrontName`, `RUNDOCK_STORE_MANAGED`, `DEVCENTR_STORE_MANAGED`, Microsoft Store / Mac App Store): suppresses background checks, toast notifications, footer/banner Update controls, and self-update buttons in Settings via `@devcentr/configui-web`.
+
 == 0.1.35 (2026-12-31)
 
 === Unified desktop tooltips
