@@ -8,6 +8,7 @@ import core.time : msecs;
 
 import rundock.client.transport : Connection, LineReader;
 import rundock.engine.rpc : Dispatcher;
+import rundock.engine.threads : spawnReapedDaemon;
 
 /// Open connections (pipe/socket + SSE) for the idle-exit rule (SM-4).
 shared int openClients;
@@ -51,7 +52,7 @@ private void serveConnection(Connection c, Dispatcher d)
 /// Serve `c` on its own daemon thread (separate frame so each closure captures its own connection).
 private void spawnServe(Connection c, Dispatcher d)
 {
-	startDaemon(() { serveConnection(c, d); });
+	spawnReapedDaemon(() { serveConnection(c, d); });
 }
 
 private void startDaemon(void delegate() fn)

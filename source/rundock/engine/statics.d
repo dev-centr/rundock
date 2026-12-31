@@ -14,6 +14,7 @@ import std.string : toLower, lastIndexOf;
 import std.uri : decodeComponent;
 
 import rundock.engine.httpd;
+import rundock.engine.threads : WorkerPool, spawnReapedDaemon;
 
 private enum reloadPath = "/__rundock/livereload";
 private enum reloadScript = `<script>(function(){var s=new EventSource("` ~ reloadPath
@@ -122,6 +123,7 @@ int runStaticServe(string root, ushort port, bool liveReload)
 
 	writeln("rundock static-serve: http://localhost:", port, "/ -> ", root, liveReload ? " (live reload)" : "");
 	stdout.flush();
+	auto pool = new WorkerPool(8);
 	while (true)
 	{
 		Socket s;
@@ -129,21 +131,46 @@ int runStaticServe(string root, ushort port, bool liveReload)
 			s = l.accept();
 		catch (Exception)
 			continue;
-		spawnStatic(s, root, liveReload);
+		spawnStatic(pool, s, root, liveReload);
 	}
 }
 
-private void spawnStatic(Socket s, string root, bool liveReload)
+private void spawnStatic(WorkerPool pool, Socket s, string root, bool liveReload)
 {
-	auto t = new Thread(() { serveOne(s, root, liveReload); });
-	t.isDaemon = true;
-	t.start();
+	pool.submit(() { serveOne(s, root, liveReload); });
+}
+
+private void serveLiveReload(Socket s, string root)
+{
+	try
+	{
+		sendAll(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+		auto sig = signature(root);
+		int ticks;
+		while (true)
+		{
+			Thread.sleep(500.msecs);
+			auto now = signature(root);
+			if (now != sig)
+			{
+				sig = now;
+				sendAll(s, "data: reload\n\n");
+			}
+			else if (++ticks % 30 == 0)
+				sendAll(s, ": ping\n\n");
+		}
+	}
+	catch (Exception)
+	{
+	}
 }
 
 private void serveOne(Socket s, string root, bool liveReload)
 {
+	bool transferred;
 	scope (exit)
-	closeQuietly(s);
+		if (!transferred)
+			closeQuietly(s);
 	try
 	{
 		Request r;
@@ -156,21 +183,14 @@ private void serveOne(Socket s, string root, bool liveReload)
 		}
 		if (liveReload && r.path == reloadPath)
 		{
-			sendAll(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
-			auto sig = signature(root);
-			int ticks;
-			while (true)
-			{
-				Thread.sleep(500.msecs);
-				auto now = signature(root);
-				if (now != sig)
-				{
-					sig = now;
-					sendAll(s, "data: reload\n\n");
-				}
-				else if (++ticks % 30 == 0)
-					sendAll(s, ": ping\n\n");
-			}
+			transferred = true;
+			auto sseSocket = s;
+			spawnReapedDaemon(() {
+				scope (exit)
+					closeQuietly(sseSocket);
+				serveLiveReload(sseSocket, root);
+			});
+			return;
 		}
 		auto file = mapPath(root, r.path);
 		if (!file.length)

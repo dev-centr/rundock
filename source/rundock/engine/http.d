@@ -23,6 +23,7 @@ import rundock.engine.ipc : openClients;
 import rundock.engine.model : getLong;
 import rundock.engine.registry : RpcError, ErrCode, Registry;
 import rundock.engine.rpc : Dispatcher, errorObject;
+import rundock.engine.threads : WorkerPool, spawnReapedDaemon;
 
 /// Origins allowed to call the API from a browser context.
 string[] allowedOrigins(ushort port)
@@ -192,6 +193,7 @@ final class HttpApi
 	private Registry reg;
 	private ushort port;
 	private Socket listener;
+	private WorkerPool pool;
 
 	this(Dispatcher d, Registry reg, ushort port)
 	{
@@ -220,6 +222,7 @@ final class HttpApi
 			listener.setOption(SocketOptionLevel.SOCKET, SocketOption.REUSEADDR, true);
 		listener.bind(new InternetAddress("127.0.0.1", port));
 		listener.listen(64);
+		pool = new WorkerPool(8);
 		auto t = new Thread(&acceptLoop);
 		t.isDaemon = true;
 		t.start();
@@ -244,9 +247,7 @@ final class HttpApi
 
 	private void spawnHandle(Socket s)
 	{
-		auto t = new Thread(() { handle(s); });
-		t.isDaemon = true;
-		t.start();
+		pool.submit(() { handle(s); });
 	}
 
 	private string[string] cors(const Request r)
@@ -265,8 +266,10 @@ final class HttpApi
 
 	private void handle(Socket s)
 	{
+		bool transferred;
 		scope (exit)
-		closeQuietly(s);
+			if (!transferred)
+				closeQuietly(s);
 		Request r;
 		bool counted;
 		scope (exit)
@@ -311,7 +314,14 @@ final class HttpApi
 				catch (Exception)
 				{
 				}
-				sse(s, r);
+				transferred = true;
+				auto sseSocket = s;
+				auto sseReq = r;
+				spawnReapedDaemon(() {
+					scope (exit)
+						closeQuietly(sseSocket);
+					sse(sseSocket, sseReq);
+				});
 				return;
 			}
 			if (atomicLoad(activeHttpRequests) >= maxConcurrentHttpRequests)

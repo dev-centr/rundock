@@ -450,6 +450,25 @@ version (Windows)
 			jobName_ = jName;
 		}
 
+		~this() nothrow @nogc
+		{
+			closeHandles();
+		}
+
+		private void closeHandles() nothrow @nogc
+		{
+			if (hProc !is null && hProc != INVALID_HANDLE_VALUE)
+			{
+				CloseHandle(hProc);
+				hProc = null;
+			}
+			if (hJob !is null && hJob != INVALID_HANDLE_VALUE)
+			{
+				CloseHandle(hJob);
+				hJob = null;
+			}
+		}
+
 		int pid()
 		{
 			return cast(int) pid_;
@@ -488,6 +507,12 @@ version (Windows)
 		{
 			if (done)
 				return false;
+			if (hProc is null || hProc == INVALID_HANDLE_VALUE)
+			{
+				done = true;
+				closeHandles();
+				return false;
+			}
 			if (WaitForSingleObject(hProc, 0) == WAIT_OBJECT_0_)
 			{
 				DWORD c;
@@ -497,6 +522,7 @@ version (Windows)
 				// Root exited: take any stragglers in the tree with it.
 				if (hJob !is null)
 					TerminateJobObject(hJob, 1);
+				closeHandles();
 				return false;
 			}
 			return true;
@@ -509,6 +535,8 @@ version (Windows)
 
 		void stop()
 		{
+			if (done)
+				return;
 			if (hJob !is null)
 				TerminateJobObject(hJob, 1);
 			else
@@ -525,14 +553,18 @@ version (Windows)
 						CloseHandle(ch);
 					}
 				}
-				TerminateProcess(hProc, 1);
+				if (hProc !is null && hProc != INVALID_HANDLE_VALUE)
+					TerminateProcess(hProc, 1);
 			}
-			WaitForSingleObject(hProc, 5000);
+			if (hProc !is null && hProc != INVALID_HANDLE_VALUE)
+				WaitForSingleObject(hProc, 5000);
 			alive();
 		}
 
 		void kill()
 		{
+			if (done)
+				return;
 			if (hJob !is null)
 				TerminateJobObject(hJob, 1);
 			foreach (id; collectProcessTreePids(pid_))
@@ -546,7 +578,7 @@ version (Windows)
 					CloseHandle(ch);
 				}
 			}
-			if (hProc !is null)
+			if (hProc !is null && hProc != INVALID_HANDLE_VALUE)
 				TerminateProcess(hProc, 1);
 			auto root = OpenProcess(PROCESS_TERMINATE_, FALSE, pid_);
 			if (root !is null)
@@ -554,7 +586,8 @@ version (Windows)
 				TerminateProcess(root, 1);
 				CloseHandle(root);
 			}
-			WaitForSingleObject(hProc, 1000);
+			if (hProc !is null && hProc != INVALID_HANDLE_VALUE)
+				WaitForSingleObject(hProc, 1000);
 			alive();
 		}
 
@@ -792,4 +825,62 @@ else version (Posix)
 			return .kill(-pid(), SIGCONT_) == 0;
 		}
 	}
+}
+
+version (Windows) version (unittest)
+{
+	private extern (Windows) nothrow @nogc BOOL GetProcessHandleCount(HANDLE hProcess, DWORD* pdwHandleCount);
+}
+
+version (Windows) unittest // WinProc closes hProc and hJob handles once the child exits
+{
+	import core.time : msecs;
+	import core.thread : Thread;
+	import std.conv : to;
+	import std.file : exists, remove, tempDir;
+	import std.path : buildPath;
+	import std.process : thisProcessID;
+
+	auto logFile = buildPath(tempDir(), "rundock-winproc-handle-" ~ thisProcessID.to!string ~ ".log");
+	scope (exit)
+		if (exists(logFile))
+			remove(logFile);
+
+	import core.sys.windows.winbase : GetCurrentProcess;
+
+	auto launcher = new WindowsLauncher;
+	LaunchSpec spec;
+	spec.argv = ["cmd.exe", "/d", "/s", "/c", "exit 0"];
+	spec.logPath = logFile;
+
+	// Warm up Win32 DLL/TLS initialization before measuring.
+	auto warm = launcher.launch(spec);
+	foreach (_; 0 .. 100)
+	{
+		if (!warm.alive())
+			break;
+		Thread.sleep(10.msecs);
+	}
+
+	DWORD before = 0;
+	assert(GetProcessHandleCount(GetCurrentProcess(), &before) != 0);
+
+	foreach (_; 0 .. 5)
+	{
+		auto wp = cast(WinProc) launcher.launch(spec);
+		assert(wp !is null);
+		foreach (__; 0 .. 100)
+		{
+			if (!wp.alive())
+				break;
+			Thread.sleep(10.msecs);
+		}
+		assert(!wp.alive());
+		assert(wp.hProc is null);
+		assert(wp.hJob is null);
+	}
+
+	DWORD after = 0;
+	assert(GetProcessHandleCount(GetCurrentProcess(), &after) != 0);
+	assert(after <= before + 4, "WinProc leaked OS handles across completed child processes");
 }

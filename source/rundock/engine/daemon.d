@@ -21,6 +21,7 @@ import rundock.engine.proc : platformLauncher;
 import rundock.engine.registry : Registry;
 import rundock.engine.rpc : Dispatcher, EngineInfo;
 import rundock.engine.singleton : acquireEngineSingleton;
+import rundock.engine.threads : spawnReapedDaemon, reapFinishedThreads;
 
 private shared bool stopRequested;
 private shared bool stopCardsRequested;
@@ -150,6 +151,7 @@ int runEngine()
 	while (!atomicLoad(stopRequested))
 	{
 		Thread.sleep(500.msecs);
+		reapFinishedThreads();
 		try
 		{
 			reg.tick();
@@ -162,7 +164,7 @@ int runEngine()
 				if (!atomicLoad(updateCheckInFlight))
 				{
 					atomicStore(updateCheckInFlight, true);
-					auto bg = new Thread(() {
+					spawnReapedDaemon(() {
 						scope (exit)
 							atomicStore(updateCheckInFlight, false);
 						try
@@ -170,8 +172,6 @@ int runEngine()
 						catch (Exception e)
 							log(dir, "update check: " ~ e.msg);
 					});
-					bg.isDaemon = true;
-					bg.start();
 				}
 			}
 			// Idle scans are every 3 s. While a detection dialog is open, scan every 1 s
