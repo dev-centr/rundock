@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 2027-01-01
+
+=== Depend on uniconfig-core 0.3.0
+
+* Bumped `uniconfig-core` to `~>0.3.0` and `@devcentr/configui-web` to configui-binders `eb4d571` (`0.5.2`).
+
 == 0.1.36 (2026-12-31)
 
 === Polyglot update cascade, Atom/ETag watch, and storefront opt-out
