@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 28 80 72" width="80" height="72" role="img" aria-labelledby="rdGlyphTitle rdGlyphDesc">
+  <title id="rdGlyphTitle">Rundock</title>
+  <desc id="rdGlyphDesc">Indigo play triangle above a cyan dock tray.</desc>
+  <path d="M52 34 L84 53 L52 72 Z" fill="#4F46E5"/>
+  <path d="M30 72 V90 H98 V72" fill="none" stroke="#06B6D4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

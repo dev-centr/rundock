@@ -3,6 +3,11 @@
 
 == 2027-01-01
 
+=== DevHome Rundock app icon
+
+* Replaced the cyan-blue gradient Rundock mark with the indigo and cyan tile DevHome already paints on Home: white play triangle and dock tray.
+* Regenerated the desktop PNG, ICO, and ICNS set from that mark.
+
 === Depend on uniconfig-core 0.3.0
 
 * Bumped `uniconfig-core` to `~>0.3.0` and `@devcentr/configui-web` to configui-binders `eb4d571` (`0.5.2`).
