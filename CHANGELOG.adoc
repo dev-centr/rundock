@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 2027-01-02
+
+=== App Updater launch gate
+
+* Desktop shell uses the App Updater launch gate from `@devcentr/app-essentials`. Subscribe no longer sends a feed URL.
+
 == 2027-01-01
 
 === DevHome Rundock app icon

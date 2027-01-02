@@ -16,7 +16,7 @@
     "check:update-check": "node --experimental-strip-types scripts/check-update-check.ts"
   },
   "dependencies": {
-    "@devcentr/app-essentials": "github:dev-centr/app-essentials#5139c380c3de1af495e0ffd4664adc155f89bc7d",
+    "@devcentr/app-essentials": "github:dev-centr/app-essentials#3df3ad92e0afa667d8a9c94955251897838d75c2",
     "@devcentr/configui-web": "github:dev-centr/configui-binders#eb4d57189b748e8300d5b1d6196118043346cd2c&path:/web",
     "@devcentr/theme-engine": "github:dev-centr/theme-engine#affb23f73d73925fdf63c7309b0c3ed556bae09f",
     "@kobalte/core": "^0.13.11",
